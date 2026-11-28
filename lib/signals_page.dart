@@ -54,7 +54,7 @@ class _SignalsPageState extends State<SignalsPage> {
     setState(() => busy = true);
     for (final r in rules) {
       try {
-        final x = await evalSignal(r.code, r.iv);
+        final x = await evalSignal(r.code, r.iv, smc: r.smc);
         res[r.key] = '${x.verdict} (${x.bull}/${x.total} hijau)';
       } catch (e) {
         res[r.key] = 'gagal: ${e.toString().replaceAll('Exception: ', '')}';
@@ -93,7 +93,7 @@ class _SignalsPageState extends State<SignalsPage> {
           CheckboxListTile(
               contentPadding: EdgeInsets.zero,
               dense: true,
-              title: const Text('Juga beri tahu saat harga masuk zona setup SMC'),
+              title: const Text('Juga beri tahu saat setup SMC SIAP (di zona + konfirmasi + searah timeframe besar)'),
               value: smc,
               onChanged: (v) => setState(() => smc = v ?? false)),
           Row(children: [

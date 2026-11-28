@@ -3,6 +3,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'data.dart';
 import 'indicators.dart';
+import 'mtf.dart';
 import 'smc.dart';
 import 'store.dart';
 import 'theories.dart';
@@ -27,7 +28,7 @@ class SigResult {
 }
 
 /// Hitung sinyal terkini untuk satu kode & timeframe (BUY jika >=60% teori hijau, SELL jika <=40%).
-Future<SigResult> evalSignal(String code, String iv) async {
+Future<SigResult> evalSignal(String code, String iv, {bool smc = false}) async {
   final d = await fetchCandles(code, range: rangeFor(iv), interval: iv);
   if (d.length < 60) throw Exception('Data $code terlalu sedikit');
   final fx = isForex(code);
@@ -39,10 +40,14 @@ Future<SigResult> evalSignal(String code, String iv) async {
   final r = s.isEmpty ? 0.5 : bull / s.length;
   final v = r >= 0.6 ? 'BUY' : (r <= 0.4 ? 'SELL' : 'NETRAL');
   var key = '', txt = '';
-  final u = analyzeSmc(d)?.setup;
-  if (u != null && u.inZone) {
-    key = '${u.buy ? 'B' : 'S'}${u.lo.toStringAsFixed(priceDec)}';
-    txt = 'Setup SMC ${u.buy ? 'BUY' : 'SELL'}: entry ${f0(u.entry)}, SL ${f0(u.sl)}, TP ${f0(u.tp1)}';
+  final sm = smc ? analyzeSmc(d) : null;
+  final u = sm?.setup;
+  if (sm != null && u != null) {
+    final e = await evaluateSetup(code, iv, d, sm);
+    if (e.status == 'SIAP') {
+      key = '${u.buy ? 'B' : 'S'}${u.lo.toStringAsFixed(priceDec)}';
+      txt = 'Setup SMC ${u.buy ? 'BUY' : 'SELL'} SIAP (skor ${e.score}/100 ${e.label}): entry ${f0(u.entry)}, SL ${f0(u.sl)}, TP ${f0(u.tp1)}';
+    }
   }
   return SigResult(v, bull, s.length, d.last.c, key, txt);
 }
@@ -79,7 +84,7 @@ class Signals {
     var id = 2000;
     for (final r in rs) {
       try {
-        final x = await evalSignal(r.code, r.iv);
+        final x = await evalSignal(r.code, r.iv, smc: r.smc);
         final prev = state[r.key] as String?;
         final cur = x.verdict;
         if (prev != null && cur != prev && cur != 'NETRAL') {
@@ -91,7 +96,7 @@ class Signals {
           final sk = 'smc:${r.key}';
           final prevS = state[sk] as String? ?? '';
           if (x.smcKey.isNotEmpty && x.smcKey != prevS && state.containsKey(sk)) {
-            await _show(id++, r, '${r.code} ${tfLabel(r.iv)}: harga masuk zona SMC', x.smcText);
+            await _show(id++, r, '${r.code} ${tfLabel(r.iv)}: setup SMC siap', x.smcText);
           }
           state[sk] = x.smcKey;
         }

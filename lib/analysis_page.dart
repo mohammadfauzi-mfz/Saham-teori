@@ -11,6 +11,8 @@ import 'service.dart';
 import 'smc.dart';
 import 'data.dart';
 import 'deriv.dart';
+import 'mtf.dart';
+import 'smcbt.dart';
 import 'indicators.dart';
 import 'store.dart';
 import 'theories.dart';
@@ -45,6 +47,9 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   bool pinching = false;
   bool oMA = true, oBB = true, oSR = true, oSMC = true;
   Smc? smc;
+  SetupEval? evalSmc;
+  bool evalBusy = false;
+  DateTime? lastEval;
   bool pVol = true, pRSI = true, pMACD = true, pStoch = false, pADX = false;
   bool inWatch = false;
   Timer? _timer;
@@ -118,6 +123,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         lastUp = DateTime.now();
         autoErr = null;
       });
+      if (lastEval == null || DateTime.now().difference(lastEval!).inSeconds > 60) runEval();
     } catch (_) {
       if (mounted) setState(() => autoErr = 'Gagal refresh (koneksi/limit data)');
     } finally {
@@ -194,6 +200,8 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         reco = recommend(d, i, s);
         recoS = isFx ? recommendShort(d, i, s) : null;
         smc = isFx ? analyzeSmc(d) : null;
+        evalSmc = null;
+        evalBusy = false;
         short = false;
         loadedCode = code;
         priceDec = decFor(code);
@@ -211,6 +219,27 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     setState(() => loading = false);
     _restartTimer();
     _syncOverlay();
+    runEval();
+  }
+
+  /// Cek timeframe besar/kecil, skor, dan konteks pasar untuk setup SMC (butuh beberapa permintaan data).
+  Future<void> runEval() async {
+    final sm = smc;
+    if (sm == null || evalBusy || data.isEmpty) return;
+    final c = loadedCode, iv = interval;
+    evalBusy = true;
+    if (mounted) setState(() {});
+    try {
+      final e = await evaluateSetup(c, iv, data, sm);
+      if (mounted && c == loadedCode && iv == interval) {
+        setState(() {
+          evalSmc = e;
+          lastEval = DateTime.now();
+        });
+      }
+    } catch (_) {}
+    evalBusy = false;
+    if (mounted) setState(() {});
   }
 
   Future<void> toggleWatch() async {
@@ -600,6 +629,94 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       visualDensity: VisualDensity.compact,
       onSelected: (x) => setState(() => f(x)));
 
+  List<Widget> evalWidgets() {
+    final e = evalSmc;
+    if (e == null) {
+      return [
+        if (evalBusy) const Padding(padding: EdgeInsets.only(bottom: 8), child: Text('Memeriksa timeframe lain...', style: TextStyle(fontSize: 12, color: Colors.white54))),
+      ];
+    }
+    final stCol = e.status == 'SIAP'
+        ? Colors.greenAccent
+        : (e.status == 'BENTROK HTF' || e.status == 'PASAR TUTUP' ? Colors.redAccent : Colors.amber);
+    const small = TextStyle(fontSize: 12, color: Colors.white70);
+    return [
+      Row(children: [
+        Text('Status: ', style: const TextStyle(fontSize: 13)),
+        Text(e.status, style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: stCol)),
+        const Spacer(),
+        IconButton(
+            visualDensity: VisualDensity.compact,
+            tooltip: 'Perbarui timeframe lain',
+            onPressed: evalBusy ? null : runEval,
+            icon: const Icon(Icons.refresh, size: 18)),
+      ]),
+      if (e.score != null) ...[
+        LinearProgressIndicator(value: e.score! / 100, minHeight: 6, color: stCol),
+        const SizedBox(height: 4),
+        Text('Skor kualitas setup: ${e.score}/100 (${e.label})', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+        Text(e.parts.join(' • '), style: const TextStyle(fontSize: 11, color: Colors.white54)),
+      ],
+      if (e.htf.isNotEmpty) Text('Timeframe besar: ${e.htf.map((h) => h.name).join(' • ')}', style: small),
+      if (e.ltfIv != null && e.ltfOk != null)
+        Text('Konfirmasi ${tfLabel(e.ltfIv!)}: ${e.ltfOk! ? 'CHoCH searah sudah muncul ✓' : 'belum ada CHoCH searah'}', style: small),
+      for (final n in e.notes) Text('⚠ $n', style: const TextStyle(fontSize: 12, color: Colors.amber)),
+      const SizedBox(height: 8),
+    ];
+  }
+
+  void runSmcBacktest() {
+    final d = data.length > 1500 ? data.sublist(data.length - 1500) : data;
+    showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        builder: (_) => FutureBuilder<SmcBtResult>(
+              future: backtestSmc(d, allowSell: fx),
+              builder: (ctx, snap) {
+                if (!snap.hasData) {
+                  return const Padding(
+                      padding: EdgeInsets.all(32),
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        CircularProgressIndicator(),
+                        SizedBox(height: 12),
+                        Text('Menguji setup SMC pada data historis...'),
+                      ]));
+                }
+                final b = snap.data!;
+                if (b.note.isNotEmpty) return Padding(padding: const EdgeInsets.all(24), child: Text(b.note));
+                String line(String t, BtStat x) => x.n == 0
+                    ? '$t: belum ada transaksi'
+                    : '$t: ${x.n} transaksi • menang ${x.winRate.toStringAsFixed(0)}% • rata-rata ${x.avgR.toStringAsFixed(2)}R • total ${x.sumR.toStringAsFixed(1)}R • drawdown ${x.dd.toStringAsFixed(1)}R';
+                final a = b.all;
+                final verdict = a.n < 30
+                    ? 'Sampel masih sedikit (<30 transaksi), hasil belum bisa dipercaya.'
+                    : (a.avgR > 0.2
+                        ? 'Secara historis menguntungkan (rata-rata positif), tapi tetap tidak menjamin ke depan.'
+                        : (a.avgR > 0 ? 'Untung tipis, mudah hilang setelah spread/komisi.' : 'Secara historis MERUGI di data ini: jangan dipakai untuk uang nyata.'));
+                return SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text('Backtest setup SMC $loadedCode (${tfLabel(interval)})', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                      const SizedBox(height: 8),
+                      Text('Setup muncul ${b.setups} kali: terisi ${b.filled}, tidak tersentuh ${b.unfilled}, habis waktu ${b.timeouts}'),
+                      const SizedBox(height: 4),
+                      Text(line('Semua setup', a)),
+                      Text(line('Hanya searah struktur', b.aligned)),
+                      const SizedBox(height: 8),
+                      Text(verdict, style: const TextStyle(fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 8),
+                      const Text(
+                          '1R = jarak entry ke SL (rugi 1R, untung sesuai RR ke TP1). Candle yang menyentuh SL dan TP bersamaan dianggap kena SL. '
+                          'Spread/komisi tidak dihitung. Setiap setup dihitung hanya dari data sebelum candle itu.',
+                          style: TextStyle(fontSize: 11, color: Colors.white38)),
+                    ]),
+                  ),
+                );
+              },
+            ));
+  }
+
   Widget smcCard(Smc s) {
     final n = data.length;
     final price = s.price;
@@ -630,6 +747,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
             decoration: BoxDecoration(color: col.withOpacity(0.12), borderRadius: BorderRadius.circular(8)),
             child: Text('Kesimpulan: ${smcConclusion(s)}', style: TextStyle(fontSize: 13, color: col)),
           ),
+          ...evalWidgets(),
           Text(
               'Struktur: ${s.trendName}'
               '${b == null ? '' : ' • ${b.label} ${b.bull ? 'bullish' : 'bearish'} di ${f0(b.p)} (${n - 1 - b.to} candle lalu)'}',
@@ -663,10 +781,16 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
             Text('TP1 ${f0(su.tp1)} • TP2 ${f0(su.tp2)} • RR ke TP1 1:${su.rr.toStringAsFixed(1)}', style: st),
             if (su.note.isNotEmpty) Text('Catatan: ${su.note}', style: const TextStyle(fontSize: 12, color: Colors.white70)),
             const SizedBox(height: 6),
-            OutlinedButton.icon(
-                onPressed: () => calcFx(su: su),
-                icon: const Icon(Icons.calculate, size: 18),
-                label: const Text('Hitung lot dari setup SMC')),
+            Wrap(spacing: 8, children: [
+              OutlinedButton.icon(
+                  onPressed: () => calcFx(su: su),
+                  icon: const Icon(Icons.calculate, size: 18),
+                  label: const Text('Hitung lot dari setup SMC')),
+              OutlinedButton.icon(
+                  onPressed: runSmcBacktest,
+                  icon: const Icon(Icons.history, size: 18),
+                  label: const Text('Backtest SMC')),
+            ]),
           ] else
             Text(s.setupNote, style: st),
           const SizedBox(height: 6),
