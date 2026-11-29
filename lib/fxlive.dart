@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'indicators.dart';
 import 'journal.dart';
 import 'mtf.dart';
+import 'notifier.dart';
 import 'position.dart';
 import 'smc.dart';
 import 'store.dart';
@@ -136,6 +137,25 @@ class _FxOverlayState extends State<FxOverlay> {
   String? limit;
   int lastW = 0, lastH = 0;
   final colKey = GlobalKey();
+  String? lockMsg;
+
+  Future<void> _lock(SmcSetup u) async {
+    try {
+      await Positions.add(LockedPos.fromSetup(code, iv, u));
+      posList = (await Positions.all()).where((p) => p.code == code && !p.auto).toList();
+      lockMsg = 'Setup dikunci ✓';
+      try {
+        await Notifier.reschedule();
+      } catch (_) {}
+    } catch (_) {
+      lockMsg = 'Gagal mengunci';
+    }
+    if (mounted) setState(() {});
+    Timer(const Duration(seconds: 3), () {
+      lockMsg = null;
+      if (mounted) setState(() {});
+    });
+  }
 
   @override
   void initState() {
@@ -401,8 +421,26 @@ class _FxOverlayState extends State<FxOverlay> {
                           style: TextStyle(fontSize: 13, color: s.chg >= 0 ? Colors.greenAccent : Colors.redAccent)),
                     ]),
                     ...rows,
-                    Text('${hms(s.at)} • tiap $sec dtk${err != null ? ' • ⚠ $err' : ''}',
-                        style: const TextStyle(fontSize: 10, color: Colors.white54)),
+                    Row(children: [
+                      Expanded(
+                          child: Text(lockMsg ?? '${hms(s.at)} • tiap $sec dtk${err != null ? ' • ⚠ $err' : ''}',
+                              style: TextStyle(fontSize: 10, color: lockMsg != null ? Colors.greenAccent : Colors.white54))),
+                      if (s.sm?.setup != null)
+                        Builder(builder: (_) {
+                          final u = s.sm!.setup!;
+                          final locked = posList.any((p) => p.active && p.iv == iv && p.buy == u.buy && (p.entry - u.entry).abs() < 0.5 * ((u.entry - u.sl).abs() + 1e-9));
+                          return InkWell(
+                              onTap: locked ? null : () => _lock(u),
+                              child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                  decoration: BoxDecoration(
+                                      color: locked ? Colors.white12 : Colors.cyanAccent.withOpacity(0.2),
+                                      borderRadius: BorderRadius.circular(8),
+                                      border: Border.all(color: locked ? Colors.white24 : Colors.cyanAccent)),
+                                  child: Text(locked ? '🔒 Terkunci' : '🔒 Kunci setup',
+                                      style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: locked ? Colors.white54 : Colors.cyanAccent))));
+                        }),
+                    ]),
                   ]),
                 ),
               ),
