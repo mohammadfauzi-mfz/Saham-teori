@@ -4,6 +4,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'data.dart';
 import 'position.dart';
 import 'signals.dart';
+import 'autoscan.dart';
 import 'store.dart';
 
 final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
@@ -22,6 +23,9 @@ Future<void> backgroundTarget() async {
   try {
     await Positions.backgroundCheck();
   } catch (_) {}
+  try {
+    await AutoScan.run();
+  } catch (_) {}
 }
 
 class Notifier {
@@ -39,11 +43,7 @@ class Notifier {
 
   /// Alarm aktif selama notifikasi portofolio ATAU sinyal menyala.
   static Future<void> reschedule() async {
-    if (await Store.notifOn() || await Signals.on() || await Positions.anyActive()) {
-      await schedule();
-    } else {
-      await cancel();
-    }
+    await schedule(); // selalu aktif: dipakai juga untuk pemindaian Uji maju di latar belakang
   }
 
   static Future<bool> requestPermission() async {

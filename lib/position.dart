@@ -128,7 +128,6 @@ class Positions {
 
   /// Uji maju: setiap setup berstatus SIAP dicatat otomatis (sekali) supaya hasil nyatanya bisa diukur.
   static Future<void> autoLog(String code, String iv, SmcSetup u, int? score, [List<String> feats = const []]) async {
-    if (isDeriv(code)) return; // indeks sintetis acak: jangan dihitung sebagai bukti/bahan belajar
     final l = await all();
     final risk = (u.entry - u.sl).abs();
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -136,7 +135,8 @@ class Positions {
         e.code == code &&
         e.iv == iv &&
         e.buy == u.buy &&
-        ((e.active) || (now - e.id < 6 * 3600 * 1000 && (e.entry - u.entry).abs() < 0.5 * (risk <= 0 ? 1 : risk))));
+        ((e.active && (e.entry - u.entry).abs() < (risk <= 0 ? 1 : risk)) ||
+            (now - e.id < 6 * 3600 * 1000 && (e.entry - u.entry).abs() < 0.5 * (risk <= 0 ? 1 : risk))));
     if (dup) return;
     final p = LockedPos.fromSetup(code, iv, u);
     p.auto = true;
@@ -154,11 +154,12 @@ class Positions {
     await save(l);
   }
 
-  /// Catatan otomatis yang kelamaan terbuka (>3 hari) dibatalkan agar tidak dihitung.
+  /// Catatan otomatis yang kelamaan terbuka (≈40 candle, min 2 jam, maks 3 hari) dibatalkan agar tidak menghalangi catatan baru.
   static void expire(LockedPos p) {
-    if (p.auto && p.active && DateTime.now().millisecondsSinceEpoch - p.id > 3 * 86400 * 1000) {
-      p.status = 'BATAL';
-    }
+    if (!p.auto || !p.active) return;
+    const tf = {'1m': 1, '5m': 5, '15m': 15, '30m': 30, '60m': 60, '4h': 240, '1d': 1440, '1wk': 10080};
+    final lim = ((tf[p.iv] ?? 60) * 40).clamp(120, 4320);
+    if (DateTime.now().millisecondsSinceEpoch - p.id > lim * 60000) p.status = 'BATAL';
   }
 
   static Future<void> remove(int id) async {

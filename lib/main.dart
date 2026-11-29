@@ -36,6 +36,9 @@ Future<void> main() async {
     await Notifier.init();
   } catch (_) {}
   runApp(const App());
+  try {
+    Notifier.reschedule();
+  } catch (_) {}
 }
 
 class App extends StatelessWidget {

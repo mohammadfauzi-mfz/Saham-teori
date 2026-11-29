@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'deriv.dart';
 import 'learner.dart';
 import 'position.dart';
 
@@ -27,6 +28,7 @@ class _ForwardPageState extends State<ForwardPage> {
   List<LockedPos> all = [];
   Map<String, LStat> ls = {};
   bool loading = true, learnOn = true;
+  String filter = 'all'; // all | real | deriv
 
   @override
   void initState() {
@@ -61,8 +63,10 @@ class _ForwardPageState extends State<ForwardPage> {
 
   @override
   Widget build(BuildContext context) {
-    final done = all.where((p) => p.status == 'TP1' || p.status == 'SL').toList();
-    final open = all.where((p) => p.active).length;
+    final fl = all.where((p) => filter == 'all' || (filter == 'deriv') == isDeriv(p.code)).toList();
+    final done = fl.where((p) => p.status == 'TP1' || p.status == 'SL').toList();
+    final open = fl.where((p) => p.active).length;
+    final expired = fl.where((p) => p.status == 'BATAL').length;
     final tot = _Band('Semua'), hi = _Band('Skor ≥ 70'), mid = _Band('Skor 45–69'), lo = _Band('Skor < 45');
     for (final p in done) {
       tot.add(p);
@@ -96,8 +100,18 @@ class _ForwardPageState extends State<ForwardPage> {
                   padding: const EdgeInsets.all(12),
                   decoration: BoxDecoration(color: vc.withOpacity(0.12), borderRadius: BorderRadius.circular(10)),
                   child: Text(verdict, style: TextStyle(color: vc, fontWeight: FontWeight.bold))),
-              const SizedBox(height: 10),
-              Text('Selesai: ${tot.n} • Masih berjalan: $open',
+              const SizedBox(height: 8),
+              Wrap(spacing: 6, children: [
+                for (final f in const [['all', 'Semua'], ['real', 'Forex & saham'], ['deriv', 'Deriv (acak)']])
+                  ChoiceChip(label: Text(f[1]), selected: filter == f[0], onSelected: (_) => setState(() => filter = f[0])),
+              ]),
+              if (filter != 'real')
+                const Padding(
+                    padding: EdgeInsets.only(top: 4),
+                    child: Text('Deriv bersifat acak: hasilnya dipakai sebagai pembanding "tanpa keunggulan" dan tidak ikut belajar mandiri.',
+                        style: TextStyle(fontSize: 11, color: Colors.white54))),
+              const SizedBox(height: 6),
+              Text('Selesai: ${tot.n} • Masih berjalan: $open • Kedaluwarsa: $expired',
                   style: const TextStyle(fontSize: 12, color: Colors.white70)),
               const SizedBox(height: 6),
               band(tot),

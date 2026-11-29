@@ -1,4 +1,5 @@
 import 'package:shared_preferences/shared_preferences.dart';
+import 'deriv.dart';
 import 'position.dart';
 
 class LStat {
@@ -63,7 +64,7 @@ class Learner {
     var t = 0;
     try {
       for (final p in await Positions.all()) {
-        if (!p.auto || p.feats.isEmpty || (p.status != 'TP1' && p.status != 'SL')) continue;
+        if (!p.auto || isDeriv(p.code) || p.feats.isEmpty || (p.status != 'TP1' && p.status != 'SL')) continue;
         t++;
         final r = p.closeR ?? 0;
         for (final k in labels.keys) {

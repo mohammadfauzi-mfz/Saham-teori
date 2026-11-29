@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'backtest.dart';
 import 'boomcrash.dart';
@@ -315,6 +316,10 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     _syncOverlay();
     runEval();
     syncPos();
+    SharedPreferences.getInstance().then((p) {
+      p.setString('last_code', loadedCode);
+      p.setString('last_iv', interval);
+    });
   }
 
   /// Cek timeframe besar/kecil, skor, dan konteks pasar untuk setup SMC (butuh beberapa permintaan data).
