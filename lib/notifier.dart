@@ -2,6 +2,7 @@ import 'dart:ui';
 import 'package:android_alarm_manager_plus/android_alarm_manager_plus.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'data.dart';
+import 'position.dart';
 import 'signals.dart';
 import 'store.dart';
 
@@ -17,6 +18,9 @@ Future<void> backgroundTarget() async {
   } catch (_) {}
   try {
     await Signals.backgroundCheck();
+  } catch (_) {}
+  try {
+    await Positions.backgroundCheck();
   } catch (_) {}
 }
 
@@ -35,7 +39,7 @@ class Notifier {
 
   /// Alarm aktif selama notifikasi portofolio ATAU sinyal menyala.
   static Future<void> reschedule() async {
-    if (await Store.notifOn() || await Signals.on()) {
+    if (await Store.notifOn() || await Signals.on() || await Positions.anyActive()) {
       await schedule();
     } else {
       await cancel();

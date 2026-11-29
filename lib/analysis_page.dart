@@ -13,6 +13,8 @@ import 'data.dart';
 import 'deriv.dart';
 import 'journal.dart';
 import 'mtf.dart';
+import 'notifier.dart';
+import 'position.dart';
 import 'smcbt.dart';
 import 'indicators.dart';
 import 'store.dart';
@@ -52,6 +54,9 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   bool evalBusy = false;
   DateTime? lastEval;
   String? dayLimit;
+  List<LockedPos> locked = [];
+  int flipN = 0;
+  String? flipNote;
   bool pVol = true, pRSI = true, pMACD = true, pStoch = false, pADX = false;
   bool inWatch = false;
   Timer? _timer;
@@ -112,6 +117,22 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       final i = Indicators(nd);
       swingOverride = loadedSwing;
       final s = analyze(nd, i, Fund(), forex: true);
+      var ns = analyzeSmc(nd);
+      final os = smc;
+      if (os?.setup != null && ns?.setup != null && os!.setup!.buy != ns!.setup!.buy) {
+        // arah setup berbalik: tahan tampilan lama sampai kondisi baru bertahan 3 refresh berturut-turut
+        flipN++;
+        flipNote = 'Setup berbalik arah (${ns.setup!.buy ? 'BUY' : 'SELL'}) terdeteksi, menunggu konfirmasi $flipN/3. Tampilan setup lama dipertahankan.';
+        if (flipN < 3) {
+          ns = os;
+        } else {
+          flipN = 0;
+          flipNote = null;
+        }
+      } else {
+        flipN = 0;
+        flipNote = null;
+      }
       final added = nd.length - data.length;
       setState(() {
         if (off > 0 && added > 0) off += added; // tetap di candle yang sama saat melihat riwayat
@@ -120,12 +141,13 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         sigs = s;
         reco = recommend(nd, i, s);
         recoS = recommendShort(nd, i, s);
-        smc = analyzeSmc(nd);
+        smc = ns;
         sr = srLevels(i);
         lastUp = DateTime.now();
         autoErr = null;
       });
       if (lastEval == null || DateTime.now().difference(lastEval!).inSeconds > 60) runEval();
+      syncPos();
     } catch (_) {
       if (mounted) setState(() => autoErr = 'Gagal refresh (koneksi/limit data)');
     } finally {
@@ -204,6 +226,8 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         smc = isFx ? analyzeSmc(d) : null;
         evalSmc = null;
         evalBusy = false;
+        flipN = 0;
+        flipNote = null;
         short = false;
         loadedCode = code;
         priceDec = decFor(code);
@@ -222,6 +246,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     _restartTimer();
     _syncOverlay();
     runEval();
+    syncPos();
   }
 
   /// Cek timeframe besar/kecil, skor, dan konteks pasar untuk setup SMC (butuh beberapa permintaan data).
@@ -641,6 +666,131 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       visualDensity: VisualDensity.compact,
       onSelected: (x) => setState(() => f(x)));
 
+  Future<void> syncPos() async {
+    if (data.isEmpty) return;
+    final c = loadedCode, iv = interval;
+    try {
+      final ch = await Positions.sync(c, iv, data);
+      final all = await Positions.all();
+      if (!mounted || c != loadedCode) return;
+      setState(() => locked = all.where((p) => p.code == c).toList());
+      for (final p in ch) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            duration: const Duration(seconds: 6), content: Text('${p.code} ${p.buy ? 'BUY' : 'SELL'}: ${p.status}. ${Positions.msg(p)}')));
+      }
+    } catch (_) {}
+  }
+
+  Future<void> lockSetup(SmcSetup su) async {
+    if (dayLimit != null) {
+      final go = await showDialog<bool>(
+          context: context,
+          builder: (_) => AlertDialog(
+                title: const Text('Batas rugi harian tercapai'),
+                content: Text('$dayLimit\nTetap kunci setup ini?'),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
+                  FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Tetap kunci')),
+                ],
+              ));
+      if (go != true) return;
+    }
+    await Positions.add(LockedPos.fromSetup(loadedCode, interval, su));
+    await Notifier.requestPermission();
+    await Notifier.reschedule();
+    await syncPos();
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Setup dikunci. Rencana entry/SL/TP tidak akan berubah mengikuti rekomendasi baru.')));
+    }
+  }
+
+  Future<void> closeAndLog(LockedPos p) async {
+    final canLog = p.status == 'AKTIF' || p.status == 'TP1' || p.status == 'SL';
+    double? r = p.closeR;
+    if (canLog && r == null && p.iv == interval && data.isNotEmpty) r = liveR(p, data.last.c);
+    if (canLog && r != null) {
+      final rr = r;
+      final ok = await showDialog<bool>(
+          context: context,
+          builder: (_) => AlertDialog(
+                title: const Text('Catat ke jurnal'),
+                content: Text('${p.code} ${p.buy ? 'BUY' : 'SELL'} hasil ${rr >= 0 ? '+' : ''}${rr.toStringAsFixed(2)}R. Tutup rencana dan catat?'),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
+                  FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Catat')),
+                ],
+              ));
+      if (ok != true) return;
+      final all = await Journal.all();
+      final now = DateTime.now().millisecondsSinceEpoch;
+      all.add(JEntry(now, now, p.code, p.buy, p.entry, p.sl, p.tp1, 0, 0, rr, 'Setup SMC terkunci (${p.status})'));
+      await Journal.save(all);
+      dayLimit = await Journal.dailyLimit();
+    }
+    await Positions.remove(p.id);
+    await syncPos();
+  }
+
+  List<Widget> lockedCards() {
+    final out = <Widget>[];
+    for (final p in locked) {
+      if (p.code != loadedCode) continue;
+      String f(double v) => v.toStringAsFixed(decFor(p.code));
+      final same = p.iv == interval && data.isNotEmpty;
+      final price = same ? data.last.c : p.entry;
+      final live = liveR(p, price);
+      final col = p.status == 'TP1'
+          ? Colors.greenAccent
+          : (p.status == 'SL' || p.status == 'BATAL' ? Colors.redAccent : Colors.cyanAccent);
+      final ws = same ? posWarnings(p, smc, data) : <String>[];
+      const small = TextStyle(fontSize: 12, color: Colors.white70);
+      out.add(Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Row(children: [
+                const Icon(Icons.lock, size: 16),
+                const SizedBox(width: 6),
+                Expanded(
+                    child: Text('Posisi terkunci: ${p.buy ? 'BUY' : 'SELL'} ${p.code} ${tfLabel(p.iv)}',
+                        style: const TextStyle(fontWeight: FontWeight.bold))),
+                Text(p.status, style: TextStyle(fontWeight: FontWeight.bold, color: col)),
+              ]),
+              const SizedBox(height: 4),
+              Text('Entry ${f(p.entry)} • SL ${f(p.sl)} • TP1 ${f(p.tp1)} • TP2 ${f(p.tp2)}', style: const TextStyle(fontSize: 13)),
+              if (p.status == 'MENUNGGU')
+                const Text('Menunggu harga menyentuh entry (limit order). Batal otomatis bila TP1 tercapai tanpa menyentuh entry.', style: small),
+              if (p.status == 'AKTIF' && same)
+                Text(
+                    'Berjalan: ${live >= 0 ? '+' : ''}${live.toStringAsFixed(2)}R (harga ${f(price)}) • ke SL ${f((price - p.sl).abs())} • ke TP1 ${f((p.tp1 - price).abs())}',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: live >= 0 ? Colors.greenAccent : Colors.redAccent)),
+              if (p.closeR != null)
+                Text('Hasil: ${p.closeR! >= 0 ? '+' : ''}${p.closeR!.toStringAsFixed(2)}R', style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+              if (!same) Text('Dikunci di timeframe ${tfLabel(p.iv)}. Buka timeframe itu untuk memantau live.', style: small),
+              for (final w in ws) Text('⚠ $w', style: const TextStyle(fontSize: 12, color: Colors.amber)),
+              const SizedBox(height: 4),
+              const Text(
+                  'Rekomendasi baru tidak mengubah rencana ini. Pantauan latar belakang ±15 menit; pasang SL/TP sungguhan di broker.',
+                  style: TextStyle(fontSize: 11, color: Colors.white38)),
+              Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+                TextButton(onPressed: () async {
+                  await Positions.remove(p.id);
+                  await syncPos();
+                }, child: const Text('Hapus')),
+                if (p.status != 'MENUNGGU' && p.status != 'BATAL')
+                  FilledButton.tonal(onPressed: () => closeAndLog(p), child: const Text('Tutup & catat ke jurnal')),
+              ]),
+            ]),
+          ),
+        ),
+      ));
+    }
+    return out;
+  }
+
   List<Widget> evalWidgets() {
     final e = evalSmc;
     final lim = dayLimit == null
@@ -653,9 +803,13 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                 decoration: BoxDecoration(color: Colors.redAccent.withOpacity(0.15), borderRadius: BorderRadius.circular(8)),
                 child: Text('⛔ BATAS RUGI HARIAN: $dayLimit', style: const TextStyle(fontSize: 13, color: Colors.redAccent, fontWeight: FontWeight.bold)))
           ];
+    final flip = flipNote == null
+        ? <Widget>[]
+        : <Widget>[Padding(padding: const EdgeInsets.only(bottom: 8), child: Text('⚠ $flipNote', style: const TextStyle(fontSize: 12, color: Colors.amber)))];
     if (e == null) {
       return [
         ...lim,
+        ...flip,
         if (evalBusy) const Padding(padding: EdgeInsets.only(bottom: 8), child: Text('Memeriksa timeframe lain...', style: TextStyle(fontSize: 12, color: Colors.white54))),
       ];
     }
@@ -665,6 +819,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     const small = TextStyle(fontSize: 12, color: Colors.white70);
     return [
       ...lim,
+      ...flip,
       Row(children: [
         Text('Status: ', style: const TextStyle(fontSize: 13)),
         Text(e.status, style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: stCol)),
@@ -836,6 +991,10 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   onPressed: () => calcFx(su: su),
                   icon: const Icon(Icons.calculate, size: 18),
                   label: const Text('Hitung lot dari setup SMC')),
+              FilledButton.tonalIcon(
+                  onPressed: () => lockSetup(su),
+                  icon: const Icon(Icons.lock_outline, size: 18),
+                  label: const Text('Kunci setup')),
               OutlinedButton.icon(
                   onPressed: runSmcBacktest,
                   icon: const Icon(Icons.history, size: 18),
@@ -1196,6 +1355,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   label: const Text('Ke portofolio')),
             ]),
             if (r != null) ...[const SizedBox(height: 8), recoCard(r)],
+            if (fx) ...lockedCards(),
             if (fx && smc != null) ...[const SizedBox(height: 8), smcCard(smc!)],
           ],
           if (i != null) ...[
