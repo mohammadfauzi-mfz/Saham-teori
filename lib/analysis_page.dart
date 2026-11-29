@@ -954,6 +954,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
               'Struktur: ${s.trendName}'
               '${b == null ? '' : ' • ${b.label} ${b.bull ? 'bullish' : 'bearish'} di ${f0(b.p)} (${n - 1 - b.to} candle lalu)'}',
               style: TextStyle(fontSize: 13, color: col, fontWeight: FontWeight.bold)),
+          Text('Struktur utama (swing 10 candle): ${s.trendMajor == 1 ? 'Bullish' : (s.trendMajor == -1 ? 'Bearish' : 'belum jelas')}${s.trendMajor != 0 && s.trendMajor != s.trend ? '  ⚠ berbeda dari struktur internal' : ''}', style: st),
           if (s.pd != null)
             Text('Zona harga: ${s.zoneName} (${s.pd!.toStringAsFixed(0)}% dari range 100 candle, EQ ${f0(s.eq!)})',
                 style: st),
@@ -964,12 +965,16 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
           Text(
               'Likuiditas: EQH ${up.isEmpty ? '-' : f0(up.first.p)} • EQL ${dn.isEmpty ? '-' : f0(dn.first.p)}',
               style: st),
+          if (s.lvls.isNotEmpty)
+            Text('Level: ${s.lvls.map((l) => '${l.tag} ${f0(l.p)}${l.swept ? ' (disapu)' : ''}').join(' • ')}', style: st),
           if (s.sweep != null) Text(s.sweep!, style: const TextStyle(fontSize: 13, color: Colors.amber)),
           const Divider(height: 18),
           if (su != null) ...[
             Text('Setup ${su.buy ? 'BUY' : 'SELL'} (${su.ref} ${su.buy ? 'bullish' : 'bearish'})',
                 style: TextStyle(fontWeight: FontWeight.bold, color: su.buy ? Colors.greenAccent : Colors.redAccent)),
             Text('Zona: ${f0(su.lo)} – ${f0(su.hi)}${su.inZone ? '  (harga sedang di zona)' : ''}', style: st),
+            Text(su.fresh ? 'Zona segar: belum pernah diuji ulang.' : 'Zona sudah diuji ${su.touches}x: makin sering diuji, makin lemah.',
+                style: TextStyle(fontSize: 12, color: su.fresh ? Colors.greenAccent : Colors.amber)),
             Text(
                 su.inZone
                     ? 'Entry ${f0(su.entry)} (harga sekarang, sudah di zona) • SL ${f0(su.sl)}'

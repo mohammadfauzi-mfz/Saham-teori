@@ -158,10 +158,23 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
   var sc = 0.0;
   final parts = <String>[];
   if (sm.trend == dir) {
-    sc += 25;
-    parts.add('Searah struktur +25');
+    sc += 15;
+    parts.add('Struktur internal searah +15');
   } else {
-    parts.add('Melawan struktur +0');
+    parts.add('Struktur internal berlawanan +0');
+  }
+  if (sm.trendMajor == dir) {
+    sc += 10;
+    parts.add('Struktur utama searah +10');
+  } else if (sm.trendMajor == 0) {
+    sc += 4;
+    parts.add('Struktur utama belum jelas +4');
+  } else {
+    parts.add('Melawan struktur utama +0');
+  }
+  if (u.fresh) {
+    sc += 5;
+    parts.add('Zona segar +5');
   }
   final pd = sm.pd;
   if (pd != null) {
@@ -251,6 +264,9 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
         htf.isEmpty ? sm.trend == dir : (ali > opp && ali > 0),
         htf.isEmpty ? 'Struktur ${sm.trendName}' : htf.map((h) => h.name).join(' • ')),
     CheckItem('Lokasi di zona', u.inZone, u.inZone ? 'Harga di zona ${u.ref}' : 'Harga belum di zona'),
+    CheckItem('Zona segar', u.fresh, u.fresh ? 'Belum/baru pertama kali diuji' : 'Sudah diuji ${u.touches}x (makin sering diuji makin lemah)'),
+    CheckItem('Searah struktur utama', sm.trendMajor == dir ? true : (sm.trendMajor == 0 ? null : false),
+        'Struktur utama (swing 10 candle): ${sm.trendMajor == 1 ? 'Bullish' : (sm.trendMajor == -1 ? 'Bearish' : 'belum jelas')}'),
     CheckItem('Liquidity sweep searah', sm.sweepBull == u.buy,
         sm.sweepBull == u.buy ? (sm.sweep ?? 'ada sweep') : 'Belum ada sweep searah (6 candle terakhir)'),
     CheckItem('Konfirmasi CHoCH ${ltfIv == null ? '' : tfLabel(ltfIv)}', ltf,

@@ -12,6 +12,7 @@ class SmcZone {
   final double lo, hi;
   final bool bull;
   final String kind; // 'OB' | 'FVG'
+  int touches = 0; // berapa kali harga masuk ke zona setelah terbentuk (0 = segar)
   SmcZone(this.from, this.brk, this.lo, this.hi, this.bull, this.kind);
 }
 
@@ -30,14 +31,26 @@ class SmcLiq {
   SmcLiq(this.i, this.p, this.high);
 }
 
+/// Level harian/pekan/sesi Asia sebagai likuiditas (PDH/PDL, PWH/PWL, AsH/AsL).
+class SmcLvl {
+  final String tag;
+  final double p;
+  final bool high, swept;
+  final int from; // indeks candle pertama setelah level terbentuk
+  SmcLvl(this.tag, this.p, this.high, this.from, this.swept);
+}
+
 class SmcSetup {
   final bool buy;
   final String ref; // 'OB' | 'FVG'
   final double lo, hi, entry, sl, tp1, tp2, rr;
   final bool inZone;
   final String note;
+  final int touches;
   SmcSetup(this.buy, this.ref, this.lo, this.hi, this.entry, this.sl, this.tp1, this.tp2, this.rr,
-      this.inZone, this.note);
+      this.inZone, this.note,
+      {this.touches = 0});
+  bool get fresh => touches == 0 || (inZone && touches <= 1);
 }
 
 class Smc {
@@ -51,8 +64,11 @@ class Smc {
   final double? eq, rangeHi, rangeLo, pd; // pd = posisi harga dalam range (0 = dasar, 100 = puncak)
   final SmcSetup? setup;
   final String setupNote;
+  final int trendMajor; // struktur utama (swing 10 candle) sebagai pembanding struktur internal
+  final List<SmcLvl> lvls;
   Smc(this.trend, this.price, this.atr, this.breaks, this.obs, this.fvgs, this.liq, this.sweep,
-      this.sweepBull, this.eq, this.rangeHi, this.rangeLo, this.pd, this.setup, this.setupNote);
+      this.sweepBull, this.eq, this.rangeHi, this.rangeLo, this.pd, this.setup, this.setupNote,
+      {this.trendMajor = 0, this.lvls = const []});
 
   String get trendName => trend == 1 ? 'Bullish' : (trend == -1 ? 'Bearish' : 'Belum jelas');
   String get zoneName => pd == null ? '-' : (pd! < 45 ? 'Discount' : (pd! > 55 ? 'Premium' : 'Equilibrium'));
@@ -173,6 +189,8 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3}) {
   // Fair Value Gap yang belum terisi penuh
   final fv = <SmcZone>[];
   for (var i = math.max(s0 + 2, n - 400); i < n; i++) {
+    // displacement: candle tengah harus cukup besar (bukan gap kecil di pasar sepi)
+    if (d[i - 1].h - d[i - 1].l < 0.8 * avgR) continue;
     if (d[i].l - d[i - 2].h > minGap) {
       final lo = d[i - 2].h;
       var hi = d[i].l;
@@ -200,6 +218,16 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3}) {
     }
   }
   final fvKeep = [...lastN(fv, true, 3), ...lastN(fv, false, 3)];
+  for (final z in [...obsKeep, ...fvKeep]) {
+    var inside = false;
+    for (var j = z.brk + 1; j < n; j++) {
+      final ov = d[j].l <= z.hi && d[j].h >= z.lo;
+      if (ov && !inside) z.touches++;
+      inside = ov;
+    }
+  }
+  final lvls = _levels(d);
+  final trendMajor = _majorTrend(d, s0, 10);
 
   // Likuiditas: equal highs/lows yang belum disapu
   final tol = 0.15 * atr;
@@ -280,6 +308,27 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3}) {
     }
   }
 
+  if (sweep == null) {
+    for (var j = n - 1; j >= n - 6 && sweep == null; j--) {
+      for (final lv in lvls) {
+        if (j < lv.from) continue;
+        var prior = false;
+        for (var q = lv.from; q < j; q++) {
+          if (lv.high ? d[q].h > lv.p : d[q].l < lv.p) {
+            prior = true;
+            break;
+          }
+        }
+        if (prior) continue;
+        if (lv.high ? (d[j].h > lv.p && d[j].c < lv.p) : (d[j].l < lv.p && d[j].c > lv.p)) {
+          sweep = 'Sweep ${lv.tag} ${f0(lv.p)} (${n - 1 - j} candle lalu): likuiditas ${lv.high ? 'atas' : 'bawah'} diambil, waspada reversal ${lv.high ? 'turun' : 'naik'}';
+          sweepBull = !lv.high;
+          break;
+        }
+      }
+    }
+  }
+
   // Premium / Discount: range 100 candle terakhir
   var rHi = -double.infinity, rLo = double.infinity;
   for (var i = r0; i < n; i++) {
@@ -322,6 +371,9 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3}) {
         for (final q in liq) {
           if (buy ? (q.high && q.p > entry) : (!q.high && q.p < entry)) targets.add(q.p);
         }
+        for (final lv in lvls) {
+          if (!lv.swept && (buy ? (lv.high && lv.p > entry) : (!lv.high && lv.p < entry))) targets.add(lv.p);
+        }
         for (final p in (buy ? pivH : pivL)) {
           final lvl = buy ? d[p].h : d[p].l;
           var swept = false;
@@ -345,13 +397,105 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3}) {
         final dist = buy ? price - z.hi : z.lo - price;
         if (!inZone && dist > 6 * atr) parts.add('zona masih jauh dari harga (${(dist / atr).toStringAsFixed(1)} ATR)');
         setup = SmcSetup(buy, z.kind, z.lo, z.hi, entry, sl, tp1, tp2, (tp1 - entry).abs() / risk, inZone,
-            parts.join('; '));
+            parts.join('; '),
+            touches: z.touches);
       }
     }
   }
 
   return Smc(trend, price, atr, breaks.length > 6 ? breaks.sublist(breaks.length - 6) : breaks, obsKeep, fvKeep,
-      liq, sweep, sweepBull, eq, rHi, rLo, pd, setup, note);
+      liq, sweep, sweepBull, eq, rHi, rLo, pd, setup, note,
+      trendMajor: trendMajor, lvls: lvls);
+}
+
+/// Arah struktur utama: BOS/CHoCH berdasarkan swing besar (k candle kiri-kanan), tanpa Order Block.
+int _majorTrend(List<Candle> d, int s0, int k) {
+  final n = d.length;
+  if (n < s0 + 2 * k + 10) return 0;
+  var trend = 0, hP = 0.0, lP = 0.0;
+  var hBroken = true, lBroken = true;
+  for (var i = s0; i < n; i++) {
+    final pi = i - k;
+    if (pi >= s0 + k) {
+      var hh = true, ll = true;
+      for (var j = pi - k; j <= pi + k; j++) {
+        if (j == pi) continue;
+        if (j < pi ? d[j].h >= d[pi].h : d[j].h > d[pi].h) hh = false;
+        if (j < pi ? d[j].l <= d[pi].l : d[j].l < d[pi].l) ll = false;
+      }
+      if (hh) {
+        hP = d[pi].h;
+        hBroken = false;
+      }
+      if (ll) {
+        lP = d[pi].l;
+        lBroken = false;
+      }
+    }
+    if (!hBroken && d[i].c > hP) {
+      trend = 1;
+      hBroken = true;
+    } else if (!lBroken && d[i].c < lP) {
+      trend = -1;
+      lBroken = true;
+    }
+  }
+  return trend;
+}
+
+/// Level high/low hari sebelumnya, pekan sebelumnya, dan sesi Asia (00-07 UTC) untuk data intraday.
+List<SmcLvl> _levels(List<Candle> d) {
+  final n = d.length;
+  if (n < 3 || d[n - 1].t.difference(d[n - 2].t).inHours >= 20) return const [];
+  int dayOf(Candle c) => c.t.toUtc().millisecondsSinceEpoch ~/ 86400000;
+  int wkOf(Candle c) => (dayOf(c) + 3) ~/ 7; // pekan mulai Senin
+  final out = <SmcLvl>[];
+  bool swept(int from, double p, bool high) {
+    for (var i = from; i < n; i++) {
+      if (high ? d[i].h > p : d[i].l < p) return true;
+    }
+    return false;
+  }
+
+  void group(String hTag, String lTag, int Function(Candle) key) {
+    final cur = key(d[n - 1]);
+    var f = n - 1;
+    while (f > 0 && key(d[f - 1]) == cur) {
+      f--;
+    }
+    if (f == 0) return;
+    final pk = key(d[f - 1]);
+    var hi = -double.infinity, lo = double.infinity;
+    for (var i = f - 1; i >= 0 && key(d[i]) == pk; i--) {
+      hi = math.max(hi, d[i].h);
+      lo = math.min(lo, d[i].l);
+    }
+    out.add(SmcLvl(hTag, hi, true, f, swept(f, hi, true)));
+    out.add(SmcLvl(lTag, lo, false, f, swept(f, lo, false)));
+  }
+
+  group('PDH', 'PDL', dayOf);
+  group('PWH', 'PWL', wkOf);
+  // Asia hari ini (hanya bila sesi Asia sudah selesai)
+  final cur = dayOf(d[n - 1]);
+  if (d[n - 1].t.toUtc().hour >= 7) {
+    var hi = -double.infinity, lo = double.infinity, cnt = 0, after = n;
+    for (var i = 0; i < n; i++) {
+      if (dayOf(d[i]) != cur) continue;
+      if (d[i].t.toUtc().hour < 7) {
+        hi = math.max(hi, d[i].h);
+        lo = math.min(lo, d[i].l);
+        cnt++;
+      } else if (after == n) {
+        after = i;
+      }
+    }
+    if (cnt > 0 && after < n) {
+      out.add(SmcLvl('AsH', hi, true, after, swept(after, hi, true)));
+      out.add(SmcLvl('AsL', lo, false, after, swept(after, lo, false)));
+    }
+  }
+  return out;
 }
 
 /// Kesimpulan satu-dua kalimat dari hasil SMC.

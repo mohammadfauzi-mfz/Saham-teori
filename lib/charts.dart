@@ -190,6 +190,13 @@ class PricePainter extends CustomPainter {
         _dash(canvas, Offset(x0, yy), Offset(size.width, yy), Colors.amber);
         _txtP(canvas, q.high ? 'EQH' : 'EQL', Offset(size.width - 28, yy - 12));
       }
+      for (final lv in sm.lvls) {
+        if (lv.p < mn || lv.p > mx) continue;
+        final yy = y(lv.p);
+        final x0 = lv.from < st ? 0.0 : x(lv.from);
+        _dash(canvas, Offset(x0, yy), Offset(size.width, yy), lv.tag.startsWith('As') ? Colors.lightBlueAccent : Colors.orangeAccent);
+        _txtP(canvas, '${lv.tag}${lv.swept ? '✓' : ''}', Offset(size.width - 34, yy - 12));
+      }
       if (sm.eq != null) {
         final yy = y(sm.eq!);
         if (yy >= 0 && yy <= size.height) {
