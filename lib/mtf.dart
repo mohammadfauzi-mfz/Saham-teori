@@ -1,4 +1,5 @@
 import 'data.dart';
+import 'learner.dart';
 import 'news.dart';
 import 'deriv.dart';
 import 'smc.dart';
@@ -134,8 +135,9 @@ class SetupEval {
   final String? ltfIv;
   final bool? ltfOk;
   final List<CheckItem> checks;
+  final List<String> feats;
   SetupEval(this.status, this.score, this.parts, this.notes, this.htf, this.ltfIv, this.ltfOk,
-      [this.checks = const []]);
+      [this.checks = const [], this.feats = const []]);
   String get label => score == null ? '' : (score! >= 70 ? 'Kuat' : (score! >= 45 ? 'Sedang' : 'Lemah'));
 }
 
@@ -258,6 +260,24 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
     sc -= mc.penalty;
     parts.add('Kondisi pasar -${mc.penalty}');
   }
+  final feats = <String>[];
+  if (sm.trend == dir) feats.add('int');
+  if (sm.trendMajor == dir) feats.add('maj');
+  if (u.fresh) feats.add('fresh');
+  if (pd != null && (u.buy ? pd < 45 : pd > 55)) feats.add('pd');
+  if (sm.sweepBull != null && sm.sweepBull == u.buy) feats.add('sweep');
+  if (htf.isNotEmpty && htf.where((h) => h.trend == dir).length > htf.where((h) => h.trend == -dir).length) feats.add('htf');
+  if (em.isNotEmpty && em.first.ema == dir) feats.add('ema');
+  if (u.rr >= 3) feats.add('rr3');
+  if (ltf == true) feats.add('ltf');
+  if (u.inZone) feats.add('zone');
+  final hh = DateTime.now().toUtc().hour;
+  if ((hh >= 7 && hh < 10) || (hh >= 12 && hh < 15)) feats.add('kz');
+  final la = await Learner.adjust(feats);
+  if (la.abs() >= 0.5) {
+    sc += la;
+    parts.add('Penyesuaian hasil belajar ${la > 0 ? '+' : ''}${la.round()}');
+  }
   final nw = await News.near(code);
   final nx = nw == null ? await News.next(code) : null;
   if (nw != null) {
@@ -322,5 +342,5 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
     CheckItem('Jam & berita', !mc.closed && mc.penalty == 0 && !mc.news && nw == null,
         nw != null ? 'Berita besar ${nw.cur} ${nw.title}' : (mc.notes.isEmpty ? 'Tidak ada peringatan sesi/berita' : mc.notes.first)),
   ];
-  return SetupEval(st, score, parts, notes, htf, ltfIv, ltf, checks);
+  return SetupEval(st, score, parts, notes, htf, ltfIv, ltf, checks, feats);
 }

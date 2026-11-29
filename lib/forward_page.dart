@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'learner.dart';
 import 'position.dart';
 
 /// Uji maju: hasil nyata setiap setup "SIAP" yang dicatat otomatis oleh aplikasi.
@@ -24,7 +25,8 @@ class _Band {
 
 class _ForwardPageState extends State<ForwardPage> {
   List<LockedPos> all = [];
-  bool loading = true;
+  Map<String, LStat> ls = {};
+  bool loading = true, learnOn = true;
 
   @override
   void initState() {
@@ -34,8 +36,12 @@ class _ForwardPageState extends State<ForwardPage> {
 
   Future<void> load() async {
     final l = await Positions.all();
+    final st = await Learner.stats(force: true);
+    final on = await Learner.isOn();
     if (mounted) {
       setState(() {
+        ls = st;
+        learnOn = on;
         all = l.where((p) => p.auto).toList();
         loading = false;
       });
@@ -101,6 +107,39 @@ class _ForwardPageState extends State<ForwardPage> {
               band(hi),
               band(mid),
               band(lo),
+              const Divider(),
+              const Text('Belajar mandiri', style: TextStyle(fontWeight: FontWeight.bold)),
+              SwitchListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Sesuaikan skor dari hasil nyata'),
+                  subtitle: Text(Learner.total < Learner.minTotal
+                      ? 'Belum aktif: butuh ${Learner.minTotal} setup selesai (sekarang ${Learner.total}).'
+                      : 'Aktif: faktor yang terbukti untung menaikkan skor, yang terbukti rugi menurunkannya (maks ±15 poin).'),
+                  value: learnOn,
+                  onChanged: (v) async {
+                    await Learner.setOn(v);
+                    await load();
+                  }),
+              for (final e in Learner.labels.entries)
+                if ((ls[e.key]?.n1 ?? 0) > 0)
+                  ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(e.value, style: const TextStyle(fontSize: 13)),
+                      subtitle: Text(
+                          'Ada: ${ls[e.key]!.n1}x, menang ${ls[e.key]!.wr1.toStringAsFixed(0)}%, ${ls[e.key]!.m1.toStringAsFixed(2)}R  •  Tidak: ${ls[e.key]!.n0}x, ${ls[e.key]!.wr0.toStringAsFixed(0)}%, ${ls[e.key]!.m0.toStringAsFixed(2)}R',
+                          style: const TextStyle(fontSize: 11)),
+                      trailing: Text(
+                          ls[e.key]!.adj == 0 ? '-' : '${ls[e.key]!.adj > 0 ? '+' : ''}${ls[e.key]!.adj.toStringAsFixed(1)}',
+                          style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: ls[e.key]!.adj > 0 ? Colors.greenAccent : (ls[e.key]!.adj < 0 ? Colors.redAccent : Colors.white54)))),
+              const Text(
+                  'Ini bukan AI rahasia, hanya statistik: aplikasi membandingkan hasil setup yang punya faktor itu dengan yang tidak. '
+                  'Penyesuaian hanya berlaku bila kedua kelompok punya ≥15 data, diperhalus dan dibatasi agar tidak ikut-ikutan kebetulan. '
+                  'Masa depan tidak dijamin sama dengan masa lalu.',
+                  style: TextStyle(fontSize: 11, color: Colors.white54)),
               const Divider(),
               const Text(
                   'Cara kerja: setiap kali status setup menjadi SIAP (saat halaman Analisis atau indikator melayang terbuka, atau '

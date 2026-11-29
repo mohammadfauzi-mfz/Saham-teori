@@ -15,19 +15,21 @@ class LockedPos {
   String notified;
   bool auto; // dicatat otomatis oleh aplikasi untuk uji maju (tanpa notifikasi)
   int? score;
+  List<String> feats;
   LockedPos(this.id, this.code, this.iv, this.buy, this.entry, this.sl, this.tp1, this.tp2, this.zlo, this.zhi, this.rr,
-      this.status, this.closeR, this.notified, [this.auto = false, this.score]);
+      this.status, this.closeR, this.notified, [this.auto = false, this.score, this.feats = const []]);
   double get risk => (entry - sl).abs();
   bool get active => status == 'MENUNGGU' || status == 'AKTIF';
   Map<String, dynamic> toJson() => {
         'id': id, 'code': code, 'iv': iv, 'buy': buy, 'entry': entry, 'sl': sl, 'tp1': tp1, 'tp2': tp2,
-        'zlo': zlo, 'zhi': zhi, 'rr': rr, 'status': status, 'closeR': closeR, 'notified': notified, 'auto': auto, 'score': score,
+        'zlo': zlo, 'zhi': zhi, 'rr': rr, 'status': status, 'closeR': closeR, 'notified': notified, 'auto': auto, 'score': score, 'feats': feats,
       };
   factory LockedPos.fromJson(Map<String, dynamic> j) {
     double g(String k) => (j[k] as num).toDouble();
     return LockedPos((j['id'] as num).toInt(), j['code'] as String, j['iv'] as String, j['buy'] as bool, g('entry'),
         g('sl'), g('tp1'), g('tp2'), g('zlo'), g('zhi'), g('rr'), j['status'] as String,
-        (j['closeR'] as num?)?.toDouble(), (j['notified'] as String?) ?? (j['status'] as String), (j['auto'] as bool?) ?? false, (j['score'] as num?)?.toInt());
+        (j['closeR'] as num?)?.toDouble(), (j['notified'] as String?) ?? (j['status'] as String), (j['auto'] as bool?) ?? false, (j['score'] as num?)?.toInt(),
+        ((j['feats'] as List?) ?? const []).map((e) => e.toString()).toList());
   }
   static LockedPos fromSetup(String code, String iv, SmcSetup u) {
     final st = u.inZone ? 'AKTIF' : 'MENUNGGU';
@@ -124,7 +126,7 @@ class Positions {
   }
 
   /// Uji maju: setiap setup berstatus SIAP dicatat otomatis (sekali) supaya hasil nyatanya bisa diukur.
-  static Future<void> autoLog(String code, String iv, SmcSetup u, int? score) async {
+  static Future<void> autoLog(String code, String iv, SmcSetup u, int? score, [List<String> feats = const []]) async {
     final l = await all();
     final risk = (u.entry - u.sl).abs();
     final now = DateTime.now().millisecondsSinceEpoch;
@@ -137,6 +139,7 @@ class Positions {
     final p = LockedPos.fromSetup(code, iv, u);
     p.auto = true;
     p.score = score;
+    p.feats = List<String>.from(feats);
     l.add(p);
     // simpan maksimal 400 catatan otomatis terbaru
     final au = l.where((e) => e.auto && !e.active).toList();

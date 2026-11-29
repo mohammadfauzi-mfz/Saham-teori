@@ -7,6 +7,7 @@ import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'backtest.dart';
 import 'charts.dart';
 import 'fundauto.dart';
+import 'help_page.dart';
 import 'fxlive.dart';
 import 'service.dart';
 import 'smc.dart';
@@ -325,7 +326,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     try {
       dayLimit = await Journal.dailyLimit();
       final e = await evaluateSetup(c, iv, data, sm);
-      if (e.status == 'SIAP' && sm.setup != null) await Positions.autoLog(c, iv, sm.setup!, e.score);
+      if (e.status == 'SIAP' && sm.setup != null) await Positions.autoLog(c, iv, sm.setup!, e.score, e.feats);
       if (mounted && c == loadedCode && iv == interval) {
         setState(() {
           evalSmc = e;
@@ -1554,6 +1555,10 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
               onPressed: i == null ? null : toggleWatch,
               icon: Icon(inWatch ? Icons.star : Icons.star_border, color: inWatch ? Colors.amber : null)),
           IconButton(tooltip: 'Salin ringkasan', onPressed: r == null ? null : copySummary, icon: const Icon(Icons.copy_outlined)),
+          IconButton(
+              tooltip: 'Bantuan',
+              onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HelpPage())),
+              icon: const Icon(Icons.help_outline)),
           IconButton(tooltip: 'Pengaturan', onPressed: openSettings, icon: const Icon(Icons.settings_outlined)),
         ],
       ),

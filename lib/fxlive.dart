@@ -256,7 +256,7 @@ class _FxOverlayState extends State<FxOverlay> {
   Future<void> _runEval(String c0, String i0, List<Candle> nd, Smc sm) async {
     try {
       final e = await evaluateSetup(c0, i0, nd, sm);
-      if (e.status == 'SIAP' && sm.setup != null) await Positions.autoLog(c0, i0, sm.setup!, e.score);
+      if (e.status == 'SIAP' && sm.setup != null) await Positions.autoLog(c0, i0, sm.setup!, e.score, e.feats);
       if (c0 == code && i0 == iv) {
         ev = e;
         evAt = DateTime.now();
