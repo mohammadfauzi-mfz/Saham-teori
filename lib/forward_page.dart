@@ -1,0 +1,125 @@
+import 'package:flutter/material.dart';
+import 'position.dart';
+
+/// Uji maju: hasil nyata setiap setup "SIAP" yang dicatat otomatis oleh aplikasi.
+class ForwardPage extends StatefulWidget {
+  const ForwardPage({super.key});
+  @override
+  State<ForwardPage> createState() => _ForwardPageState();
+}
+
+class _Band {
+  final String name;
+  int n = 0, w = 0;
+  double sumR = 0, sumP = 0;
+  _Band(this.name);
+  void add(LockedPos p) {
+    n++;
+    final r = p.closeR ?? 0;
+    if (r > 0) w++;
+    sumR += r;
+    sumP += 1 / (1 + p.rr); // peluang menang bila harga acak
+  }
+}
+
+class _ForwardPageState extends State<ForwardPage> {
+  List<LockedPos> all = [];
+  bool loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    final l = await Positions.all();
+    if (mounted) {
+      setState(() {
+        all = l.where((p) => p.auto).toList();
+        loading = false;
+      });
+    }
+  }
+
+  Widget band(_Band b) {
+    if (b.n == 0) return ListTile(dense: true, title: Text(b.name), trailing: const Text('-'));
+    final wr = b.w / b.n * 100, rnd = b.sumP / b.n * 100, avg = b.sumR / b.n;
+    return ListTile(
+        dense: true,
+        title: Text('${b.name}  •  ${b.n} setup'),
+        subtitle: Text('Menang ${wr.toStringAsFixed(0)}% (acak ≈ ${rnd.toStringAsFixed(0)}%)'),
+        trailing: Text('${avg >= 0 ? '+' : ''}${avg.toStringAsFixed(2)}R',
+            style: TextStyle(fontWeight: FontWeight.bold, color: avg > 0 ? Colors.greenAccent : Colors.redAccent)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final done = all.where((p) => p.status == 'TP1' || p.status == 'SL').toList();
+    final open = all.where((p) => p.active).length;
+    final tot = _Band('Semua'), hi = _Band('Skor ≥ 70'), mid = _Band('Skor 45–69'), lo = _Band('Skor < 45');
+    for (final p in done) {
+      tot.add(p);
+      final s = p.score;
+      if (s == null) continue;
+      (s >= 70 ? hi : (s >= 45 ? mid : lo)).add(p);
+    }
+    String verdict;
+    Color vc = Colors.amber;
+    if (tot.n < 30) {
+      verdict = 'Data belum cukup (${tot.n} dari minimal 100 setup). Jangan menyimpulkan apa pun dulu: hasil 10 transaksi sangat dipengaruhi keberuntungan.';
+    } else {
+      final avg = tot.sumR / tot.n;
+      final wr = tot.w / tot.n * 100, rnd = tot.sumP / tot.n * 100;
+      if (avg > 0.1 && wr > rnd + 3) {
+        verdict = 'Sejauh ini sinyal aplikasi lebih baik dari tebakan acak (menang ${wr.toStringAsFixed(0)}% vs acak ${rnd.toStringAsFixed(0)}%, rata-rata ${avg.toStringAsFixed(2)}R). Teruskan uji sampai 100+ setup sebelum memakai uang besar.';
+        vc = Colors.greenAccent;
+      } else if (avg < 0) {
+        verdict = 'Sejauh ini sinyal ini merugi (rata-rata ${avg.toStringAsFixed(2)}R). Jangan pakai uang sungguhan untuk instrumen/timeframe ini; coba timeframe lain atau pilih hanya skor tinggi.';
+        vc = Colors.redAccent;
+      } else {
+        verdict = 'Hasilnya mirip tebakan acak (menang ${wr.toStringAsFixed(0)}% vs acak ${rnd.toStringAsFixed(0)}%). Belum terbukti punya keunggulan.';
+      }
+    }
+    return Scaffold(
+      appBar: AppBar(title: const Text('Uji maju sinyal')),
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(padding: const EdgeInsets.all(12), children: [
+              Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(color: vc.withOpacity(0.12), borderRadius: BorderRadius.circular(10)),
+                  child: Text(verdict, style: TextStyle(color: vc, fontWeight: FontWeight.bold))),
+              const SizedBox(height: 10),
+              Text('Selesai: ${tot.n} • Masih berjalan: $open',
+                  style: const TextStyle(fontSize: 12, color: Colors.white70)),
+              const SizedBox(height: 6),
+              band(tot),
+              const Divider(),
+              const Text('Menurut skor (apakah skor tinggi benar lebih sering menang?)',
+                  style: TextStyle(fontSize: 12, color: Colors.white70)),
+              band(hi),
+              band(mid),
+              band(lo),
+              const Divider(),
+              const Text(
+                  'Cara kerja: setiap kali status setup menjadi SIAP (saat halaman Analisis atau indikator melayang terbuka, atau '
+                  'dipantau di latar belakang), aplikasi mencatat rencana entry/SL/TP1 secara otomatis lalu menandai hasilnya: '
+                  'menang (TP1 lebih dulu, + RR) atau kalah (SL lebih dulu, -1R). "Acak" adalah peluang menang bila arah harga ditebak '
+                  'sembarang, yaitu 1/(1+RR). Sinyal baru layak dipercaya bila konsisten di atas angka acak setelah 100+ setup. '
+                  'Catatan otomatis yang >3 hari tak selesai dibatalkan dan tidak dihitung. Hasil memakai data candle, bukan eksekusi broker.',
+                  style: TextStyle(fontSize: 12, color: Colors.white54)),
+              const SizedBox(height: 10),
+              OutlinedButton(
+                  onPressed: all.isEmpty
+                      ? null
+                      : () async {
+                          final l = await Positions.all();
+                          await Positions.save(l.where((p) => !p.auto).toList());
+                          await load();
+                        },
+                  child: const Text('Hapus semua catatan uji maju')),
+            ]),
+    );
+  }
+}

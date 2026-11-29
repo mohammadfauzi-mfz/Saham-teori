@@ -1,4 +1,5 @@
 import 'data.dart';
+import 'news.dart';
 import 'deriv.dart';
 import 'smc.dart';
 import 'store.dart';
@@ -234,6 +235,12 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
     sc -= mc.penalty;
     parts.add('Kondisi pasar -${mc.penalty}');
   }
+  final nw = await News.near(code);
+  final nx = nw == null ? await News.next(code) : null;
+  if (nw != null) {
+    sc -= 15;
+    parts.add('Berita besar -15');
+  }
   final score = sc.round().clamp(0, 100).toInt();
 
   final opp = htf.where((h) => h.trend == -dir).length;
@@ -241,6 +248,8 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
   String st;
   if (mc.closed) {
     st = 'PASAR TUTUP';
+  } else if (nw != null) {
+    st = 'TAHAN: BERITA';
   } else if (opp > ali) {
     st = 'BENTROK HTF';
   } else if (!u.inZone) {
@@ -251,6 +260,13 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
     st = 'SIAP';
   }
   final notes = [...mc.notes];
+  if (nw != null) {
+    final m = nw.t.difference(DateTime.now().toUtc()).inMinutes;
+    notes.insert(0, 'Berita besar ${nw.cur} "${nw.title}" ${m >= 0 ? 'rilis $m menit lagi' : 'baru rilis ${-m} menit lalu'}: harga bisa meloncat liar, sebaiknya jangan entry dulu.');
+  } else if (nx != null) {
+    final m = nx.t.difference(DateTime.now().toUtc()).inMinutes;
+    notes.add('Berita besar berikutnya: ${nx.cur} "${nx.title}" ${m >= 60 ? '${m ~/ 60} jam ${m % 60} menit' : '$m menit'} lagi.');
+  }
   for (final h in htf.where((h) => h.ranging)) {
     notes.add('EMA 50/200 di ${tfLabel(h.iv)} saling berdekatan: kemungkinan ranging, kurangi aktivitas atau tunggu.');
   }
@@ -280,8 +296,8 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
         sp > 0
             ? (sp <= 0.25 * risk ? 'Spread ${(sp / risk * 100).toStringAsFixed(0)}% dari jarak SL' : 'Spread terlalu besar terhadap SL (${(sp / risk * 100).toStringAsFixed(0)}%)')
             : 'Cek spread di broker'),
-    CheckItem('Jam & berita', !mc.closed && mc.penalty == 0 && !mc.news,
-        mc.notes.isEmpty ? 'Tidak ada peringatan sesi/berita' : mc.notes.first),
+    CheckItem('Jam & berita', !mc.closed && mc.penalty == 0 && !mc.news && nw == null,
+        nw != null ? 'Berita besar ${nw.cur} ${nw.title}' : (mc.notes.isEmpty ? 'Tidak ada peringatan sesi/berita' : mc.notes.first)),
   ];
   return SetupEval(st, score, parts, notes, htf, ltfIv, ltf, checks);
 }

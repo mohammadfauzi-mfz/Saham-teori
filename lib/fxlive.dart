@@ -217,7 +217,7 @@ class _FxOverlayState extends State<FxOverlay> {
         try {
           await OvOpts.load();
           await Positions.sync(c0, i0, nd);
-          posList = (await Positions.all()).where((p) => p.code == c0).toList();
+          posList = (await Positions.all()).where((p) => p.code == c0 && !p.auto).toList();
           limit = await Journal.dailyLimit();
         } catch (_) {}
       }
@@ -236,6 +236,7 @@ class _FxOverlayState extends State<FxOverlay> {
   Future<void> _runEval(String c0, String i0, List<Candle> nd, Smc sm) async {
     try {
       final e = await evaluateSetup(c0, i0, nd, sm);
+      if (e.status == 'SIAP' && sm.setup != null) await Positions.autoLog(c0, i0, sm.setup!, e.score);
       if (c0 == code && i0 == iv) {
         ev = e;
         evAt = DateTime.now();

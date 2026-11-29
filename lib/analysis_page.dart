@@ -325,6 +325,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     try {
       dayLimit = await Journal.dailyLimit();
       final e = await evaluateSetup(c, iv, data, sm);
+      if (e.status == 'SIAP' && sm.setup != null) await Positions.autoLog(c, iv, sm.setup!, e.score);
       if (mounted && c == loadedCode && iv == interval) {
         setState(() {
           evalSmc = e;
@@ -739,7 +740,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       final ch = await Positions.sync(c, iv, data);
       final all = await Positions.all();
       if (!mounted || c != loadedCode) return;
-      setState(() => locked = all.where((p) => p.code == c).toList());
+      setState(() => locked = all.where((p) => p.code == c && !p.auto).toList());
       for (final p in ch) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             duration: const Duration(seconds: 6), content: Text('${p.code} ${p.buy ? 'BUY' : 'SELL'}: ${p.status}. ${Positions.msg(p)}')));
@@ -883,9 +884,24 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         ? Colors.greenAccent
         : (e.status == 'BENTROK HTF' || e.status == 'PASAR TUTUP' ? Colors.redAccent : Colors.amber);
     const small = TextStyle(fontSize: 12, color: Colors.white70);
+    final adv = switch (e.status) {
+      'SIAP' => 'Kondisi mendukung. Jika kamu mau entry: pakai SL, hitung lot dari risiko ≤ 1%, dan jangan geser SL.',
+      'MENUNGGU ZONA' => 'JANGAN entry dulu. Tunggu harga menyentuh zona entry. Pasang alert atau biarkan indikator melayang yang memantau.',
+      'TUNGGU KONFIRMASI' => 'Harga sudah di zona tapi belum ada konfirmasi di timeframe kecil. Tunggu dulu, jangan buru-buru.',
+      'BENTROK HTF' => 'Arah timeframe besar berlawanan dengan setup. Peluang gagalnya lebih tinggi; lebih aman dilewati.',
+      'TAHAN: BERITA' => 'Ada berita besar sebentar lagi/baru rilis. Harga bisa loncat liar; tunggu 15–30 menit setelah rilis.',
+      'PASAR TUTUP' => 'Pasar tutup/sepi. Tidak ada yang perlu dilakukan.',
+      _ => 'Belum ada setup yang jelas. Tidak entry juga keputusan yang sah.',
+    };
     return [
       ...lim,
       ...flip,
+      Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(10),
+          margin: const EdgeInsets.only(bottom: 8),
+          decoration: BoxDecoration(color: stCol.withOpacity(0.12), borderRadius: BorderRadius.circular(10)),
+          child: Text('Apa yang sebaiknya dilakukan? $adv', style: TextStyle(fontSize: 12.5, color: stCol, fontWeight: FontWeight.bold))),
       Row(children: [
         Text('Status: ', style: const TextStyle(fontSize: 13)),
         Text(e.status, style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: stCol)),

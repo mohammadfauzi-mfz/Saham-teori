@@ -13,19 +13,21 @@ class LockedPos {
   String status; // MENUNGGU | AKTIF | TP1 | SL | BATAL
   double? closeR;
   String notified;
+  bool auto; // dicatat otomatis oleh aplikasi untuk uji maju (tanpa notifikasi)
+  int? score;
   LockedPos(this.id, this.code, this.iv, this.buy, this.entry, this.sl, this.tp1, this.tp2, this.zlo, this.zhi, this.rr,
-      this.status, this.closeR, this.notified);
+      this.status, this.closeR, this.notified, [this.auto = false, this.score]);
   double get risk => (entry - sl).abs();
   bool get active => status == 'MENUNGGU' || status == 'AKTIF';
   Map<String, dynamic> toJson() => {
         'id': id, 'code': code, 'iv': iv, 'buy': buy, 'entry': entry, 'sl': sl, 'tp1': tp1, 'tp2': tp2,
-        'zlo': zlo, 'zhi': zhi, 'rr': rr, 'status': status, 'closeR': closeR, 'notified': notified,
+        'zlo': zlo, 'zhi': zhi, 'rr': rr, 'status': status, 'closeR': closeR, 'notified': notified, 'auto': auto, 'score': score,
       };
   factory LockedPos.fromJson(Map<String, dynamic> j) {
     double g(String k) => (j[k] as num).toDouble();
     return LockedPos((j['id'] as num).toInt(), j['code'] as String, j['iv'] as String, j['buy'] as bool, g('entry'),
         g('sl'), g('tp1'), g('tp2'), g('zlo'), g('zhi'), g('rr'), j['status'] as String,
-        (j['closeR'] as num?)?.toDouble(), (j['notified'] as String?) ?? (j['status'] as String));
+        (j['closeR'] as num?)?.toDouble(), (j['notified'] as String?) ?? (j['status'] as String), (j['auto'] as bool?) ?? false, (j['score'] as num?)?.toInt());
   }
   static LockedPos fromSetup(String code, String iv, SmcSetup u) {
     final st = u.inZone ? 'AKTIF' : 'MENUNGGU';
@@ -121,6 +123,39 @@ class Positions {
     await save(l);
   }
 
+  /// Uji maju: setiap setup berstatus SIAP dicatat otomatis (sekali) supaya hasil nyatanya bisa diukur.
+  static Future<void> autoLog(String code, String iv, SmcSetup u, int? score) async {
+    final l = await all();
+    final risk = (u.entry - u.sl).abs();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final dup = l.any((e) =>
+        e.code == code &&
+        e.iv == iv &&
+        e.buy == u.buy &&
+        ((e.active) || (now - e.id < 6 * 3600 * 1000 && (e.entry - u.entry).abs() < 0.5 * (risk <= 0 ? 1 : risk))));
+    if (dup) return;
+    final p = LockedPos.fromSetup(code, iv, u);
+    p.auto = true;
+    p.score = score;
+    l.add(p);
+    // simpan maksimal 400 catatan otomatis terbaru
+    final au = l.where((e) => e.auto && !e.active).toList();
+    if (au.length > 400) {
+      au.sort((a, b) => a.id.compareTo(b.id));
+      for (final x in au.take(au.length - 400)) {
+        l.remove(x);
+      }
+    }
+    await save(l);
+  }
+
+  /// Catatan otomatis yang kelamaan terbuka (>3 hari) dibatalkan agar tidak dihitung.
+  static void expire(LockedPos p) {
+    if (p.auto && p.active && DateTime.now().millisecondsSinceEpoch - p.id > 3 * 86400 * 1000) {
+      p.status = 'BATAL';
+    }
+  }
+
   static Future<void> remove(int id) async {
     final l = await all();
     l.removeWhere((e) => e.id == id);
@@ -134,12 +169,13 @@ class Positions {
     final l = await all();
     final changed = <LockedPos>[];
     for (final p in l.where((e) => e.code == code && e.iv == iv && e.active)) {
-      if (evalPos(p, d)) {
+      expire(p);
+      if (evalPos(p, d) || !p.active) {
         p.notified = p.status; // sudah ditampilkan di aplikasi, tak perlu notifikasi lagi
-        changed.add(p);
+        if (!p.auto) changed.add(p);
       }
     }
-    if (changed.isNotEmpty) await save(l);
+    await save(l);
     return changed;
   }
 
@@ -168,9 +204,11 @@ class Positions {
       try {
         final d = await fetchCandles(p.code, range: rangeFor(p.iv), interval: p.iv);
         evalPos(p, d);
+        expire(p);
         if (p.status != p.notified) {
           p.notified = p.status;
           changed = true;
+          if (p.auto) continue;
           await _pp.show(
               id++,
               '${p.code} ${p.buy ? 'BUY' : 'SELL'} ${tfLabel(p.iv)}: ${p.status}',
