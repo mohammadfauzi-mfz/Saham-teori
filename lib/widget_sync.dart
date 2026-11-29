@@ -7,6 +7,25 @@ import 'store.dart';
 /// Widget layar utama 4x1 (native Android, tanpa plugin): Dart hanya menulis data ke SharedPreferences,
 /// widget membaca file yang sama dan menggambar ulang sendiri tiap beberapa menit.
 class WidgetSync {
+  /// Instrumen yang dikunci untuk widget ("KODE|interval"), null = ikuti instrumen terakhir dibuka.
+  static Future<String?> pinned() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.reload();
+      final v = p.getString('wg_pin');
+      return (v == null || v.isEmpty) ? null : v;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> setPin(String? v) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setString('wg_pin', v ?? '');
+    } catch (_) {}
+  }
+
   static Future<bool> on() async {
     try {
       return (await SharedPreferences.getInstance()).getBool('wg_on') ?? false;
@@ -20,6 +39,8 @@ class WidgetSync {
   /// Tulis data ke widget lalu minta Android menggambar ulang.
   static Future<void> push(String code, String iv, List<Candle> d, {SetupEval? ev, String? verdict}) async {
     if (d.length < 2) return;
+    final pin = await pinned();
+    if (pin != null && pin != '$code|$iv') return; // widget dikunci ke instrumen lain
     try {
       final p = await SharedPreferences.getInstance();
       await p.setString('wg_code', code);

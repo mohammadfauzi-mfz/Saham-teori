@@ -63,6 +63,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   List<LockedPos> locked = [];
   int flipN = 0;
   final hold = SmcHold();
+  String? wgPin;
   String? flipNote;
   bool pVol = true, pRSI = true, pMACD = true, pStoch = false, pADX = false;
   bool inWatch = false;
@@ -79,6 +80,9 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   @override
   void initState() {
     super.initState();
+    WidgetSync.pinned().then((v) {
+      if (mounted) setState(() => wgPin = v);
+    });
     OvOpts.load();
     WidgetsBinding.instance.addObserver(this);
     load();
@@ -318,6 +322,38 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   }
 
   /// Cek timeframe besar/kecil, skor, dan konteks pasar untuk setup SMC (butuh beberapa permintaan data).
+  Future<void> pickWidget() async {
+    final here = '$loadedCode|$interval';
+    final pinnedHere = wgPin == here;
+    final r = await showModalBottomSheet<String>(
+        context: context,
+        builder: (ctx) => SafeArea(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+              ListTile(
+                  title: const Text('Instrumen di widget layar utama', style: TextStyle(fontWeight: FontWeight.bold)),
+                  subtitle: Text(wgPin == null ? 'Sekarang: mengikuti instrumen yang terakhir dibuka' : 'Sekarang: ${wgPin!.replaceAll('|', ' • ')}')),
+              ListTile(
+                  leading: const Icon(Icons.push_pin_outlined),
+                  title: Text('Tetapkan $loadedCode • ${tfLabel(interval)} untuk widget'),
+                  enabled: !pinnedHere,
+                  onTap: () => Navigator.pop(ctx, 'pin')),
+              ListTile(
+                  leading: const Icon(Icons.history),
+                  title: const Text('Ikuti instrumen yang terakhir dibuka'),
+                  enabled: wgPin != null,
+                  onTap: () => Navigator.pop(ctx, 'follow')),
+            ])));
+    if (r == 'pin') {
+      await WidgetSync.setPin(here);
+      WidgetSync.push(loadedCode, interval, data, ev: isDeriv(loadedCode) ? null : evalSmc, verdict: green0());
+      if (mounted) setState(() => wgPin = here);
+    } else if (r == 'follow') {
+      await WidgetSync.setPin(null);
+      WidgetSync.push(loadedCode, interval, data, ev: isDeriv(loadedCode) ? null : evalSmc, verdict: green0());
+      if (mounted) setState(() => wgPin = null);
+    }
+  }
+
   /// Vonis teori (BUY/SELL/NETRAL) untuk widget.
   String? green0() {
     if (sigs.isEmpty) return null;
@@ -1511,6 +1547,13 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
             Pill('SMC: ${evalSmc!.status}', evalSmc!.status == 'SIAP' ? kUp : (evalSmc!.status == 'BENTROK HTF' || evalSmc!.status == 'PASAR TUTUP' ? kDown : Colors.amber)),
           if (evalSmc?.score != null) Pill('Skor ${evalSmc!.score}/100', kAccent),
           if (autoOn) Pill('LIVE ${autoSec}s', kUp, icon: Icons.bolt),
+          if (data.isNotEmpty)
+            ActionChip(
+                avatar: Icon(Icons.widgets_outlined, size: 16, color: wgPin == '$loadedCode|$interval' ? kUp : null),
+                label: Text(wgPin == '$loadedCode|$interval' ? 'Di widget ✓' : (wgPin == null ? 'Widget: ikuti terakhir' : 'Jadikan widget'),
+                    style: const TextStyle(fontSize: 12)),
+                visualDensity: VisualDensity.compact,
+                onPressed: pickWidget),
         ]),
         if (lastUp != null || autoErr != null)
           Padding(
