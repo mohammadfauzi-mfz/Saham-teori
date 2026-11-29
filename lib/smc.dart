@@ -74,6 +74,32 @@ class Smc {
   String get zoneName => pd == null ? '-' : (pd! < 45 ? 'Discount' : (pd! > 55 ? 'Premium' : 'Equilibrium'));
 }
 
+/// Menahan tampilan setup lama saat arah setup berbalik, sampai kondisi baru bertahan 3 pembaruan berturut-turut.
+/// Dipakai bersama oleh halaman Analisis dan indikator melayang agar statusnya sama.
+class SmcHold {
+  Smc? cur;
+  int n = 0;
+  String? note;
+  void reset() {
+    cur = null;
+    n = 0;
+    note = null;
+  }
+
+  Smc? apply(Smc? ns) {
+    final os = cur;
+    if (os?.setup != null && ns?.setup != null && os!.setup!.buy != ns!.setup!.buy) {
+      n++;
+      note = 'Setup berbalik arah (${ns.setup!.buy ? 'BUY' : 'SELL'}) terdeteksi, menunggu konfirmasi $n/3. Tampilan setup lama dipertahankan.';
+      if (n < 3) return os;
+    }
+    n = 0;
+    note = null;
+    cur = ns;
+    return ns;
+  }
+}
+
 Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false}) {
   final n = d.length;
   if (n < 60) return null;

@@ -61,6 +61,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   String? dayLimit;
   List<LockedPos> locked = [];
   int flipN = 0;
+  final hold = SmcHold();
   String? flipNote;
   bool pVol = true, pRSI = true, pMACD = true, pStoch = false, pADX = false;
   bool inWatch = false;
@@ -123,22 +124,8 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       final i = Indicators(nd);
       swingOverride = loadedSwing;
       final s = analyze(nd, i, Fund(), forex: true);
-      var ns = analyzeSmc(nd);  // hanya forex (pembaruan langsung)
-      final os = smc;
-      if (os?.setup != null && ns?.setup != null && os!.setup!.buy != ns!.setup!.buy) {
-        // arah setup berbalik: tahan tampilan lama sampai kondisi baru bertahan 3 refresh berturut-turut
-        flipN++;
-        flipNote = 'Setup berbalik arah (${ns.setup!.buy ? 'BUY' : 'SELL'}) terdeteksi, menunggu konfirmasi $flipN/3. Tampilan setup lama dipertahankan.';
-        if (flipN < 3) {
-          ns = os;
-        } else {
-          flipN = 0;
-          flipNote = null;
-        }
-      } else {
-        flipN = 0;
-        flipNote = null;
-      }
+      final ns = hold.apply(analyzeSmc(nd)); // hanya forex (pembaruan langsung)
+      flipNote = hold.note;
       final added = nd.length - data.length;
       setState(() {
         if (off > 0 && added > 0) off += added; // tetap di candle yang sama saat melihat riwayat
@@ -152,7 +139,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         lastUp = DateTime.now();
         autoErr = null;
       });
-      if (lastEval == null || DateTime.now().difference(lastEval!).inSeconds > 60) runEval();
+      runEval(); // murah: data timeframe lain di-cache 60 detik
       syncPos();
     } catch (_) {
       if (mounted) setState(() => autoErr = 'Gagal refresh (koneksi/limit data)');
@@ -293,6 +280,9 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         reco = recommend(d, i, s);
         recoS = isFx ? recommendShort(d, i, s) : null;
         smc = analyzeSmc(d, idx: !isFx);
+        hold
+          ..reset()
+          ..cur = smc;
         evalSmc = null;
         evalBusy = false;
         flipN = 0;

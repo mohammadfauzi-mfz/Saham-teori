@@ -84,7 +84,7 @@ class FxSnap {
   Color get color => ratio >= 0.6 ? Colors.greenAccent : (ratio <= 0.4 ? Colors.redAccent : Colors.amber);
 }
 
-FxSnap fxSnapshot(List<Candle> d) {
+FxSnap fxSnapshot(List<Candle> d, {SmcHold? hold}) {
   final x = Indicators(d);
   swingOverride = autoSwing(d);
   final s = analyze(d, x, Fund(), forex: true);
@@ -93,7 +93,8 @@ FxSnap fxSnapshot(List<Candle> d) {
   final bull = s.where((e) => e.ok).length;
   final n = d.length;
   final prev = d[n - 2].c;
-  final sm = analyzeSmc(d);
+  final sm0 = analyzeSmc(d);
+  final sm = hold == null ? sm0 : hold.apply(sm0);
   var line = '', setup = '';
   if (sm != null) {
     final b = sm.breaks.isEmpty ? '' : ' • ${sm.breaks.last.label}';
@@ -137,6 +138,7 @@ class _FxOverlayState extends State<FxOverlay> {
   String? limit;
   int lastW = 0, lastH = 0;
   final colKey = GlobalKey();
+  final hold = SmcHold();
   String? lockMsg;
 
   Future<void> _lock(SmcSetup u) async {
@@ -192,6 +194,7 @@ class _FxOverlayState extends State<FxOverlay> {
       snap = null;
       ev = null;
       evAt = null;
+      hold.reset();
     }
     code = p[0];
     iv = p[1];
@@ -229,7 +232,7 @@ class _FxOverlayState extends State<FxOverlay> {
       if (nd.length > 1500) nd = nd.sublist(nd.length - 1500);
       if (nd.length < 80) throw Exception('data kurang');
       d = nd;
-      final sn = fxSnapshot(nd);
+      final sn = fxSnapshot(nd, hold: hold);
       snap = sn;
       err = null;
       final o = OvOpts.cur;
@@ -242,7 +245,7 @@ class _FxOverlayState extends State<FxOverlay> {
         } catch (_) {}
       }
       final needEval = ['status', 'score', 'htf', 'checks', 'notes'].any(o.contains);
-      if (needEval && sn.sm != null && !evBusy && (evAt == null || DateTime.now().difference(evAt!).inSeconds > 45)) {
+      if (needEval && sn.sm != null && !evBusy && (evAt == null || DateTime.now().difference(evAt!).inSeconds >= 3)) {
         evBusy = true;
         _runEval(c0, i0, nd, sn.sm!);
       }

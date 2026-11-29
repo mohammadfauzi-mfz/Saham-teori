@@ -5,6 +5,10 @@ import 'deriv.dart';
 import 'smc.dart';
 import 'store.dart';
 
+final _htfC = <String, List<Object>>{}; // [waktu, HtfTrend]
+final _ltfC = <String, List<Object?>>{}; // [waktu, Smc?]
+bool _fresh(List<Object?>? c) => c != null && DateTime.now().difference(c[0] as DateTime).inSeconds < 60;
+
 /// Timeframe besar (penentu arah) dan kecil (konfirmasi entry) untuk tiap timeframe.
 const _htfOf = <String, List<String>>{
   '1m': ['15m', '60m'],
@@ -147,6 +151,11 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
   final mc = marketContext(code, d, iv);
   final htf = <HtfTrend>[];
   for (final h in _htfOf[iv] ?? const <String>[]) {
+    final hk = '$code|$h';
+    if (_fresh(_htfC[hk])) {
+      htf.add(_htfC[hk]![1] as HtfTrend);
+      continue;
+    }
     try {
       final c = await fetchCandles(code, range: rangeFor(h), interval: h);
       var ema = 0;
@@ -162,7 +171,9 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
         ema = e50 > e200 ? 1 : -1;
         rg = (e50 - e200).abs() < 0.5 * a;
       }
-      htf.add(HtfTrend(h, analyzeSmc(c)?.trend ?? 0, ema, rg));
+      final ht = HtfTrend(h, analyzeSmc(c)?.trend ?? 0, ema, rg);
+      _htfC[hk] = [DateTime.now(), ht];
+      htf.add(ht);
     } catch (_) {}
   }
   if (u == null) {
@@ -173,9 +184,19 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
   bool? ltf;
   if (ltfIv != null) {
     try {
-      final c = await fetchCandles(code, range: rangeFor(ltfIv), interval: ltfIv);
-      final s = analyzeSmc(c, k: 2);
-      ltf = s != null && s.breaks.any((b) => b.choch && b.bull == u.buy && b.to >= c.length - 30);
+      final lk = '$code|$ltfIv';
+      Smc? s;
+      var cl = 0;
+      if (_fresh(_ltfC[lk])) {
+        s = _ltfC[lk]![1] as Smc?;
+        cl = _ltfC[lk]![2] as int;
+      } else {
+        final c = await fetchCandles(code, range: rangeFor(ltfIv), interval: ltfIv);
+        s = analyzeSmc(c, k: 2);
+        cl = c.length;
+        _ltfC[lk] = [DateTime.now(), s, cl];
+      }
+      ltf = s != null && s.breaks.any((b) => b.choch && b.bull == u.buy && b.to >= cl - 30);
     } catch (_) {
       ltfIv = null;
     }
