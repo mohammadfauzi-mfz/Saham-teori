@@ -890,11 +890,28 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                     ? '$t: belum ada transaksi'
                     : '$t: ${x.n} transaksi • menang ${x.winRate.toStringAsFixed(0)}% • rata-rata ${x.avgR.toStringAsFixed(2)}R • total ${x.sumR.toStringAsFixed(1)}R • drawdown ${x.dd.toStringAsFixed(1)}R';
                 final a = b.all;
+                // pembanding "harga acak": peluang TP1 tercapai lebih dulu dari SL = 1/(1+RR) tanpa keunggulan apa pun
+                final rs = b.trades.where((t) => t.kind != 2).toList();
+                var expW = 0.0, varS = 0.0, tpW = 0;
+                for (final t in rs) {
+                  final p = 1 / (1 + t.rr);
+                  expW += p;
+                  varS += p * (1 - p);
+                  if (t.kind == 1) tpW++;
+                }
+                final z = varS > 0 ? (tpW - expW) / math.sqrt(varS) : 0.0;
+                final kzOn = isForex(loadedCode) && !isDeriv(loadedCode) && isIntraday(interval);
+                final sIn = BtStat(), sOut = BtStat();
+                for (final t in b.trades) {
+                  ((t.hour >= 7 && t.hour < 10) || (t.hour >= 12 && t.hour < 15) ? sIn : sOut).add(t.net);
+                }
                 final verdict = a.n < 30
                     ? 'Sampel masih sedikit (<30 transaksi), hasil belum bisa dipercaya.'
-                    : (a.avgR > 0.2
-                        ? 'Secara historis menguntungkan (rata-rata positif), tapi tetap tidak menjamin ke depan.'
-                        : (a.avgR > 0 ? 'Untung tipis, mudah hilang setelah spread/komisi.' : 'Secara historis MERUGI di data ini: jangan dipakai untuk uang nyata.'));
+                    : (rs.length >= 30 && z >= 2 && a.avgR > 0.1
+                        ? 'Ada indikasi keunggulan: menang lebih sering dari harga acak dan rata-rata positif. Tetap uji di akun demo.'
+                        : (a.avgR > 0
+                            ? 'Rata-rata positif tapi belum berbeda nyata dari harga acak: bisa jadi kebetulan, dan spread/komisi mudah menghapusnya.'
+                            : 'Tidak ada bukti keunggulan: hasil sama atau lebih buruk dari harga acak. Jangan dipakai untuk uang nyata.'));
                 return SafeArea(
                   child: Padding(
                     padding: const EdgeInsets.all(16),
@@ -905,6 +922,15 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                       const SizedBox(height: 4),
                       Text(line('Semua setup', a)),
                       Text(line('Hanya searah struktur', b.aligned)),
+                      const SizedBox(height: 6),
+                      Text(
+                          'Kena TP1: $tpW dari ${rs.length} transaksi selesai. Jika harga acak murni dengan RR yang sama, diharapkan ±${expW.toStringAsFixed(1)} '
+                          '(selisih ${z >= 0 ? '+' : ''}${z.toStringAsFixed(1)}σ; di bawah 2σ dianggap belum berbeda dari acak).',
+                          style: const TextStyle(fontSize: 13)),
+                      if (kzOn) ...[
+                        Text(line('Jam London/NY (07-10 & 12-15 GMT)', sIn)),
+                        Text(line('Di luar jam tersebut', sOut)),
+                      ],
                       const SizedBox(height: 8),
                       Text(verdict, style: const TextStyle(fontWeight: FontWeight.bold)),
                       const SizedBox(height: 8),
@@ -986,6 +1012,9 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   '(${((su.entry - s.price).abs() / s.atr).toStringAsFixed(1)} ATR) dulu. Jangan entry sebelum tersentuh; bisa saja tidak pernah tersentuh.',
                   style: const TextStyle(fontSize: 12, color: Colors.amber)),
             Text('TP1 ${f0(su.tp1)} • TP2 ${f0(su.tp2)} • RR ke TP1 1:${su.rr.toStringAsFixed(1)}', style: st),
+            Text(
+                'Tanpa keunggulan (harga acak murni), peluang TP1 tercapai sebelum SL hanya ±${(100 / (1 + su.rr)).toStringAsFixed(0)}%. Setup layak dipercaya hanya bila terbukti menang lebih sering dari angka ini (lihat Backtest SMC).',
+                style: const TextStyle(fontSize: 12, color: Colors.amber)),
             Text(
                 'Referensi R: 1R ${f0(su.entry + (su.tp1 > su.entry ? 1 : -1) * (su.entry - su.sl).abs())} • 1,5R ${f0(su.entry + (su.tp1 > su.entry ? 1 : -1) * 1.5 * (su.entry - su.sl).abs())} • 2R ${f0(su.entry + (su.tp1 > su.entry ? 1 : -1) * 2 * (su.entry - su.sl).abs())}',
                 style: const TextStyle(fontSize: 12, color: Colors.white70)),

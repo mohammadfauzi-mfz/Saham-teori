@@ -18,8 +18,16 @@ class BtStat {
   double get avgR => n == 0 ? 0 : sumR / n;
 }
 
+class BtTrade {
+  final double net, rr;
+  final int kind, hour; // kind: 0 = SL, 1 = TP1, 2 = habis waktu; hour = jam UTC saat terisi
+  final bool aligned;
+  BtTrade(this.net, this.rr, this.kind, this.hour, this.aligned);
+}
+
 class SmcBtResult {
   int setups = 0, filled = 0, unfilled = 0, timeouts = 0;
+  final trades = <BtTrade>[];
   final all = BtStat(), aligned = BtStat();
   String note = '';
 }
@@ -69,17 +77,20 @@ Future<SmcBtResult> backtestSmc(List<Candle> d,
     r.filled++;
     final lastM = math.min(n - 1, fill + maxHold);
     double? res;
+    var kind = 2;
     var exit = fill;
     for (var m = fill + 1; m <= lastM; m++) {
       final slHit = buy ? d[m].l <= u.sl : d[m].h >= u.sl;
       final tpHit = buy ? d[m].h >= u.tp1 : d[m].l <= u.tp1;
       if (slHit) {
         res = -1;
+        kind = 0;
         exit = m;
         break;
       }
       if (tpHit) {
         res = u.rr;
+        kind = 1;
         exit = m;
         break;
       }
@@ -92,6 +103,7 @@ Future<SmcBtResult> backtestSmc(List<Candle> d,
     }
     final net = res - spread / risk; // biaya spread satu kali per transaksi
     r.all.add(net);
+    r.trades.add(BtTrade(net, u.rr, kind, d[fill].t.toUtc().hour, buy == (sm.trend == 1)));
     if (buy == (sm.trend == 1)) r.aligned.add(net);
     i = exit + 1;
   }
