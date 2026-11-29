@@ -148,3 +148,10 @@ Future<List<Candle>> _fetchRaw(String code,
   }
   return out;
 }
+
+/// Fraksi harga bursa IDX.
+double idxTick(double p) => p < 200 ? 1 : (p < 500 ? 2 : (p < 2000 ? 5 : (p < 5000 ? 10 : 25)));
+double idxRound(double p, {int dir = 0}) {
+  final t = idxTick(p), q = p / t;
+  return (dir < 0 ? q.floor() : (dir > 0 ? q.ceil() : q.round())) * t;
+}

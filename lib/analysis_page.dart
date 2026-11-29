@@ -120,7 +120,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       final i = Indicators(nd);
       swingOverride = loadedSwing;
       final s = analyze(nd, i, Fund(), forex: true);
-      var ns = analyzeSmc(nd);
+      var ns = analyzeSmc(nd);  // hanya forex (pembaruan langsung)
       final os = smc;
       if (os?.setup != null && ns?.setup != null && os!.setup!.buy != ns!.setup!.buy) {
         // arah setup berbalik: tahan tampilan lama sampai kondisi baru bertahan 3 refresh berturut-turut
@@ -289,7 +289,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         sigs = s;
         reco = recommend(d, i, s);
         recoS = isFx ? recommendShort(d, i, s) : null;
-        smc = isFx ? analyzeSmc(d) : null;
+        smc = analyzeSmc(d, idx: !isFx);
         evalSmc = null;
         evalBusy = false;
         flipN = 0;
@@ -405,13 +405,14 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     await load();
   }
 
-  void calc() {
+  void calc({SmcSetup? su}) {
     if (fx) {
-      calcFx();
+      calcFx(su: su);
       return;
     }
     final r = reco;
     if (r == null) return;
+    final eIdeal = su?.entry ?? r.ideal, eStop = su?.sl ?? r.stop, eT1 = su?.tp1 ?? r.t1;
     final cap = TextEditingController(text: Settings.capital.toStringAsFixed(0));
     final risk = TextEditingController(text: Settings.riskPct.toString());
     showModalBottomSheet(
@@ -420,13 +421,13 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         builder: (_) => StatefulBuilder(builder: (ctx, set) {
               final c = double.tryParse(cap.text.trim()) ?? 0;
               final rk = double.tryParse(risk.text.trim().replaceAll(',', '.')) ?? 0;
-              final ps = r.ideal - r.stop;
+              final ps = eIdeal - eStop;
               var lots = ps > 0 ? ((c * rk / 100) / ps / 100).floor() : 0;
-              final maxLots = (c / (r.ideal * 100)).floor();
+              final maxLots = (c / (eIdeal * 100)).floor();
               if (lots > maxLots) lots = maxLots;
-              final cost = lots * 100 * r.ideal;
+              final cost = lots * 100 * eIdeal;
               final loss = lots * 100 * ps;
-              final gain = lots * 100 * (r.t1 - r.ideal);
+              final gain = lots * 100 * (eT1 - eIdeal);
               return Padding(
                 padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(ctx).viewInsets.bottom + 16),
                 child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -448,7 +449,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                           isDense: true),
                       onChanged: (_) => set(() {})),
                   const SizedBox(height: 12),
-                  Text('Beli di ${f0(r.ideal)}, stop loss ${f0(r.stop)}'),
+                  Text('Beli di ${f0(eIdeal)}, stop loss ${f0(eStop)}'),
                   Text('Jumlah: $lots lot (${lots * 100} lembar)',
                       style: const TextStyle(fontWeight: FontWeight.bold)),
                   Text('Nilai beli: Rp ${rp(cost)}'),
@@ -1105,7 +1106,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
             const SizedBox(height: 6),
             Wrap(spacing: 8, children: [
               OutlinedButton.icon(
-                  onPressed: () => calcFx(su: su),
+                  onPressed: () => fx ? calcFx(su: su) : calc(su: su),
                   icon: const Icon(Icons.calculate, size: 18),
                   label: const Text('Hitung lot dari setup SMC')),
               FilledButton.tonalIcon(
@@ -1274,7 +1275,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   oMA: oMA,
                   oBB: oBB,
                   oSR: oSR,
-                  smc: fx ? smc : null,
+                  smc: smc,
                   oSMC: oSMC,
                   sr: sr,
                   cross: cross),
@@ -1407,9 +1408,9 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         const SizedBox(height: 10),
         Wrap(spacing: 6, runSpacing: 6, children: [
           if (verdict != null) Pill('$verdict • ${(ratio! * 100).toStringAsFixed(0)}% teori hijau', vCol, icon: Icons.insights),
-          if (fx && evalSmc != null)
+          if (evalSmc != null)
             Pill('SMC: ${evalSmc!.status}', evalSmc!.status == 'SIAP' ? kUp : (evalSmc!.status == 'BENTROK HTF' || evalSmc!.status == 'PASAR TUTUP' ? kDown : Colors.amber)),
-          if (fx && evalSmc?.score != null) Pill('Skor ${evalSmc!.score}/100', kAccent),
+          if (evalSmc?.score != null) Pill('Skor ${evalSmc!.score}/100', kAccent),
           if (autoOn) Pill('LIVE ${autoSec}s', kUp, icon: Icons.bolt),
         ]),
         if (lastUp != null || autoErr != null)
@@ -1514,7 +1515,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         child: child);
     switch (k) {
       case 'smc':
-        if (!(fx && smc != null)) return null;
+        if (smc == null) return null;
         return wrap(smcCard(smc!),
             badge: evalSmc == null ? null : Pill(evalSmc!.status, evalSmc!.status == 'SIAP' ? kUp : Colors.amber));
       case 'reco':
@@ -1631,7 +1632,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   fc('MA', oMA, (v) => oMA = v),
                   fc('Bollinger', oBB, (v) => oBB = v),
                   fc('S/R', oSR, (v) => oSR = v),
-                  if (fx) fc('SMC', oSMC, (v) => oSMC = v),
+                  fc('SMC', oSMC, (v) => oSMC = v),
                   if (!fx) fc('Volume', pVol, (v) => pVol = v),
                   fc('RSI', pRSI, (v) => pRSI = v),
                   fc('MACD', pMACD, (v) => pMACD = v),
@@ -1656,7 +1657,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
             ]),
           ],
           const SizedBox(height: 10),
-          if (fx) ...lockedCards(),
+          ...lockedCards(),
           for (final k in Ui.order)
             if (Ui.on[k] ?? true) ...[
               if (section(k, r, tech, fu, green) case final Widget w) w,

@@ -79,6 +79,29 @@ MarketCtx marketContext(String code, List<Candle> d, String iv) {
       notes.add('Perkiraan rilis NFP (Jumat pertama bulan, ±13:30 UTC / 20:30 WIB): volatilitas bisa ekstrem, hindari entry mendekati rilis.');
     }
   }
+  if (!isForex(code)) {
+    final wd = now.weekday;
+    final wib = now.add(const Duration(hours: 7));
+    final mins = wib.hour * 60 + wib.minute;
+    if (wd >= 6) {
+      closed = true;
+      notes.add('Bursa IDX tutup (akhir pekan): harga di chart = penutupan terakhir, setup belum bisa dieksekusi.');
+    } else if (isIntraday(iv) && (mins < 9 * 60 || mins > 15 * 60 + 50)) {
+      closed = true;
+      notes.add('Di luar jam bursa IDX (09:00–15:50 WIB): order baru baru dieksekusi saat bursa buka.');
+    }
+    if (iv == '1d' && d.length >= 20) {
+      var tv = 0.0;
+      for (final c in d.sublist(d.length - 20)) {
+        tv += c.v * c.c;
+      }
+      tv /= 20;
+      if (tv > 0 && tv < 5e9) {
+        pen += 10;
+        notes.add('Saham kurang likuid (rata-rata nilai transaksi harian < Rp5 miliar): pola SMC kurang andal dan sulit keluar.');
+      }
+    }
+  }
   final n = d.length;
   if (n > 110) {
     double avg(int a, int b) {

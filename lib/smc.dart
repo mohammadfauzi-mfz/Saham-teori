@@ -74,7 +74,7 @@ class Smc {
   String get zoneName => pd == null ? '-' : (pd! < 45 ? 'Discount' : (pd! > 55 ? 'Premium' : 'Equilibrium'));
 }
 
-Smc? analyzeSmc(List<Candle> d, {int k = 3}) {
+Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false}) {
   final n = d.length;
   if (n < 60) return null;
   final s0 = math.max(0, n - 600);
@@ -343,6 +343,8 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3}) {
   var note = '';
   if (trend == 0) {
     note = 'Struktur belum jelas (belum ada BOS/CHoCH). Tunggu konfirmasi.';
+  } else if (idx && trend == -1) {
+    note = 'Struktur bearish. Saham tidak bisa di-short oleh trader ritel: hindari beli, atau tunggu CHoCH bullish (balik naik).';
   } else {
     final buy = trend == 1;
     final zones = [...obsKeep, ...fvKeep].where((z) => z.bull == buy).toList();
@@ -396,9 +398,22 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3}) {
         if (sweepBull != null && sweepBull == buy) parts.add('ada sweep likuiditas yang searah (konfirmasi)');
         final dist = buy ? price - z.hi : z.lo - price;
         if (!inZone && dist > 6 * atr) parts.add('zona masih jauh dari harga (${(dist / atr).toStringAsFixed(1)} ATR)');
-        setup = SmcSetup(buy, z.kind, z.lo, z.hi, entry, sl, tp1, tp2, (tp1 - entry).abs() / risk, inZone,
-            parts.join('; '),
-            touches: z.touches);
+        var e2 = entry, s2 = sl, t1 = tp1, t2 = tp2;
+        if (idx) {
+          // bulatkan ke fraksi harga IDX (entry ke atas = konservatif, SL ke bawah, TP ke bawah)
+          e2 = inZone ? idxRound(entry) : idxRound(entry, dir: -1);
+          s2 = idxRound(sl, dir: -1);
+          t1 = idxRound(tp1, dir: -1);
+          t2 = idxRound(tp2, dir: -1);
+        }
+        final rk2 = (e2 - s2).abs();
+        if (rk2 <= 0 || (e2 - t1).abs() <= 0) {
+          note = 'Zona terlalu sempit untuk dihitung.';
+        } else {
+          setup = SmcSetup(buy, z.kind, z.lo, z.hi, e2, s2, t1, t2, (t1 - e2).abs() / rk2, inZone,
+              parts.join('; '),
+              touches: z.touches);
+        }
       }
     }
   }
