@@ -5,7 +5,6 @@ import 'data.dart';
 import 'position.dart';
 import 'signals.dart';
 import 'store.dart';
-import 'widget_sync.dart';
 
 final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
 const _alarmId = 7001;
@@ -22,9 +21,6 @@ Future<void> backgroundTarget() async {
   } catch (_) {}
   try {
     await Positions.backgroundCheck();
-  } catch (_) {}
-  try {
-    await WidgetSync.backgroundRefresh();
   } catch (_) {}
 }
 
@@ -43,7 +39,7 @@ class Notifier {
 
   /// Alarm aktif selama notifikasi portofolio ATAU sinyal menyala.
   static Future<void> reschedule() async {
-    if (await Store.notifOn() || await Signals.on() || await Positions.anyActive() || await WidgetSync.on()) {
+    if (await Store.notifOn() || await Signals.on() || await Positions.anyActive()) {
       await schedule();
     } else {
       await cancel();
