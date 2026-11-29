@@ -6,6 +6,7 @@ import 'lists_pages.dart';
 import 'notifier.dart';
 import 'portfolio_page.dart';
 import 'store.dart';
+import 'ui.dart';
 import 'updater.dart';
 
 /// Entry point jendela melayang (indikator forex di atas aplikasi lain).
@@ -13,12 +14,13 @@ import 'updater.dart';
 void overlayMain() {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(MaterialApp(
-      debugShowCheckedModeBanner: false, theme: ThemeData.dark(), home: const FxOverlay()));
+      debugShowCheckedModeBanner: false, theme: appTheme(), home: const FxOverlay()));
 }
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Settings.load();
+  await Ui.load();
   try {
     await Notifier.init();
   } catch (_) {}
@@ -31,8 +33,7 @@ class App extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
         title: 'Saham Teori',
         debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-            useMaterial3: true, brightness: Brightness.dark, colorSchemeSeed: Colors.teal),
+        theme: appTheme(),
         home: const Shell(),
       );
 }

@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' show FontFeature;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
@@ -19,6 +20,7 @@ import 'smcbt.dart';
 import 'indicators.dart';
 import 'store.dart';
 import 'theories.dart';
+import 'ui.dart';
 
 class AnalysisPage extends StatefulWidget {
   const AnalysisPage({super.key});
@@ -963,11 +965,12 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     final su = s.setup;
     final col = s.trend == 1 ? Colors.greenAccent : (s.trend == -1 ? Colors.redAccent : Colors.amber);
     return Card(
+      color: Colors.transparent,
+      elevation: 0,
+      margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(2),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text('Smart Money Concept (SMC)', style: TextStyle(fontWeight: FontWeight.bold)),
-          const SizedBox(height: 6),
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(8),
@@ -1053,8 +1056,11 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     final dist = (r.ideal - r.price) / r.price * 100;
     const st = TextStyle(fontSize: 13, height: 1.5);
     return Card(
+      color: Colors.transparent,
+      elevation: 0,
+      margin: EdgeInsets.zero,
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(2),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(sh ? 'Rekomendasi Harga Jual (Short)' : 'Rekomendasi Harga Beli', style: const TextStyle(fontWeight: FontWeight.bold)),
           const SizedBox(height: 6),
@@ -1222,6 +1228,222 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     return [end - count, end];
   }
 
+  void openLayout() {
+    showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        builder: (_) => StatefulBuilder(
+            builder: (ctx, set) => SafeArea(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    const ListTile(
+                        title: Text('Tampilan analisis', style: TextStyle(fontWeight: FontWeight.w700)),
+                        subtitle: Text('Nyalakan/matikan bagian dan seret ≡ untuk mengubah urutan. Ketuk judul bagian di halaman untuk melipat.')),
+                    Flexible(
+                      child: ReorderableListView(
+                        shrinkWrap: true,
+                        buildDefaultDragHandles: true,
+                        onReorder: (a, b) {
+                          if (b > a) b--;
+                          final k = Ui.order.removeAt(a);
+                          Ui.order.insert(b, k);
+                          set(() {});
+                          setState(() {});
+                          Ui.save();
+                        },
+                        children: [
+                          for (final k in Ui.order)
+                            SwitchListTile(
+                              key: ValueKey(k),
+                              secondary: Icon(Ui.icons[k], color: kAccent),
+                              title: Text(Ui.names[k]!),
+                              value: Ui.on[k] ?? true,
+                              onChanged: (v) {
+                                Ui.on[k] = v;
+                                set(() {});
+                                setState(() {});
+                                Ui.save();
+                              },
+                            ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                        child: Row(children: [
+                          Expanded(
+                              child: OutlinedButton(
+                                  onPressed: () {
+                                    for (final k in Ui.names.keys) {
+                                      Ui.open[k] = true;
+                                    }
+                                    setState(() {});
+                                    Ui.save();
+                                  },
+                                  child: const Text('Buka semua'))),
+                          const SizedBox(width: 8),
+                          Expanded(
+                              child: OutlinedButton(
+                                  onPressed: () {
+                                    for (final k in Ui.names.keys) {
+                                      Ui.open[k] = false;
+                                    }
+                                    setState(() {});
+                                    Ui.save();
+                                  },
+                                  child: const Text('Lipat semua'))),
+                        ])),
+                  ]),
+                )));
+  }
+
+  Widget priceHeader() {
+    if (data.isEmpty) return const SizedBox.shrink();
+    final last = data.last.c;
+    final prev = data.length > 1 ? data[data.length - 2].c : last;
+    final chg = last - prev;
+    final pct = prev == 0 ? 0.0 : chg / prev * 100;
+    final col = chg >= 0 ? kUp : kDown;
+    final ratio = sigs.isEmpty ? null : sigs.where((s) => s.ok).length / sigs.length;
+    final verdict = ratio == null ? null : (ratio >= 0.6 ? 'BUY' : (ratio <= 0.4 ? 'SELL' : 'NETRAL'));
+    final vCol = verdict == 'BUY' ? kUp : (verdict == 'SELL' ? kDown : kMuted);
+    const tab = TextStyle(fontFeatures: [FontFeature.tabularFigures()]);
+    final market = isDeriv(loadedCode) ? 'Deriv' : (fx ? 'Forex' : 'IDX');
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(color: kS1, borderRadius: BorderRadius.circular(16), border: Border.all(color: kLine)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(loadedCode, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+            Text('${tfLabel(interval)} • $market', style: const TextStyle(fontSize: 12, color: kMuted)),
+          ])),
+          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            Text(f0(last), style: tab.copyWith(fontSize: 24, fontWeight: FontWeight.w800)),
+            Text('${chg >= 0 ? '+' : ''}${f0(chg)} (${pct.toStringAsFixed(2)}%)',
+                style: tab.copyWith(fontSize: 12.5, fontWeight: FontWeight.w600, color: col)),
+          ]),
+        ]),
+        const SizedBox(height: 10),
+        Wrap(spacing: 6, runSpacing: 6, children: [
+          if (verdict != null) Pill('$verdict • ${(ratio! * 100).toStringAsFixed(0)}% teori hijau', vCol, icon: Icons.insights),
+          if (fx && evalSmc != null)
+            Pill('SMC: ${evalSmc!.status}', evalSmc!.status == 'SIAP' ? kUp : (evalSmc!.status == 'BENTROK HTF' || evalSmc!.status == 'PASAR TUTUP' ? kDown : Colors.amber)),
+          if (fx && evalSmc?.score != null) Pill('Skor ${evalSmc!.score}/100', kAccent),
+          if (autoOn) Pill('LIVE ${autoSec}s', kUp, icon: Icons.bolt),
+        ]),
+        if (lastUp != null || autoErr != null)
+          Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(autoErr ?? 'Diperbarui ${hms(lastUp!)}',
+                  style: TextStyle(fontSize: 11, color: autoErr != null ? kDown : kMuted))),
+      ]),
+    );
+  }
+
+  Widget liveControls() {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, runSpacing: 4, children: [
+        Switch(value: autoOn, onChanged: _setAuto),
+        const Text('Auto-refresh'),
+        DropdownButton<int>(
+            value: autoSec,
+            isDense: true,
+            items: [for (final s in const [5, 10, 15, 30, 60]) DropdownMenuItem(value: s, child: Text('$s dtk'))],
+            onChanged: (v) {
+              if (v == null) return;
+              setState(() => autoSec = v);
+              _restartTimer();
+              _syncOverlay();
+            }),
+        DropdownButton<int>(
+            value: Settings.ovStep,
+            isDense: true,
+            hint: const Text('Ukuran'),
+            items: [
+              for (var k = 0; k < ovWidths.length; k++) DropdownMenuItem(value: k, child: Text('Ukuran: ${ovNames[k]}'))
+            ],
+            onChanged: (v) async {
+              if (v == null) return;
+              setState(() => Settings.ovStep = v);
+              await Settings.save();
+              if (overlayOn) {
+                try {
+                  await FlutterOverlayWindow.resizeOverlay(ovWidths[v], ovH(ovWidths[v]), true);
+                } catch (_) {}
+                _syncOverlay();
+              }
+            }),
+      ]),
+      const SizedBox(height: 6),
+      OutlinedButton.icon(
+          onPressed: toggleOverlay,
+          icon: Icon(overlayOn ? Icons.picture_in_picture : Icons.picture_in_picture_alt_outlined, size: 18),
+          label: Text(overlayOn ? 'Tutup indikator melayang' : 'Indikator melayang')),
+      if (autoOn || lastUp != null)
+        Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(
+                autoErr ?? 'Update terakhir ${lastUp == null ? '-' : hms(lastUp!)}${autoOn ? ' • otomatis tiap $autoSec dtk' : ''}',
+                style: TextStyle(fontSize: 11, color: autoErr != null ? kDown : kMuted))),
+    ]);
+  }
+
+  Widget teoriBody(List<Signal> tech, List<Signal> fu, int green) {
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('Hijau $green / ${sigs.length} teori terpenuhi (ketuk label untuk detail)', style: const TextStyle(fontSize: 12, color: kMuted)),
+      const SizedBox(height: 8),
+      const Text('Teknikal', style: TextStyle(fontSize: 11, color: kMuted)),
+      const SizedBox(height: 4),
+      Wrap(spacing: 6, runSpacing: 6, children: tech.map(chip).toList()),
+      if (!fx) ...[
+        const SizedBox(height: 10),
+        const Text('Fundamental (input manual)', style: TextStyle(fontSize: 11, color: kMuted)),
+        const SizedBox(height: 4),
+        if (fu.isNotEmpty) Wrap(spacing: 6, runSpacing: 6, children: fu.map(chip).toList()),
+      ],
+      const SizedBox(height: 10),
+      Wrap(spacing: 8, runSpacing: 6, children: [
+        if (!fx)
+          OutlinedButton.icon(
+              onPressed: editFund, icon: const Icon(Icons.edit, size: 16), label: Text(fu.isEmpty ? 'Isi fundamental' : 'Ubah fundamental')),
+        OutlinedButton.icon(onPressed: calc, icon: const Icon(Icons.calculate, size: 16), label: const Text('Kalkulator posisi')),
+        OutlinedButton.icon(onPressed: runBacktest, icon: const Icon(Icons.history, size: 16), label: const Text('Backtest')),
+        if (!fx)
+          OutlinedButton.icon(onPressed: addPortfolio, icon: const Icon(Icons.add_chart, size: 16), label: const Text('Ke portofolio')),
+      ]),
+    ]);
+  }
+
+  Widget? section(String k, Reco? r, List<Signal> tech, List<Signal> fu, int green) {
+    Widget wrap(Widget child, {Widget? badge}) => SecCard(
+        title: Ui.names[k]!,
+        icon: Ui.icons[k]!,
+        open: Ui.open[k] ?? true,
+        badge: badge,
+        onToggle: () {
+          setState(() => Ui.open[k] = !(Ui.open[k] ?? true));
+          Ui.save();
+        },
+        child: child);
+    switch (k) {
+      case 'smc':
+        if (!(fx && smc != null)) return null;
+        return wrap(smcCard(smc!),
+            badge: evalSmc == null ? null : Pill(evalSmc!.status, evalSmc!.status == 'SIAP' ? kUp : Colors.amber));
+      case 'reco':
+        if (r == null) return null;
+        return wrap(recoCard(r));
+      case 'teori':
+        if (sigs.isEmpty) return null;
+        return wrap(teoriBody(tech, fu, green), badge: Pill('$green/${sigs.length}', kAccent));
+      case 'live':
+        if (!fx) return null;
+        return wrap(liveControls(), badge: autoOn ? const Pill('LIVE', kUp) : null);
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     priceDec = decFor(loadedCode);
@@ -1234,18 +1456,23 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     final green = sigs.where((s) => s.ok).length;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Saham Teori (IDX)'),
+        title: const Text('Saham Teori'),
         actions: [
           IconButton(
+              tooltip: 'Atur tampilan',
+              onPressed: openLayout,
+              icon: const Icon(Icons.dashboard_customize_outlined)),
+          IconButton(
+              tooltip: 'Watchlist',
               onPressed: i == null ? null : toggleWatch,
               icon: Icon(inWatch ? Icons.star : Icons.star_border, color: inWatch ? Colors.amber : null)),
-          IconButton(onPressed: r == null ? null : copySummary, icon: const Icon(Icons.copy)),
-          IconButton(onPressed: openSettings, icon: const Icon(Icons.settings)),
+          IconButton(tooltip: 'Salin ringkasan', onPressed: r == null ? null : copySummary, icon: const Icon(Icons.copy_outlined)),
+          IconButton(tooltip: 'Pengaturan', onPressed: openSettings, icon: const Icon(Icons.settings_outlined)),
         ],
       ),
       body: SafeArea(
         child: ListView(
-            padding: const EdgeInsets.all(12),
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
             physics: pinching ? const NeverScrollableScrollPhysics() : null,
             children: [
           Row(children: [
@@ -1254,18 +1481,17 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                 controller: ctl,
                 textCapitalization: TextCapitalization.characters,
                 decoration: const InputDecoration(
-                    labelText: 'Kode saham / pair (BBCA, EURUSD, XAUUSD)',
-                    border: OutlineInputBorder(),
-                    isDense: true),
+                    hintText: 'Kode: BBCA, EURUSD, XAUUSD, R_10',
+                    prefixIcon: Icon(Icons.search, size: 20)),
                 onSubmitted: (_) => load(),
               ),
             ),
             const SizedBox(width: 8),
             FilledButton(onPressed: loading ? null : load, child: const Text('Muat')),
           ]),
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           SizedBox(
-            height: 34,
+            height: 32,
             child: ListView(scrollDirection: Axis.horizontal, children: [
               for (final p in [...forexPairs, ...derivSymbols.map((e) => e[0])])
                 Padding(
@@ -1276,13 +1502,13 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                         onPressed: () => loadCode(p))),
             ]),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 6),
           SizedBox(
-            height: 40,
+            height: 38,
             child: ListView(scrollDirection: Axis.horizontal, children: [
               for (final t in tfList)
                 Padding(
-                    padding: const EdgeInsets.only(right: 8),
+                    padding: const EdgeInsets.only(right: 6),
                     child: ChoiceChip(
                         label: Text(t[1]),
                         selected: interval == t[0],
@@ -1292,127 +1518,71 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                         })),
             ]),
           ),
+          const SizedBox(height: 8),
+          if (loading) const Padding(padding: EdgeInsets.only(bottom: 8), child: LinearProgressIndicator(minHeight: 2)),
+          if (err != null) Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(err!, style: const TextStyle(color: kDown))),
+          if (i == null && !loading && err == null && sigs.isEmpty)
+            Container(
+              padding: const EdgeInsets.all(28),
+              decoration: BoxDecoration(color: kS1, borderRadius: BorderRadius.circular(16), border: Border.all(color: kLine)),
+              child: const Column(children: [
+                Icon(Icons.show_chart, size: 40, color: kAccent),
+                SizedBox(height: 10),
+                Text('Mulai analisis', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                SizedBox(height: 4),
+                Text('Ketik kode saham IDX, pair forex, atau indeks Deriv lalu tekan Muat, atau pilih chip di atas.',
+                    textAlign: TextAlign.center, style: TextStyle(color: kMuted, fontSize: 12.5)),
+              ]),
+            ),
+          priceHeader(),
+          if (i != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
+              decoration: BoxDecoration(color: kS1, borderRadius: BorderRadius.circular(16), border: Border.all(color: kLine)),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Wrap(spacing: 6, runSpacing: 2, children: [
+                  fc('MA', oMA, (v) => oMA = v),
+                  fc('Bollinger', oBB, (v) => oBB = v),
+                  fc('S/R', oSR, (v) => oSR = v),
+                  if (fx) fc('SMC', oSMC, (v) => oSMC = v),
+                  if (!fx) fc('Volume', pVol, (v) => pVol = v),
+                  fc('RSI', pRSI, (v) => pRSI = v),
+                  fc('MACD', pMACD, (v) => pMACD = v),
+                  fc('Stoch', pStoch, (v) => pStoch = v),
+                  fc('ADX', pADX, (v) => pADX = v),
+                ]),
+                const SizedBox(height: 6),
+                chartArea(i),
+              ]),
+            ),
+          ],
           if (fx && recoS != null) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             Row(children: [
+              const Text('Arah analisis', style: TextStyle(fontSize: 12, color: kMuted)),
+              const SizedBox(width: 10),
               ChoiceChip(
-                  label: const Text('Buy (Long)'),
-                  selected: !short,
-                  onSelected: (_) => setState(() => short = false)),
+                  label: const Text('Buy (Long)'), selected: !short, onSelected: (_) => setState(() => short = false)),
               const SizedBox(width: 8),
               ChoiceChip(
-                  label: const Text('Sell (Short)'),
-                  selected: short,
-                  onSelected: (_) => setState(() => short = true)),
+                  label: const Text('Sell (Short)'), selected: short, onSelected: (_) => setState(() => short = true)),
             ]),
           ],
-          if (fx) ...[
-            const SizedBox(height: 4),
-            Wrap(crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, children: [
-              Switch(value: autoOn, onChanged: _setAuto),
-              const Text('Auto-refresh'),
-              DropdownButton<int>(
-                  value: autoSec,
-                  isDense: true,
-                  items: [
-                    for (final s in const [5, 10, 15, 30, 60]) DropdownMenuItem(value: s, child: Text('$s dtk'))
-                  ],
-                  onChanged: (v) {
-                    if (v == null) return;
-                    setState(() => autoSec = v);
-                    _restartTimer();
-                    _syncOverlay();
-                  }),
-              DropdownButton<int>(
-                  value: Settings.ovStep,
-                  isDense: true,
-                  hint: const Text('Ukuran'),
-                  items: [
-                    for (var k = 0; k < ovWidths.length; k++)
-                      DropdownMenuItem(value: k, child: Text('Ukuran: ${ovNames[k]}'))
-                  ],
-                  onChanged: (v) async {
-                    if (v == null) return;
-                    setState(() => Settings.ovStep = v);
-                    await Settings.save();
-                    if (overlayOn) {
-                      try {
-                        await FlutterOverlayWindow.resizeOverlay(ovWidths[v], ovH(ovWidths[v]), true);
-                      } catch (_) {}
-                      _syncOverlay();
-                    }
-                  }),
-              OutlinedButton.icon(
-                  onPressed: toggleOverlay,
-                  icon: Icon(overlayOn ? Icons.picture_in_picture : Icons.picture_in_picture_alt_outlined, size: 18),
-                  label: Text(overlayOn ? 'Tutup indikator melayang' : 'Indikator melayang')),
-            ]),
-            if (autoOn || lastUp != null)
-              Text(
-                  autoErr ??
-                      'Update terakhir ${lastUp == null ? '-' : hms(lastUp!)}${autoOn ? ' • otomatis tiap $autoSec dtk' : ''}',
-                  style: TextStyle(fontSize: 11, color: autoErr != null ? Colors.redAccent : Colors.white54)),
-          ],
-          const SizedBox(height: 8),
-          if (loading) const LinearProgressIndicator(),
-          if (err != null) Text(err!, style: const TextStyle(color: Colors.redAccent)),
-          if (sigs.isNotEmpty) ...[
-            Text('Hijau $green / ${sigs.length} teori terpenuhi (ketuk label untuk detail)',
-                style: const TextStyle(fontSize: 12, color: Colors.white70)),
-            const SizedBox(height: 6),
-            const Text('Teknikal', style: TextStyle(fontSize: 11, color: Colors.white54)),
-            const SizedBox(height: 4),
-            Wrap(spacing: 6, runSpacing: 6, children: tech.map(chip).toList()),
-            const SizedBox(height: 8),
-            if (!fx) const Text('Fundamental (input manual)', style: TextStyle(fontSize: 11, color: Colors.white54)),
-            const SizedBox(height: 4),
-            if (fu.isNotEmpty) Wrap(spacing: 6, runSpacing: 6, children: fu.map(chip).toList()),
-            const SizedBox(height: 4),
-            Wrap(spacing: 8, children: [
-              if (!fx)
-                OutlinedButton.icon(
-                  onPressed: editFund,
-                  icon: const Icon(Icons.edit, size: 16),
-                  label: Text(fu.isEmpty ? 'Isi fundamental' : 'Ubah fundamental')),
-              OutlinedButton.icon(
-                  onPressed: calc,
-                  icon: const Icon(Icons.calculate, size: 16),
-                  label: const Text('Kalkulator posisi')),
-              OutlinedButton.icon(
-                  onPressed: runBacktest,
-                  icon: const Icon(Icons.history, size: 16),
-                  label: const Text('Backtest')),
-              if (!fx)
-                OutlinedButton.icon(
-                  onPressed: addPortfolio,
-                  icon: const Icon(Icons.add_chart, size: 16),
-                  label: const Text('Ke portofolio')),
-            ]),
-            if (r != null) ...[const SizedBox(height: 8), recoCard(r)],
-            if (fx) ...lockedCards(),
-            if (fx && smc != null) ...[const SizedBox(height: 8), smcCard(smc!)],
-          ],
-          if (i != null) ...[
-            const SizedBox(height: 8),
-            Wrap(spacing: 6, children: [
-              fc('MA', oMA, (v) => oMA = v),
-              fc('Bollinger', oBB, (v) => oBB = v),
-              fc('S/R', oSR, (v) => oSR = v),
-              if (fx) fc('SMC', oSMC, (v) => oSMC = v),
-              if (!fx) fc('Volume', pVol, (v) => pVol = v),
-              fc('RSI', pRSI, (v) => pRSI = v),
-              fc('MACD', pMACD, (v) => pMACD = v),
-              fc('Stoch', pStoch, (v) => pStoch = v),
-              fc('ADX', pADX, (v) => pADX = v),
-            ]),
-            const SizedBox(height: 4),
-            chartArea(i),
-            const SizedBox(height: 12),
-            const Text(
-                'Hijau = sinyal bullish terpenuhi, merah = tidak terpenuhi/bearish. '
-                'Deteksi pola bersifat heuristik, bukan rekomendasi investasi.',
-                style: TextStyle(fontSize: 11, color: Colors.white38)),
-          ],
+          const SizedBox(height: 10),
+          if (fx) ...lockedCards(),
+          for (final k in Ui.order)
+            if (Ui.on[k] ?? true) ...[
+              if (section(k, r, tech, fu, green) case final Widget w) w,
+            ],
+          if (i != null)
+            const Padding(
+              padding: EdgeInsets.only(top: 4),
+              child: Text(
+                  'Hijau = sinyal bullish terpenuhi, merah = tidak terpenuhi/bearish. '
+                  'Deteksi pola bersifat heuristik, bukan rekomendasi investasi.',
+                  style: TextStyle(fontSize: 11, color: Colors.white38)),
+            ),
         ]),
       ),
     );
