@@ -2,7 +2,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'data.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'indicators.dart';
+import 'journal.dart';
+import 'mtf.dart';
+import 'position.dart';
 import 'smc.dart';
 import 'store.dart';
 import 'theories.dart';
@@ -22,14 +26,58 @@ const ovWidths = [250, 300, 360, 430, 500];
 const ovNames = ['Kecil', 'Sedang', 'Besar', 'Lebih besar', 'Maksimal'];
 int ovH(int w) => (w * 0.85).round();
 
+/// Pilihan isi indikator melayang (disimpan, dibaca ulang oleh jendela melayang).
+class OvOpts {
+  static const names = {
+    'verdict': 'Sinyal BUY/SELL & jumlah teori',
+    'zones': 'Zona Buy/Sell + stop',
+    'smc': 'Struktur SMC',
+    'setup': 'Setup SMC (entry/SL/TP)',
+    'status': 'Status setup (SIAP/MENUNGGU/...)',
+    'score': 'Skor kualitas setup',
+    'htf': 'Timeframe besar & konfirmasi',
+    'checks': 'Ringkasan checklist',
+    'notes': 'Peringatan pasar (sesi/berita/volatilitas)',
+    'levels': 'Level PDH/PDL/Asia',
+    'pos': 'Posisi terkunci (R berjalan)',
+    'limit': 'Batas rugi harian',
+  };
+  static const defaults = {'verdict', 'zones', 'smc', 'setup', 'status', 'score', 'notes', 'pos', 'limit'};
+  static final Set<String> cur = {...defaults};
+
+  static Future<void> load() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.reload();
+      final l = p.getStringList('ov_opts');
+      if (l != null) {
+        cur
+          ..clear()
+          ..addAll(l.where(names.containsKey));
+      }
+    } catch (_) {}
+  }
+
+  static Future<void> save() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setStringList('ov_opts', cur.toList());
+    } catch (_) {}
+  }
+}
+
+/// Tinggi jendela (dp) menurut lebar dan perkiraan jumlah baris isi.
+int ovHeightFor(int w, double lines) => ((46 + lines * 15.5) * (w / 232) + 26).round().clamp(110, 1100).toInt();
+
 class FxSnap {
   final double price, chg, buyIdeal, buyStop, sellIdeal, sellStop;
   final int bull, bear, total;
   final DateTime at;
   final String smcLine, smcSetup;
+  final Smc? sm;
   FxSnap(this.price, this.chg, this.buyIdeal, this.buyStop, this.sellIdeal, this.sellStop, this.bull,
       this.bear, this.total, this.at,
-      {this.smcLine = '', this.smcSetup = ''});
+      {this.smcLine = '', this.smcSetup = '', this.sm});
   double get ratio => total == 0 ? 0 : bull / total;
   String get verdict => ratio >= 0.6 ? 'BUY' : (ratio <= 0.4 ? 'SELL' : 'NETRAL');
   Color get color => ratio >= 0.6 ? Colors.greenAccent : (ratio <= 0.4 ? Colors.redAccent : Colors.amber);
@@ -56,7 +104,7 @@ FxSnap fxSnapshot(List<Candle> d) {
   }
   return FxSnap(d.last.c, prev == 0 ? 0 : (d.last.c - prev) / prev * 100, lr.ideal, lr.stop, sr.ideal, sr.stop,
       bull, s.length - bull, s.length, DateTime.now(),
-      smcLine: line, smcSetup: setup);
+      smcLine: line, smcSetup: setup, sm: sm);
 }
 
 String hms(DateTime t) =>
@@ -81,10 +129,17 @@ class _FxOverlayState extends State<FxOverlay> {
   int step = Settings.ovStep;
   String lastMainStep = '';
   StreamSubscription? sub;
+  SetupEval? ev;
+  DateTime? evAt;
+  bool evBusy = false;
+  List<LockedPos> posList = [];
+  String? limit;
+  int lastW = 0, lastH = 0;
 
   @override
   void initState() {
     super.initState();
+    OvOpts.load();
     sub = FlutterOverlayWindow.overlayListener.listen(_onData);
     _restart();
   }
@@ -99,6 +154,12 @@ class _FxOverlayState extends State<FxOverlay> {
   void _onData(dynamic e) {
     final p = e.toString().split('|');
     if (p.length < 3) return;
+    if (p.length > 4) {
+      OvOpts.cur
+        ..clear()
+        ..addAll(p[4].split(',').where(OvOpts.names.containsKey));
+      if (mounted) setState(() {});
+    }
     if (p.length > 3 && p[3] != lastMainStep) {
       lastMainStep = p[3];
       step = (int.tryParse(p[3]) ?? step).clamp(0, ovWidths.length - 1).toInt();
@@ -108,6 +169,8 @@ class _FxOverlayState extends State<FxOverlay> {
     if (p[0] != code || p[1] != iv) {
       d = [];
       snap = null;
+      ev = null;
+      evAt = null;
     }
     code = p[0];
     iv = p[1];
@@ -145,12 +208,39 @@ class _FxOverlayState extends State<FxOverlay> {
       if (nd.length > 1500) nd = nd.sublist(nd.length - 1500);
       if (nd.length < 80) throw Exception('data kurang');
       d = nd;
-      snap = fxSnapshot(nd);
+      final sn = fxSnapshot(nd);
+      snap = sn;
       err = null;
+      final o = OvOpts.cur;
+      if (o.contains('pos') || o.contains('limit')) {
+        try {
+          await OvOpts.load();
+          await Positions.sync(c0, i0, nd);
+          posList = (await Positions.all()).where((p) => p.code == c0).toList();
+          limit = await Journal.dailyLimit();
+        } catch (_) {}
+      }
+      final needEval = ['status', 'score', 'htf', 'checks', 'notes'].any(o.contains);
+      if (needEval && sn.sm != null && !evBusy && (evAt == null || DateTime.now().difference(evAt!).inSeconds > 45)) {
+        evBusy = true;
+        _runEval(c0, i0, nd, sn.sm!);
+      }
     } catch (_) {
       err = 'Gagal ambil data';
     }
     busy = false;
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _runEval(String c0, String i0, List<Candle> nd, Smc sm) async {
+    try {
+      final e = await evaluateSetup(c0, i0, nd, sm);
+      if (c0 == code && i0 == iv) {
+        ev = e;
+        evAt = DateTime.now();
+      }
+    } catch (_) {}
+    evBusy = false;
     if (mounted) setState(() {});
   }
 
@@ -160,6 +250,107 @@ class _FxOverlayState extends State<FxOverlay> {
     final s = snap;
     final col = s?.color ?? Colors.white38;
     const small = TextStyle(fontSize: 12, color: Colors.white);
+    final rows = <Widget>[];
+    var lines = 3.0; // judul + harga + footer
+    void add(Widget w, [double l = 1]) {
+      rows.add(w);
+      lines += l;
+    }
+
+    Widget t(String x, Color c, {bool bold = false, double size = 11}) => Padding(
+        padding: const EdgeInsets.only(top: 2),
+        child: Text(x, style: TextStyle(fontSize: size, color: c, fontWeight: bold ? FontWeight.bold : FontWeight.normal)));
+    final o = OvOpts.cur;
+    if (s != null) {
+      final e = ev;
+      if (o.contains('verdict')) {
+        add(Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Row(children: [
+              Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                  decoration: BoxDecoration(color: col, borderRadius: BorderRadius.circular(8)),
+                  child: Text(s.verdict, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.black))),
+              const SizedBox(width: 8),
+              Text('▲${s.bull}  ▼${s.bear}  /${s.total}', style: small),
+            ])), 1.6);
+      }
+      if (o.contains('zones')) {
+        add(t('Buy ${f0(s.buyIdeal)}  SL ${f0(s.buyStop)}', Colors.greenAccent));
+        add(t('Sell ${f0(s.sellIdeal)}  SL ${f0(s.sellStop)}', Colors.redAccent));
+      }
+      if (o.contains('smc') && s.smcLine.isNotEmpty) add(t(s.smcLine, Colors.lightBlueAccent, bold: true), 1.5);
+      if (o.contains('setup') && s.smcSetup.isNotEmpty) add(t(s.smcSetup, Colors.lightBlueAccent), 1.5);
+      if (o.contains('status')) {
+        if (e == null) {
+          add(t('Status: memeriksa timeframe lain...', Colors.white54));
+        } else {
+          final c = e.status == 'SIAP' ? Colors.greenAccent : (e.status == 'BENTROK HTF' || e.status == 'PASAR TUTUP' ? Colors.redAccent : Colors.amber);
+          add(t('Status: ${e.status}', c, bold: true, size: 12));
+        }
+      }
+      if (o.contains('score') && e?.score != null) {
+        final sc = e!.score!;
+        final c = sc >= 70 ? Colors.greenAccent : (sc >= 45 ? Colors.amber : Colors.redAccent);
+        add(
+            Padding(
+                padding: const EdgeInsets.only(top: 2),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Text('Skor $sc/100 (${e.label})', style: TextStyle(fontSize: 11, color: c, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 2),
+                  ClipRRect(
+                      borderRadius: BorderRadius.circular(3),
+                      child: LinearProgressIndicator(value: sc / 100, minHeight: 4, color: c, backgroundColor: Colors.white12)),
+                ])),
+            1.6);
+      }
+      if (o.contains('htf') && e != null) {
+        if (e.htf.isNotEmpty) add(t('TF besar: ${e.htf.map((h) => h.name).join(' • ')}', Colors.white70), 2);
+        if (e.ltfIv != null && e.ltfOk != null) {
+          add(t('CHoCH ${tfLabel(e.ltfIv!)}: ${e.ltfOk! ? 'sudah ✓' : 'belum'}', e.ltfOk! ? Colors.greenAccent : Colors.white54));
+        }
+      }
+      if (o.contains('checks') && e != null && e.checks.isNotEmpty) {
+        final okN = e.checks.where((x) => x.ok == true).length;
+        final bad = e.checks.where((x) => x.ok == false).map((x) => x.name).toList();
+        add(t('Checklist $okN/${e.checks.length}${bad.isEmpty ? ' ✓' : ''}', okN >= e.checks.length - 2 ? Colors.greenAccent : Colors.amber, bold: true));
+        if (bad.isNotEmpty) add(t('❌ ${bad.take(4).join(' • ')}', Colors.redAccent), 2);
+      }
+      if (o.contains('notes') && e != null) {
+        for (final n in e.notes.take(2)) {
+          add(t('⚠ $n', Colors.amber, size: 10), 2.5);
+        }
+      }
+      if (o.contains('levels') && s.sm != null && s.sm!.lvls.isNotEmpty) {
+        add(t(s.sm!.lvls.map((l) => '${l.tag} ${f0(l.p)}${l.swept ? '✓' : ''}').join(' • '), Colors.orangeAccent, size: 10), 2.5);
+      }
+      if (o.contains('pos')) {
+        for (final p in posList.where((p) => p.iv == iv || p.active)) {
+          final live = liveR(p, s.price);
+          final c = p.status == 'TP1' ? Colors.greenAccent : (p.status == 'SL' || p.status == 'BATAL' ? Colors.redAccent : Colors.cyanAccent);
+          final r = p.status == 'AKTIF' ? ' ${live >= 0 ? '+' : ''}${live.toStringAsFixed(2)}R' : (p.closeR != null ? ' ${p.closeR! >= 0 ? '+' : ''}${p.closeR!.toStringAsFixed(1)}R' : '');
+          add(t('🔒 ${p.buy ? 'BUY' : 'SELL'} ${p.status}$r', c, bold: true, size: 12));
+          add(t('SL ${f0(p.sl)} • TP ${f0(p.tp1)}', Colors.white70, size: 10));
+          if (p.iv == iv) {
+            final w = posWarnings(p, s.sm, d);
+            if (w.isNotEmpty) add(t('⚠ ${w.first}', Colors.amber, size: 10), 3);
+          }
+        }
+      }
+      if (o.contains('limit') && limit != null) add(t('⛔ $limit', Colors.redAccent, bold: true, size: 10), 2.5);
+    }
+    if (s != null) {
+      final w = ovWidths[step], h = ovHeightFor(w, lines);
+      if (w != lastW || h != lastH) {
+        lastW = w;
+        lastH = h;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          try {
+            FlutterOverlayWindow.resizeOverlay(w, h, true);
+          } catch (_) {}
+        });
+      }
+    }
     return Material(
       color: Colors.transparent,
       child: Container(
@@ -204,26 +395,7 @@ class _FxOverlayState extends State<FxOverlay> {
                       Text('${s.chg >= 0 ? '+' : ''}${s.chg.toStringAsFixed(3)}%',
                           style: TextStyle(fontSize: 13, color: s.chg >= 0 ? Colors.greenAccent : Colors.redAccent)),
                     ]),
-                    const SizedBox(height: 4),
-                    Row(children: [
-                      Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                          decoration: BoxDecoration(color: col, borderRadius: BorderRadius.circular(8)),
-                          child: Text(s.verdict,
-                              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.black))),
-                      const SizedBox(width: 8),
-                      Text('▲${s.bull}  ▼${s.bear}  /${s.total}', style: small),
-                    ]),
-                    const SizedBox(height: 4),
-                    Text('Buy ${f0(s.buyIdeal)}  SL ${f0(s.buyStop)}',
-                        style: const TextStyle(fontSize: 11, color: Colors.greenAccent)),
-                    Text('Sell ${f0(s.sellIdeal)}  SL ${f0(s.sellStop)}',
-                        style: const TextStyle(fontSize: 11, color: Colors.redAccent)),
-                    if (s.smcLine.isNotEmpty)
-                      Text(s.smcLine,
-                          style: const TextStyle(fontSize: 11, color: Colors.lightBlueAccent, fontWeight: FontWeight.bold)),
-                    if (s.smcSetup.isNotEmpty)
-                      Text(s.smcSetup, style: const TextStyle(fontSize: 11, color: Colors.lightBlueAccent)),
+                    ...rows,
                     Text('${hms(s.at)} • tiap $sec dtk${err != null ? ' • ⚠ $err' : ''}',
                         style: const TextStyle(fontSize: 10, color: Colors.white54)),
                   ]),

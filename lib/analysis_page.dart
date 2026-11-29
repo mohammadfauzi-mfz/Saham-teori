@@ -74,6 +74,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   @override
   void initState() {
     super.initState();
+    OvOpts.load();
     WidgetsBinding.instance.addObserver(this);
     load();
   }
@@ -160,8 +161,71 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   Future<void> _syncOverlay() async {
     if (!overlayOn || !fx) return;
     try {
-      await FlutterOverlayWindow.shareData('$loadedCode|$interval|$autoSec|${Settings.ovStep}');
+      await FlutterOverlayWindow.shareData('$loadedCode|$interval|$autoSec|${Settings.ovStep}|${OvOpts.cur.join(',')}');
     } catch (_) {}
+  }
+
+  Future<void> openOvOpts() async {
+    await OvOpts.load();
+    if (!mounted) return;
+    showModalBottomSheet(
+        context: context,
+        isScrollControlled: true,
+        builder: (_) => StatefulBuilder(
+            builder: (ctx, set) => SafeArea(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    const ListTile(
+                        title: Text('Isi indikator melayang', style: TextStyle(fontWeight: FontWeight.w700)),
+                        subtitle: Text('Pilih informasi yang tampil. Makin banyak yang dipilih, jendela makin tinggi.')),
+                    Flexible(
+                      child: ListView(shrinkWrap: true, children: [
+                        for (final e in OvOpts.names.entries)
+                          CheckboxListTile(
+                            dense: true,
+                            title: Text(e.value),
+                            value: OvOpts.cur.contains(e.key),
+                            onChanged: (v) async {
+                              if (v == true) {
+                                OvOpts.cur.add(e.key);
+                              } else {
+                                OvOpts.cur.remove(e.key);
+                              }
+                              set(() {});
+                              await OvOpts.save();
+                              _syncOverlay();
+                            },
+                          ),
+                      ]),
+                    ),
+                    Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                        child: Row(children: [
+                          Expanded(
+                              child: OutlinedButton(
+                                  onPressed: () async {
+                                    OvOpts.cur
+                                      ..clear()
+                                      ..addAll(OvOpts.names.keys);
+                                    set(() {});
+                                    await OvOpts.save();
+                                    _syncOverlay();
+                                  },
+                                  child: const Text('Pilih semua'))),
+                          const SizedBox(width: 8),
+                          Expanded(
+                              child: OutlinedButton(
+                                  onPressed: () async {
+                                    OvOpts.cur
+                                      ..clear()
+                                      ..addAll(OvOpts.defaults);
+                                    set(() {});
+                                    await OvOpts.save();
+                                    _syncOverlay();
+                                  },
+                                  child: const Text('Bawaan'))),
+                        ])),
+                  ]),
+                )));
   }
 
   Future<void> toggleOverlay() async {
@@ -1376,10 +1440,16 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
             }),
       ]),
       const SizedBox(height: 6),
-      OutlinedButton.icon(
-          onPressed: toggleOverlay,
-          icon: Icon(overlayOn ? Icons.picture_in_picture : Icons.picture_in_picture_alt_outlined, size: 18),
-          label: Text(overlayOn ? 'Tutup indikator melayang' : 'Indikator melayang')),
+      Wrap(spacing: 8, runSpacing: 6, children: [
+        OutlinedButton.icon(
+            onPressed: toggleOverlay,
+            icon: Icon(overlayOn ? Icons.picture_in_picture : Icons.picture_in_picture_alt_outlined, size: 18),
+            label: Text(overlayOn ? 'Tutup indikator melayang' : 'Indikator melayang')),
+        OutlinedButton.icon(
+            onPressed: openOvOpts,
+            icon: const Icon(Icons.tune, size: 18),
+            label: const Text('Isi indikator')),
+      ]),
       if (autoOn || lastUp != null)
         Padding(
             padding: const EdgeInsets.only(top: 6),

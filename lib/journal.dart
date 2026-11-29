@@ -23,6 +23,7 @@ class JEntry {
 class Journal {
   static Future<List<JEntry>> all() async {
     final p = await SharedPreferences.getInstance();
+    await p.reload();
     final s = p.getString('journal');
     if (s == null) return [];
     return (jsonDecode(s) as List).map((e) => JEntry.fromJson(e as Map<String, dynamic>)).toList();
