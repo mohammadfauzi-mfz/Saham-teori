@@ -1030,6 +1030,48 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
             ));
   }
 
+  /// Daftar instrumen dalam dropdown yang dikelompokkan.
+  Widget instrumentPicker() {
+    final names = {for (final e in derivSymbols) e[0]: e[1]};
+    final groups = <List<Object>>[
+      ['Forex mayor', ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCAD', 'USDCHF', 'NZDUSD']],
+      ['Forex silang & lainnya', ['EURJPY', 'GBPJPY', 'EURGBP', 'AUDJPY', 'USDIDR']],
+      ['Emas & perak', ['XAUUSD', 'XAGUSD']],
+      ['Deriv Volatility', [for (final e in derivSymbols) if (e[0].startsWith('R_') || e[0].startsWith('1HZ')) e[0]]],
+      ['Deriv Boom', [for (final e in derivSymbols) if (e[0].startsWith('BOOM')) e[0]]],
+      ['Deriv Crash', [for (final e in derivSymbols) if (e[0].startsWith('CRASH')) e[0]]],
+      ['Saham IDX populer', popular],
+    ];
+    final items = <DropdownMenuItem<String>>[];
+    final shortLbl = <String, String>{};
+    for (final g in groups) {
+      items.add(DropdownMenuItem<String>(
+          enabled: false,
+          value: '#${g[0]}',
+          child: Text((g[0] as String).toUpperCase(),
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.tealAccent, letterSpacing: 0.6))));
+      for (final c in g[1] as List) {
+        final code = c as String;
+        if (shortLbl.containsKey(code)) continue;
+        shortLbl[code] = names[code] == null ? code : '$code · ${names[code]}';
+        items.add(DropdownMenuItem<String>(value: code, child: Padding(padding: const EdgeInsets.only(left: 8), child: Text(shortLbl[code]!))));
+      }
+    }
+    final cur = shortLbl.containsKey(loadedCode) ? loadedCode : null;
+    return DropdownButtonFormField<String>(
+        value: cur,
+        isExpanded: true,
+        isDense: true,
+        menuMaxHeight: 440,
+        hint: const Text('Pilih instrumen (atau ketik kode di atas)'),
+        decoration: const InputDecoration(prefixIcon: Icon(Icons.list_alt, size: 20), isDense: true),
+        items: items,
+        selectedItemBuilder: (_) => [for (final it in items) Text(shortLbl[it.value] ?? '', overflow: TextOverflow.ellipsis)],
+        onChanged: (v) {
+          if (v != null && !v.startsWith('#')) loadCode(v);
+        });
+  }
+
   Widget bcCard() {
     final boom = isBoom(loadedCode), nom = bcNominal(loadedCode);
     final b = analyzeBc(loadedCode, data);
@@ -1629,18 +1671,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
             FilledButton(onPressed: loading ? null : load, child: const Text('Muat')),
           ]),
           const SizedBox(height: 8),
-          SizedBox(
-            height: 32,
-            child: ListView(scrollDirection: Axis.horizontal, children: [
-              for (final p in [...forexPairs, ...derivSymbols.map((e) => e[0])])
-                Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: ActionChip(
-                        label: Text(p, style: const TextStyle(fontSize: 12)),
-                        visualDensity: VisualDensity.compact,
-                        onPressed: () => loadCode(p))),
-            ]),
-          ),
+          instrumentPicker(),
           const SizedBox(height: 6),
           SizedBox(
             height: 38,
