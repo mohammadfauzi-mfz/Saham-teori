@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'data.dart';
+import 'deriv.dart';
 import 'smc.dart';
 
 /// Setup SMC yang "dikunci": rencana entry/SL/TP tetap, tidak ikut berubah saat rekomendasi berganti.
@@ -127,6 +128,7 @@ class Positions {
 
   /// Uji maju: setiap setup berstatus SIAP dicatat otomatis (sekali) supaya hasil nyatanya bisa diukur.
   static Future<void> autoLog(String code, String iv, SmcSetup u, int? score, [List<String> feats = const []]) async {
+    if (isDeriv(code)) return; // indeks sintetis acak: jangan dihitung sebagai bukti/bahan belajar
     final l = await all();
     final risk = (u.entry - u.sl).abs();
     final now = DateTime.now().millisecondsSinceEpoch;

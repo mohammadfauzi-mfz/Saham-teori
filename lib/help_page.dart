@@ -74,6 +74,7 @@ const _secs = <_Sec>[
   _Sec('8. Forex, saham, dan Deriv', [
     ['Forex & emas', 'Jam ramai: London 07–10 GMT, New York 12–15 GMT. Akhir pekan tutup. Berita USD sangat berpengaruh.'],
     ['Saham IDX', 'Hanya BUY. Entry/SL/TP dibulatkan ke fraksi harga. Bursa buka 09:00–15:50 WIB. Pilih saham likuid; timeframe harian atau 1 jam. Hari libur bursa belum terdeteksi.'],
+    ['Boom & Crash', 'Boom: harga turun pelan, sesekali spike naik tajam. Crash: kebalikannya. Angka (300/500/1000) = rata-rata tick antar spike (1 tick ≈ 2 detik). Spike acak dan tanpa ingatan; "sudah lama tidak spike" bukan tanda akan spike. Kartunya menampilkan statistik spike, bukan prediksi. Risiko utama: spike melompati stop loss.'],
     ['Indeks sintetis Deriv', 'Dibuat generator acak 24 jam tanpa berita. Pola SMC tidak punya dasar nyata di sana; anggap hasilnya setara tebakan.'],
   ]),
   _Sec('9. Teori teknikal umum', [

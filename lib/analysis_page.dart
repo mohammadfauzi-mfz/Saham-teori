@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'backtest.dart';
+import 'boomcrash.dart';
 import 'charts.dart';
 import 'fundauto.dart';
 import 'help_page.dart';
@@ -1029,6 +1030,51 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
             ));
   }
 
+  Widget bcCard() {
+    final boom = isBoom(loadedCode), nom = bcNominal(loadedCode);
+    final b = analyzeBc(loadedCode, data);
+    const st = TextStyle(fontSize: 13, color: Colors.white70);
+    final tfMin = {'1m': 1, '5m': 5, '15m': 15, '30m': 30, '60m': 60, '4h': 240, '1d': 1440}[interval] ?? 1;
+    final nomMin = nom * 2 / 60; // 1 tick ≈ 2 detik
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('${boom ? 'Boom' : 'Crash'} $nom', style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 6),
+      Text(
+          boom
+              ? 'Harga turun pelan-pelan, sesekali melonjak NAIK tajam (spike).'
+              : 'Harga naik pelan-pelan, sesekali jatuh TURUN tajam (spike).',
+          style: st),
+      Text('Rata-rata 1 spike tiap $nom tick (≈ ${nomMin.toStringAsFixed(0)} menit, 1 tick ≈ 2 detik). Waktunya acak.', style: st),
+      const SizedBox(height: 8),
+      if (b == null)
+        const Text('Data belum cukup.', style: st)
+      else ...[
+        Text(
+            b.spikes == 0
+                ? 'Tidak ada spike terdeteksi di ${data.length} candle ${tfLabel(interval)} ini. Coba timeframe lebih kecil atau data lebih panjang.'
+                : 'Spike terdeteksi: ${b.spikes}x di ${data.length} candle. Terakhir ${b.sinceLast} candle (≈ ${b.sinceLast * tfMin} menit) lalu.',
+            style: st),
+        if (b.spikes > 1)
+          Text('Jarak rata-rata antar spike ${b.avgGap.toStringAsFixed(0)} candle, terpanjang ${b.maxGap.toStringAsFixed(0)} candle.', style: st),
+        if (b.spikes > 0)
+          Text(
+              'Spike terbesar ${b.biggest.toStringAsFixed(priceDec)} poin ≈ ${(b.biggest / (b.medRange <= 0 ? 1 : b.medRange)).toStringAsFixed(0)}x candle biasa. '
+              'Arah melawan spike ini yang paling mudah terhapus.',
+              style: st),
+      ],
+      const SizedBox(height: 8),
+      Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(color: Colors.amber.withOpacity(0.12), borderRadius: BorderRadius.circular(10)),
+          child: const Text(
+              'Peringatan: spike BENAR-BENAR acak dan tidak punya ingatan. Spike yang "sudah lama tidak muncul" bukan berarti segera muncul '
+              '(gambler\'s fallacy). Analisis SMC/teknikal tidak bisa memprediksinya, dan instrumen ini tidak dihitung di Uji maju. '
+              'Risiko utama: spike melompati stop loss. Pakai lot sangat kecil (risiko ≤ 0,5% modal) dan jangan menambah posisi saat rugi.',
+              style: TextStyle(fontSize: 12, color: Colors.amber))),
+    ]);
+  }
+
   Widget smcCard(Smc s) {
     final n = data.length;
     final price = s.price;
@@ -1516,6 +1562,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         child: child);
     switch (k) {
       case 'smc':
+        if (isBoomCrash(loadedCode)) return wrap(bcCard());
         if (smc == null) return null;
         return wrap(smcCard(smc!),
             badge: evalSmc == null ? null : Pill(evalSmc!.status, evalSmc!.status == 'SIAP' ? kUp : Colors.amber));

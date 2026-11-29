@@ -9,8 +9,10 @@ const derivSymbols = [
   ['R_10', 'Vol 10'], ['R_25', 'Vol 25'], ['R_50', 'Vol 50'], ['R_75', 'Vol 75'], ['R_100', 'Vol 100'],
   ['1HZ10V', 'Vol 10 (1s)'], ['1HZ25V', 'Vol 25 (1s)'], ['1HZ50V', 'Vol 50 (1s)'],
   ['1HZ75V', 'Vol 75 (1s)'], ['1HZ100V', 'Vol 100 (1s)'],
+  ['BOOM300N', 'Boom 300'], ['BOOM500', 'Boom 500'], ['BOOM1000', 'Boom 1000'],
+  ['CRASH300N', 'Crash 300'], ['CRASH500', 'Crash 500'], ['CRASH1000', 'Crash 1000'],
 ];
-final _derivRe = RegExp(r'^(R_\d+|1HZ\d+V)$');
+final _derivRe = RegExp(r'^(R_\d+|1HZ\d+V|BOOM\d+N?|CRASH\d+N?)$');
 bool isDeriv(String c) => _derivRe.hasMatch(c);
 
 /// Jumlah desimal dari pip_size yang dilaporkan Deriv (diisi saat data dimuat).
