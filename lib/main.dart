@@ -19,8 +19,19 @@ void overlayMain() {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await Settings.load();
-  await Ui.load();
+  // Bila ada error saat menggambar layar, tampilkan pesannya (bisa di-screenshot) alih-alih layar abu-abu/tertutup.
+  ErrorWidget.builder = (d) => Material(
+      color: const Color(0xFF1A0F12),
+      child: SingleChildScrollView(
+          padding: const EdgeInsets.all(12),
+          child: Text('Error tampilan:\n${d.exceptionAsString()}\n\n${d.stack.toString().split('\n').take(8).join('\n')}',
+              style: const TextStyle(fontSize: 11, color: Colors.redAccent))));
+  try {
+    await Settings.load();
+  } catch (_) {}
+  try {
+    await Ui.load();
+  } catch (_) {}
   try {
     await Notifier.init();
   } catch (_) {}
