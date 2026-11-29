@@ -170,7 +170,7 @@ class _JournalPageState extends State<JournalPage> {
                       Text('Rata-rata menang ${avgW.toStringAsFixed(2)}R • rata-rata rugi ${avgL.toStringAsFixed(2)}R'),
                       Text('Expectancy: ${(total / n).toStringAsFixed(2)}R per transaksi • Total ${total.toStringAsFixed(1)}R'),
                       Text('Drawdown maksimum: ${dd.toStringAsFixed(1)}R'),
-                      if (n < 30) const Text('Baru $n transaksi: butuh ≥30 agar angka cukup berarti.', style: TextStyle(fontSize: 12, color: Colors.amber)),
+                      if (n < 30) Text('Baru $n transaksi: butuh ≥30 agar angka cukup berarti.', style: TextStyle(fontSize: 12, color: Colors.amber)),
                     ],
                   ]))),
           for (final e in l)
