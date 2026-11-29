@@ -1,6 +1,7 @@
 import 'data.dart';
 import 'deriv.dart';
 import 'smc.dart';
+import 'store.dart';
 
 /// Timeframe besar (penentu arah) dan kecil (konfirmasi entry) untuk tiap timeframe.
 const _htfOf = <String, List<String>>{
@@ -17,23 +18,46 @@ const _ltfOf = <String, String>{'5m': '1m', '15m': '5m', '30m': '5m', '60m': '15
 
 class HtfTrend {
   final String iv;
-  final int trend;
-  HtfTrend(this.iv, this.trend);
-  String get name => '${tfLabel(iv)} ${trend == 1 ? 'Bullish' : (trend == -1 ? 'Bearish' : 'netral')}';
+  final int trend, ema; // ema: 1 = EMA50 > EMA200, -1 = di bawah, 0 = data kurang
+  final bool ranging;
+  HtfTrend(this.iv, this.trend, [this.ema = 0, this.ranging = false]);
+  String get name =>
+      '${tfLabel(iv)} ${trend == 1 ? 'Bullish' : (trend == -1 ? 'Bearish' : 'netral')}'
+      '${ema == 0 ? '' : (ema == 1 ? ' (EMA50>200)' : ' (EMA50<200)')}';
+}
+
+double _ema(List<double> v, int p) {
+  if (v.length < p) return v.last;
+  var e = 0.0;
+  for (var i = 0; i < p; i++) {
+    e += v[i];
+  }
+  e /= p;
+  final k = 2 / (p + 1);
+  for (var i = p; i < v.length; i++) {
+    e = v[i] * k + e * (1 - k);
+  }
+  return e;
+}
+
+class CheckItem {
+  final String name, detail;
+  final bool? ok; // null = cek manual
+  CheckItem(this.name, this.ok, this.detail);
 }
 
 class MarketCtx {
   final List<String> notes;
   final int penalty;
-  final bool closed;
-  MarketCtx(this.notes, this.penalty, this.closed);
+  final bool closed, news;
+  MarketCtx(this.notes, this.penalty, this.closed, {this.news = false});
 }
 
 /// Peringatan sesi pasar, akhir pekan, perkiraan NFP, dan volatilitas.
 MarketCtx marketContext(String code, List<Candle> d, String iv) {
   final notes = <String>[];
   var pen = 0;
-  var closed = false;
+  var closed = false, news = false;
   final now = DateTime.now().toUtc();
   if (isForex(code) && !isDeriv(code)) {
     final wd = now.weekday, h = now.hour;
@@ -50,6 +74,7 @@ MarketCtx marketContext(String code, List<Candle> d, String iv) {
     final usd = code.contains('USD') || code.startsWith('XAU');
     if (usd && wd == 5 && now.day <= 7 && h >= 11 && h <= 15) {
       pen += 10;
+      news = true;
       notes.add('Perkiraan rilis NFP (Jumat pertama bulan, ±13:30 UTC / 20:30 WIB): volatilitas bisa ekstrem, hindari entry mendekati rilis.');
     }
   }
@@ -74,7 +99,7 @@ MarketCtx marketContext(String code, List<Candle> d, String iv) {
       }
     }
   }
-  return MarketCtx(notes, pen, closed);
+  return MarketCtx(notes, pen, closed, news: news);
 }
 
 class SetupEval {
@@ -84,7 +109,9 @@ class SetupEval {
   final List<HtfTrend> htf;
   final String? ltfIv;
   final bool? ltfOk;
-  SetupEval(this.status, this.score, this.parts, this.notes, this.htf, this.ltfIv, this.ltfOk);
+  final List<CheckItem> checks;
+  SetupEval(this.status, this.score, this.parts, this.notes, this.htf, this.ltfIv, this.ltfOk,
+      [this.checks = const []]);
   String get label => score == null ? '' : (score! >= 70 ? 'Kuat' : (score! >= 45 ? 'Sedang' : 'Lemah'));
 }
 
@@ -96,7 +123,20 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
   for (final h in _htfOf[iv] ?? const <String>[]) {
     try {
       final c = await fetchCandles(code, range: rangeFor(h), interval: h);
-      htf.add(HtfTrend(h, analyzeSmc(c)?.trend ?? 0));
+      var ema = 0;
+      var rg = false;
+      if (c.length >= 210) {
+        final cl = [for (final x in c) x.c];
+        final e50 = _ema(cl, 50), e200 = _ema(cl, 200);
+        var a = 0.0;
+        for (var i = c.length - 14; i < c.length; i++) {
+          a += c[i].h - c[i].l;
+        }
+        a /= 14;
+        ema = e50 > e200 ? 1 : -1;
+        rg = (e50 - e200).abs() < 0.5 * a;
+      }
+      htf.add(HtfTrend(h, analyzeSmc(c)?.trend ?? 0, ema, rg));
     } catch (_) {}
   }
   if (u == null) {
@@ -155,6 +195,11 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
     sc += got;
     parts.add('Timeframe besar +${got.round()}');
   }
+  final em = htf.where((h) => h.ema != 0).toList();
+  if (em.isNotEmpty && em.first.ema == dir) {
+    sc += 5;
+    parts.add('EMA 50/200 searah +5');
+  }
   if (u.rr >= 3) {
     sc += 10;
     parts.add('RR ≥ 1:3 +10');
@@ -192,5 +237,35 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
   } else {
     st = 'SIAP';
   }
-  return SetupEval(st, score, parts, mc.notes, htf, ltfIv, ltf);
+  final notes = [...mc.notes];
+  for (final h in htf.where((h) => h.ranging)) {
+    notes.add('EMA 50/200 di ${tfLabel(h.iv)} saling berdekatan: kemungkinan ranging, kurangi aktivitas atau tunggu.');
+  }
+  // checklist pra-transaksi (mengacu panduan hybrid scalping)
+  final sp = Settings.spread;
+  final reward = (u.tp1 - u.entry).abs(), risk = (u.entry - u.sl).abs();
+  final net = risk + sp <= 0 ? 0.0 : (reward - sp) / (risk + sp);
+  final checks = <CheckItem>[
+    CheckItem(
+        'Bias timeframe besar',
+        htf.isEmpty ? sm.trend == dir : (ali > opp && ali > 0),
+        htf.isEmpty ? 'Struktur ${sm.trendName}' : htf.map((h) => h.name).join(' • ')),
+    CheckItem('Lokasi di zona', u.inZone, u.inZone ? 'Harga di zona ${u.ref}' : 'Harga belum di zona'),
+    CheckItem('Liquidity sweep searah', sm.sweepBull == u.buy,
+        sm.sweepBull == u.buy ? (sm.sweep ?? 'ada sweep') : 'Belum ada sweep searah (6 candle terakhir)'),
+    CheckItem('Konfirmasi CHoCH ${ltfIv == null ? '' : tfLabel(ltfIv)}', ltf,
+        ltf == null ? 'Tidak ada timeframe kecil: cek manual' : (ltf ? 'CHoCH searah sudah muncul' : 'Belum ada CHoCH searah')),
+    CheckItem('Trigger candle (rejection/engulfing)', null, 'Cek manual di timeframe kecil'),
+    CheckItem('RR bersih ≥ 1:1,5', net >= 1.5,
+        'RR 1:${net.toStringAsFixed(1)}${sp > 0 ? ' (setelah spread ${sp.toString()})' : ' (spread belum diisi di Pengaturan)'}'),
+    CheckItem(
+        'Eksekusi (spread/slippage)',
+        sp > 0 ? sp <= 0.25 * risk : null,
+        sp > 0
+            ? (sp <= 0.25 * risk ? 'Spread ${(sp / risk * 100).toStringAsFixed(0)}% dari jarak SL' : 'Spread terlalu besar terhadap SL (${(sp / risk * 100).toStringAsFixed(0)}%)')
+            : 'Cek spread di broker'),
+    CheckItem('Jam & berita', !mc.closed && mc.penalty == 0 && !mc.news,
+        mc.notes.isEmpty ? 'Tidak ada peringatan sesi/berita' : mc.notes.first),
+  ];
+  return SetupEval(st, score, parts, notes, htf, ltfIv, ltf, checks);
 }

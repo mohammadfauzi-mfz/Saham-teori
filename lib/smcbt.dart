@@ -28,7 +28,7 @@ class SmcBtResult {
 /// limit order menunggu maks [maxWait] candle; keluar di SL/TP1 (jika satu candle menyentuh keduanya dianggap SL dulu)
 /// atau ditutup di candle ke-[maxHold]. Hasil dalam satuan R (1R = jarak entry ke SL). Spread/komisi tidak dihitung.
 Future<SmcBtResult> backtestSmc(List<Candle> d,
-    {bool allowSell = true, int maxWait = 20, int maxHold = 40, int step = 3}) async {
+    {bool allowSell = true, int maxWait = 20, int maxHold = 40, int step = 3, double spread = 0}) async {
   final r = SmcBtResult();
   final n = d.length;
   if (n < 160) {
@@ -90,8 +90,9 @@ Future<SmcBtResult> backtestSmc(List<Candle> d,
       exit = lastM;
       r.timeouts++;
     }
-    r.all.add(res);
-    if (buy == (sm.trend == 1)) r.aligned.add(res);
+    final net = res - spread / risk; // biaya spread satu kali per transaksi
+    r.all.add(net);
+    if (buy == (sm.trend == 1)) r.aligned.add(net);
     i = exit + 1;
   }
   return r;

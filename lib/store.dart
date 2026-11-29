@@ -35,7 +35,7 @@ class Alert {
 
 class Settings {
   static int ovStep = 2; // ukuran jendela melayang (indeks ovWidths)
-  static double swing = 0.05, stopAtr = 1.0, zoneAtr = 0.5, riskPct = 1.0, capital = 10000000, capitalUsd = 1000;
+  static double swing = 0.05, stopAtr = 1.0, zoneAtr = 0.5, riskPct = 1.0, capital = 10000000, capitalUsd = 1000, spread = 0;
 
   static Future<void> load() async {
     final p = await SharedPreferences.getInstance();
@@ -46,6 +46,7 @@ class Settings {
     capital = p.getDouble('s_cap') ?? capital;
     capitalUsd = p.getDouble('s_capusd') ?? capitalUsd;
     ovStep = p.getInt('s_ovstep') ?? ovStep;
+    spread = p.getDouble('s_spread') ?? spread;
   }
 
   static Future<void> save() async {
@@ -57,6 +58,7 @@ class Settings {
     await p.setDouble('s_cap', capital);
     await p.setDouble('s_capusd', capitalUsd);
     await p.setInt('s_ovstep', ovStep);
+    await p.setDouble('s_spread', spread);
   }
 }
 

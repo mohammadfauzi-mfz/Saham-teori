@@ -11,6 +11,7 @@ import 'service.dart';
 import 'smc.dart';
 import 'data.dart';
 import 'deriv.dart';
+import 'journal.dart';
 import 'mtf.dart';
 import 'smcbt.dart';
 import 'indicators.dart';
@@ -50,6 +51,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   SetupEval? evalSmc;
   bool evalBusy = false;
   DateTime? lastEval;
+  String? dayLimit;
   bool pVol = true, pRSI = true, pMACD = true, pStoch = false, pADX = false;
   bool inWatch = false;
   Timer? _timer;
@@ -230,6 +232,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     evalBusy = true;
     if (mounted) setState(() {});
     try {
+      dayLimit = await Journal.dailyLimit();
       final e = await evaluateSetup(c, iv, data, sm);
       if (mounted && c == loadedCode && iv == interval) {
         setState(() {
@@ -417,6 +420,12 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                       '(${stopPips.toStringAsFixed(1)} pip)'),
                   Text('Ukuran posisi: ${lots.toStringAsFixed(2)} lot',
                       style: const TextStyle(fontWeight: FontWeight.bold)),
+                  if (usdQ != null && pipVal > 0 && stopPips > 0 && cp > 0 && (cp * rk / 100) < 0.01 * stopPips * pipVal)
+                    Text(
+                        '⛔ Lot minimum 0,01 berisiko \$${(0.01 * stopPips * pipVal).toStringAsFixed(2)} '
+                        '(${(0.01 * stopPips * pipVal / cp * 100).toStringAsFixed(1)}% modal), melebihi anggaran \$${(cp * rk / 100).toStringAsFixed(2)}. '
+                        'Jangan ambil trade ini: pakai akun demo/cent atau modal lebih besar.',
+                        style: const TextStyle(color: Colors.redAccent, fontSize: 12, fontWeight: FontWeight.bold)),
                   if (usdQ == null)
                     const Text('Kurs konversi ke USD tidak tersedia, nilai pip tidak bisa dihitung.',
                         style: TextStyle(color: Colors.redAccent, fontSize: 12))
@@ -443,13 +452,15 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       Settings.zoneAtr.toString(),
       Settings.riskPct.toString(),
       Settings.capital.toStringAsFixed(0),
+      Settings.spread.toString(),
     ].map((v) => TextEditingController(text: v)).toList();
     const labels = [
       'Ambang swing/zigzag (%)',
       'Pengali ATR untuk stop loss',
       'Lebar zona beli (± x ATR)',
       'Risiko per transaksi (% modal)',
-      'Modal default (Rp)'
+      'Modal default (Rp)',
+      'Spread broker (satuan harga, mis. emas 0.3)'
     ];
     final ok = await showDialog<bool>(
         context: context,
@@ -481,6 +492,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     Settings.zoneAtr = g(2, 0.5).clamp(0.1, 3.0).toDouble();
     Settings.riskPct = g(3, 1).clamp(0.1, 10.0).toDouble();
     Settings.capital = g(4, 10000000);
+    Settings.spread = g(5, 0).clamp(0.0, 1000.0).toDouble();
     await Settings.save();
     await load();
   }
@@ -631,8 +643,19 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
 
   List<Widget> evalWidgets() {
     final e = evalSmc;
+    final lim = dayLimit == null
+        ? <Widget>[]
+        : <Widget>[
+            Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(8),
+                margin: const EdgeInsets.only(bottom: 8),
+                decoration: BoxDecoration(color: Colors.redAccent.withOpacity(0.15), borderRadius: BorderRadius.circular(8)),
+                child: Text('⛔ BATAS RUGI HARIAN: $dayLimit', style: const TextStyle(fontSize: 13, color: Colors.redAccent, fontWeight: FontWeight.bold)))
+          ];
     if (e == null) {
       return [
+        ...lim,
         if (evalBusy) const Padding(padding: EdgeInsets.only(bottom: 8), child: Text('Memeriksa timeframe lain...', style: TextStyle(fontSize: 12, color: Colors.white54))),
       ];
     }
@@ -641,6 +664,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         : (e.status == 'BENTROK HTF' || e.status == 'PASAR TUTUP' ? Colors.redAccent : Colors.amber);
     const small = TextStyle(fontSize: 12, color: Colors.white70);
     return [
+      ...lim,
       Row(children: [
         Text('Status: ', style: const TextStyle(fontSize: 13)),
         Text(e.status, style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: stCol)),
@@ -661,6 +685,29 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       if (e.ltfIv != null && e.ltfOk != null)
         Text('Konfirmasi ${tfLabel(e.ltfIv!)}: ${e.ltfOk! ? 'CHoCH searah sudah muncul ✓' : 'belum ada CHoCH searah'}', style: small),
       for (final n in e.notes) Text('⚠ $n', style: const TextStyle(fontSize: 12, color: Colors.amber)),
+      if (e.checks.isNotEmpty)
+        ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          childrenPadding: EdgeInsets.zero,
+          dense: true,
+          title: Text('Checklist pra-transaksi (${e.checks.where((x) => x.ok == true).length}/${e.checks.length} terpenuhi)',
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+          children: [
+            for (final x in e.checks)
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 3),
+                  child: Text('${x.ok == null ? '❔' : (x.ok! ? '✅' : '❌')} ${x.name}: ${x.detail}',
+                      style: const TextStyle(fontSize: 12, color: Colors.white70)),
+                ),
+              ),
+            const Align(
+                alignment: Alignment.centerLeft,
+                child: Text('Jika ada ❌ penting, lewatkan trade. ❔ = cek manual di broker.',
+                    style: TextStyle(fontSize: 11, color: Colors.white38))),
+          ],
+        ),
       const SizedBox(height: 8),
     ];
   }
@@ -671,7 +718,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         context: context,
         isScrollControlled: true,
         builder: (_) => FutureBuilder<SmcBtResult>(
-              future: backtestSmc(d, allowSell: fx),
+              future: backtestSmc(d, allowSell: fx, spread: Settings.spread),
               builder: (ctx, snap) {
                 if (!snap.hasData) {
                   return const Padding(
@@ -706,9 +753,9 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                       const SizedBox(height: 8),
                       Text(verdict, style: const TextStyle(fontWeight: FontWeight.bold)),
                       const SizedBox(height: 8),
-                      const Text(
+                      Text(
                           '1R = jarak entry ke SL (rugi 1R, untung sesuai RR ke TP1). Candle yang menyentuh SL dan TP bersamaan dianggap kena SL. '
-                          'Spread/komisi tidak dihitung. Setiap setup dihitung hanya dari data sebelum candle itu.',
+                          '${Settings.spread > 0 ? 'Hasil sudah dikurangi spread ${Settings.spread} per transaksi. ' : 'Spread belum diisi (Pengaturan), jadi hasil terlalu optimis. '}Setiap setup dihitung hanya dari data sebelum candle itu.',
                           style: TextStyle(fontSize: 11, color: Colors.white38)),
                     ]),
                   ),
@@ -779,6 +826,9 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   '(${((su.entry - s.price).abs() / s.atr).toStringAsFixed(1)} ATR) dulu. Jangan entry sebelum tersentuh; bisa saja tidak pernah tersentuh.',
                   style: const TextStyle(fontSize: 12, color: Colors.amber)),
             Text('TP1 ${f0(su.tp1)} • TP2 ${f0(su.tp2)} • RR ke TP1 1:${su.rr.toStringAsFixed(1)}', style: st),
+            Text(
+                'Referensi R: 1R ${f0(su.entry + (su.tp1 > su.entry ? 1 : -1) * (su.entry - su.sl).abs())} • 1,5R ${f0(su.entry + (su.tp1 > su.entry ? 1 : -1) * 1.5 * (su.entry - su.sl).abs())} • 2R ${f0(su.entry + (su.tp1 > su.entry ? 1 : -1) * 2 * (su.entry - su.sl).abs())}',
+                style: const TextStyle(fontSize: 12, color: Colors.white70)),
             if (su.note.isNotEmpty) Text('Catatan: ${su.note}', style: const TextStyle(fontSize: 12, color: Colors.white70)),
             const SizedBox(height: 6),
             Wrap(spacing: 8, children: [

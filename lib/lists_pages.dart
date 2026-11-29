@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'data.dart';
 import 'service.dart';
+import 'journal.dart';
 import 'signals_page.dart';
 import 'store.dart';
 import 'theories.dart';
@@ -164,6 +165,10 @@ class WatchlistPageState extends State<WatchlistPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Watchlist'), actions: [
+        IconButton(
+            tooltip: 'Jurnal transaksi',
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const JournalPage())),
+            icon: const Icon(Icons.edit_note)),
         IconButton(
             tooltip: 'Notifikasi sinyal',
             onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SignalsPage())),
