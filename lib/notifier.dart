@@ -6,6 +6,7 @@ import 'position.dart';
 import 'signals.dart';
 import 'autoscan.dart';
 import 'store.dart';
+import 'widget_sync.dart';
 
 final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
 const _alarmId = 7001;
@@ -25,6 +26,9 @@ Future<void> backgroundTarget() async {
   } catch (_) {}
   try {
     await AutoScan.run();
+  } catch (_) {}
+  try {
+    await WidgetSync.backgroundRefresh();
   } catch (_) {}
 }
 
