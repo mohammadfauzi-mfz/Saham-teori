@@ -135,6 +135,7 @@ class _FxOverlayState extends State<FxOverlay> {
   List<LockedPos> posList = [];
   String? limit;
   int lastW = 0, lastH = 0;
+  final colKey = GlobalKey();
 
   @override
   void initState() {
@@ -340,16 +341,19 @@ class _FxOverlayState extends State<FxOverlay> {
       if (o.contains('limit') && limit != null) add(t('⛔ $limit', Colors.redAccent, bold: true, size: 10), 2.5);
     }
     if (s != null) {
-      final w = ovWidths[step], h = ovHeightFor(w, lines);
-      if (w != lastW || h != lastH) {
-        lastW = w;
-        lastH = h;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final rb = colKey.currentContext?.findRenderObject();
+        if (rb is! RenderBox || !rb.hasSize) return;
+        final w = ovWidths[step];
+        final h = (rb.size.height * (w / 232) + 22).round().clamp(90, 1100).toInt();
+        if ((w - lastW).abs() > 0 || (h - lastH).abs() > 3) {
+          lastW = w;
+          lastH = h;
           try {
             FlutterOverlayWindow.resizeOverlay(w, h, true);
           } catch (_) {}
-        });
-      }
+        }
+      });
     }
     return Material(
       color: Colors.transparent,
@@ -369,7 +373,7 @@ class _FxOverlayState extends State<FxOverlay> {
                 alignment: Alignment.topLeft,
                 child: SizedBox(
                   width: 232,
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+                  child: Column(key: colKey, crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                     Row(children: [
                       Expanded(
                           child: Text('$code · ${tfLabel(iv)}',
