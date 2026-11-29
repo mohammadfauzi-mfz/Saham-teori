@@ -62,6 +62,7 @@ const _secs = <_Sec>[
     ['Kunci setup', 'Menyimpan rencana entry/SL/TP agar tidak berubah mengikuti rekomendasi baru. Status (menunggu, aktif, TP1, SL) dipantau dan dinotifikasi.'],
     ['Jurnal', 'Catat hasil transaksi dalam R. Menampilkan win rate, expectancy, drawdown. Fungsinya: belajar dari kebiasaanmu sendiri.'],
     ['Notifikasi sinyal', 'Aturan alarm per instrumen dan timeframe (BUY/SELL berubah, SMC SIAP). Dicek tiap ±15 menit di latar belakang.'],
+    ['Widget layar utama (4x1)', 'Tekan lama layar utama > Widget > Saham Teori. Menampilkan instrumen yang terakhir kamu buka: kode, harga, perubahan, dan status SMC + skor (atau BUY/SELL/NETRAL). Diperbarui saat aplikasi dibuka dan ±tiap 15 menit di latar belakang. Ketuk widget untuk membuka aplikasi.'],
     ['Indikator melayang', 'Jendela kecil di atas aplikasi lain. Pilih isinya lewat "Isi indikator"; ukuran bisa diubah (+/−); tombol Kunci setup ada di kanan bawah. Khusus forex.'],
     ['Backtest', 'Menguji aturan pada data lama. Perhatikan pembandingnya (acak) dan jumlah transaksi; hasil masa lalu tidak menjamin masa depan.'],
     ['Kalender berita', 'Berita berdampak tinggi (NFP, CPI, FOMC) menahan status SIAP 30 menit sebelum sampai 15 menit sesudah rilis.'],

@@ -72,3 +72,28 @@ if '</application>' not in m: die('</application> tidak ditemukan')
 m = m.replace('</application>', svc + '    </application>', 1)
 manifest.write_text(m)
 print('patch android OK')
+
+# --- Widget layar utama 4x1 (SahamWidget) ---
+import shutil
+wsrc = pathlib.Path('tools') / 'widget'
+res = root / 'app' / 'src' / 'main' / 'res'
+for d in ('layout', 'drawable', 'xml'):
+    (res / d).mkdir(parents=True, exist_ok=True)
+shutil.copy(wsrc / 'saham_widget.xml', res / 'layout' / 'saham_widget.xml')
+shutil.copy(wsrc / 'saham_widget_bg.xml', res / 'drawable' / 'saham_widget_bg.xml')
+shutil.copy(wsrc / 'saham_widget_pill.xml', res / 'drawable' / 'saham_widget_pill.xml')
+shutil.copy(wsrc / 'saham_widget_info.xml', res / 'xml' / 'saham_widget_info.xml')
+kt = root / 'app' / 'src' / 'main' / 'kotlin' / 'mfz' / 'sahamteori' / 'widget'
+kt.mkdir(parents=True, exist_ok=True)
+shutil.copy(wsrc / 'SahamWidget.kt', kt / 'SahamWidget.kt')
+m = manifest.read_text()
+rcv = '''        <receiver android:name="mfz.sahamteori.widget.SahamWidget" android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/saham_widget_info"/>
+        </receiver>
+'''
+m = m.replace('</application>', rcv + '    </application>', 1)
+manifest.write_text(m)
+print('patch widget OK')

@@ -19,6 +19,7 @@ import 'mtf.dart';
 import 'notifier.dart';
 import 'position.dart';
 import 'smcbt.dart';
+import 'widget_sync.dart';
 import 'indicators.dart';
 import 'store.dart';
 import 'theories.dart';
@@ -315,9 +316,22 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     _syncOverlay();
     runEval();
     syncPos();
+    if (data.isNotEmpty) {
+      WidgetSync.push(loadedCode, interval, data, verdict: green0());
+      Notifier.reschedule();
+    }
   }
 
   /// Cek timeframe besar/kecil, skor, dan konteks pasar untuk setup SMC (butuh beberapa permintaan data).
+  /// Vonis teori (BUY/SELL/NETRAL) untuk widget.
+  String? green0() {
+    if (sigs.isEmpty) return null;
+    final t = sigs.where((s) => !s.fund).toList();
+    if (t.isEmpty) return null;
+    final ratio = t.where((s) => s.ok).length / t.length;
+    return ratio >= 0.6 ? 'BUY' : (ratio <= 0.4 ? 'SELL' : 'NETRAL');
+  }
+
   Future<void> runEval() async {
     final sm = smc;
     if (sm == null || evalBusy || data.isEmpty) return;
@@ -333,6 +347,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
           evalSmc = e;
           lastEval = DateTime.now();
         });
+        WidgetSync.push(c, iv, data, ev: isDeriv(c) ? null : e, verdict: green0());
       }
     } catch (_) {}
     evalBusy = false;
