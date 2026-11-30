@@ -294,6 +294,9 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
   if (u.inZone) feats.add('zone');
   final hh = DateTime.now().toUtc().hour;
   if ((hh >= 7 && hh < 10) || (hh >= 12 && hh < 15)) feats.add('kz');
+  if (u.ref == 'IFVG') feats.add('ifvg');
+  final same = [...sm.obs, ...sm.fvgs].where((z) => z.bull == u.buy).toList();
+  if (same.isNotEmpty && same.reduce((a, b) => a.from >= b.from ? a : b).lo == u.lo) feats.add('last');
   final la = await Learner.adjust(feats);
   if (la.abs() >= 0.5) {
     sc += la;

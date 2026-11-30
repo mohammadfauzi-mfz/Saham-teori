@@ -29,6 +29,8 @@ const _secs = <_Sec>[
     ['CHoCH (Change of Character)', 'Penembusan berlawanan arah tren: tanda awal tren mungkin berbalik. Dipakai sebagai konfirmasi entry di timeframe kecil.'],
     ['OB (Order Block)', 'Candle terakhir berlawanan arah sebelum harga bergerak kuat. Dianggap zona tempat pelaku besar menaruh order; harga sering kembali menguji zona ini.'],
     ['FVG (Fair Value Gap)', 'Celah antar candle akibat gerakan cepat. Harga sering kembali menutup sebagian celah ini.'],
+    ['BISI / SIBI (istilah ICT)', 'BISI = FVG bullish (celah naik, area dukungan), SIBI = FVG bearish (celah turun, area resisten). Di chart aplikasi tampil sebagai FVG+ dan FVG−.'],
+    ['IFVG (Inverse FVG)', 'FVG yang ditembus oleh PENUTUPAN candle sehingga perannya terbalik: BISI yang ditembus ke bawah menjadi resisten, SIBI yang ditembus ke atas menjadi dukungan. Di chart tampil sebagai IFVG+ / IFVG−. Gugur bila harga menutup kembali melewatinya. Belum ada bukti statistik: lihat hasilnya di Backtest SMC (baris "Zona IFVG") dan di Uji maju.'],
     ['Zona segar / sudah diuji', 'Zona yang belum pernah disentuh ulang lebih kuat. Makin sering diuji, makin lemah.'],
     ['EQH / EQL (Equal High/Low)', 'Dua puncak/lembah hampir sama tinggi. Banyak stop loss menumpuk di sana, jadi sering "disapu" harga.'],
     ['Liquidity sweep', 'Harga menyapu level (EQH/EQL, PDH/PDL, dll.) lalu berbalik. Sering jadi tanda awal pembalikan.'],

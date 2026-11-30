@@ -34,6 +34,8 @@ class Learner {
     'ltf': 'CHoCH timeframe kecil',
     'zone': 'Harga sudah di zona',
     'kz': 'Jam ramai (London/NY)',
+    'ifvg': 'Zona setup adalah IFVG',
+    'last': 'Zona setup = zona terbaru searah',
   };
   static const minTotal = 40;
   static Map<String, LStat>? _c;

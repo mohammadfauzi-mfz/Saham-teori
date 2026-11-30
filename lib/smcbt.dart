@@ -22,7 +22,8 @@ class BtTrade {
   final double net, rr;
   final int kind, hour; // kind: 0 = SL, 1 = TP1, 2 = habis waktu; hour = jam UTC saat terisi
   final bool aligned;
-  BtTrade(this.net, this.rr, this.kind, this.hour, this.aligned);
+  final String ref; // jenis zona setup: OB | FVG | IFVG
+  BtTrade(this.net, this.rr, this.kind, this.hour, this.aligned, [this.ref = '']);
 }
 
 class SmcBtResult {
@@ -103,7 +104,7 @@ Future<SmcBtResult> backtestSmc(List<Candle> d,
     }
     final net = res - spread / risk; // biaya spread satu kali per transaksi
     r.all.add(net);
-    r.trades.add(BtTrade(net, u.rr, kind, d[fill].t.toUtc().hour, buy == (sm.trend == 1)));
+    r.trades.add(BtTrade(net, u.rr, kind, d[fill].t.toUtc().hour, buy == (sm.trend == 1), u.ref));
     if (buy == (sm.trend == 1)) r.aligned.add(net);
     i = exit + 1;
   }

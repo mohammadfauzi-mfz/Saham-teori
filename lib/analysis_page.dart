@@ -1070,6 +1070,15 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                           'Kena TP1: $tpW dari ${rs.length} transaksi selesai. Jika harga acak murni dengan RR yang sama, diharapkan ±${expW.toStringAsFixed(1)} '
                           '(selisih ${z >= 0 ? '+' : ''}${z.toStringAsFixed(1)}σ; di bawah 2σ dianggap belum berbeda dari acak).',
                           style: const TextStyle(fontSize: 13)),
+                      for (final rf in const ['OB', 'FVG', 'IFVG'])
+                        if (b.trades.any((t) => t.ref == rf))
+                          Text(line('Zona $rf', () {
+                            final bs = BtStat();
+                            for (final t in b.trades.where((t) => t.ref == rf)) {
+                              bs.add(t.net);
+                            }
+                            return bs;
+                          }())),
                       if (kzOn) ...[
                         Text(line('Jam London/NY (07-10 & 12-15 GMT)', sIn)),
                         Text(line('Di luar jam tersebut', sOut)),

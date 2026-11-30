@@ -11,7 +11,7 @@ class SmcZone {
   final int brk; // candle yang mengonfirmasi (break) / sama dengan from untuk FVG
   final double lo, hi;
   final bool bull;
-  final String kind; // 'OB' | 'FVG'
+  final String kind; // 'OB' | 'FVG' | 'IFVG'
   int touches = 0; // berapa kali harga masuk ke zona setelah terbentuk (0 = segar)
   SmcZone(this.from, this.brk, this.lo, this.hi, this.bull, this.kind);
 }
@@ -243,7 +243,35 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false}) {
       if (!filled && hi - lo >= 0.5 * minGap) fv.add(SmcZone(i - 1, i, lo, hi, false, 'FVG'));
     }
   }
-  final fvKeep = [...lastN(fv, true, 3), ...lastN(fv, false, 3)];
+  // Inverse FVG (IFVG): FVG yang ditembus PENUTUPAN candle, sehingga perannya terbalik
+  // (FVG bullish yang ditembus ke bawah = resisten; FVG bearish yang ditembus ke atas = dukungan).
+  final ifv = <SmcZone>[];
+  for (var i = math.max(s0 + 2, n - 300); i < n; i++) {
+    if (d[i - 1].h - d[i - 1].l < 0.8 * avgR) continue;
+    final bullGap = d[i].l - d[i - 2].h > minGap;
+    final bearGap = d[i - 2].l - d[i].h > minGap;
+    if (!bullGap && !bearGap) continue;
+    final lo = bullGap ? d[i - 2].h : d[i].h;
+    final hi = bullGap ? d[i].l : d[i - 2].l;
+    if (hi - lo < 0.5 * minGap) continue;
+    int? inv;
+    for (var j = i + 1; j < n; j++) {
+      if (bullGap ? d[j].c < lo : d[j].c > hi) {
+        inv = j;
+        break;
+      }
+    }
+    if (inv == null || n - 1 - inv > 120) continue;
+    var dead = false; // IFVG gugur bila harga menutup kembali menembus ke arah semula
+    for (var j = inv + 1; j < n; j++) {
+      if (bullGap ? d[j].c > hi : d[j].c < lo) {
+        dead = true;
+        break;
+      }
+    }
+    if (!dead) ifv.add(SmcZone(i - 1, inv, lo, hi, !bullGap, 'IFVG'));
+  }
+  final fvKeep = [...lastN(fv, true, 3), ...lastN(fv, false, 3), ...lastN(ifv, true, 2), ...lastN(ifv, false, 2)];
   for (final z in [...obsKeep, ...fvKeep]) {
     var inside = false;
     for (var j = z.brk + 1; j < n; j++) {
