@@ -4,6 +4,7 @@ import 'deriv.dart';
 import 'notifier.dart';
 import 'autoscan.dart';
 import 'zonealert.dart';
+import 'monitor.dart';
 import 'signals.dart';
 
 class SignalsPage extends StatefulWidget {
@@ -14,7 +15,8 @@ class SignalsPage extends StatefulWidget {
 
 class _SignalsPageState extends State<SignalsPage> {
   List<SigRule> rules = [];
-  bool on = false, smc = false, busy = false, nsOn = true, znOn = false;
+  bool on = false, smc = false, busy = false, nsOn = true, znOn = false, monOn = false;
+  int monIv = 60;
   int nsMin = 60;
   final code = TextEditingController();
   String iv = '15m';
@@ -29,6 +31,8 @@ class _SignalsPageState extends State<SignalsPage> {
       nsOn = await AutoScan.newOn();
       nsMin = await AutoScan.minScore();
       znOn = await ZoneAlert.on();
+      monOn = await Monitor.on();
+      monIv = await Monitor.interval();
       if (mounted) setState(() {});
     }();
   }
@@ -119,6 +123,35 @@ class _SignalsPageState extends State<SignalsPage> {
                     },
                     icon: const Icon(Icons.notifications_active_outlined, size: 18),
                     label: const Text('Tes notifikasi zona'))),
+          SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Pemantau cepat (layanan latar depan)'),
+              subtitle: const Text(
+                  'Memeriksa setup, sinyal dan zona lebih sering daripada 15 menit, tanpa indikator melayang. '
+                  'Menampilkan satu notifikasi tetap dan memakai baterai lebih banyak. Agar tidak dimatikan sistem, '
+                  'atur Info aplikasi > Baterai > Tanpa batasan.'),
+              value: monOn,
+              onChanged: (v) async {
+                setState(() => monOn = v);
+                if (v) await Notifier.requestPermission();
+                await Monitor.setOn(v);
+              }),
+          if (monOn)
+            Row(children: [
+              const Text('Jeda pemeriksaan', style: TextStyle(fontSize: 12)),
+              const SizedBox(width: 12),
+              DropdownButton<int>(
+                  value: Monitor.intervals.contains(monIv) ? monIv : 60,
+                  items: [
+                    for (final s in Monitor.intervals)
+                      DropdownMenuItem(value: s, child: Text(s >= 60 ? '${s ~/ 60} menit' : '$s detik'))
+                  ],
+                  onChanged: (v) async {
+                    if (v == null) return;
+                    setState(() => monIv = v);
+                    await Monitor.setInterval(v);
+                  }),
+            ]),
           if (nsOn)
             Row(children: [
               const Text('Skor minimal', style: TextStyle(fontSize: 12)),

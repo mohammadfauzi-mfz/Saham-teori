@@ -60,12 +60,22 @@ perms = ''.join('    <uses-permission android:name="android.permission.%s"/>\n' 
                 ['INTERNET', 'POST_NOTIFICATIONS', 'REQUEST_INSTALL_PACKAGES', 'RECEIVE_BOOT_COMPLETED', 'WAKE_LOCK',
                  'SYSTEM_ALERT_WINDOW', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_SPECIAL_USE'])
 m = m.replace('<application', perms + '    <application', 1)
+if 'xmlns:tools' not in m:
+    m = m.replace('<manifest ', '<manifest xmlns:tools="http://schemas.android.com/tools" ', 1)
 m = re.sub(r'android:label="[^"]*"', 'android:label="Saham Teori"', m, count=1)
 svc = '''        <service android:name="flutter.overlay.window.flutter_overlay_window.OverlayService"
             android:exported="false"
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Indikator teknikal forex melayang di atas aplikasi lain"/>
+        </service>
+'''
+svc += '''        <service android:name="id.flutter.flutter_background_service.BackgroundService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse"
+            tools:replace="android:foregroundServiceType">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Pemantau zona beli/jual forex berkala"/>
         </service>
 '''
 if '</application>' not in m: die('</application> tidak ditemukan')

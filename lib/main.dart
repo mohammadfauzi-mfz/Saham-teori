@@ -3,6 +3,7 @@ import 'analysis_page.dart';
 import 'fxlive.dart';
 import 'info_page.dart';
 import 'lists_pages.dart';
+import 'monitor.dart';
 import 'notifier.dart';
 import 'portfolio_page.dart';
 import 'store.dart';
@@ -36,6 +37,9 @@ Future<void> main() async {
     await Notifier.init();
   } catch (_) {}
   runApp(const App());
+  try {
+    Monitor.init();
+  } catch (_) {}
   try {
     Notifier.reschedule();
   } catch (_) {}
