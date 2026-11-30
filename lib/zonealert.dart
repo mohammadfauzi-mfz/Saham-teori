@@ -1,0 +1,120 @@
+import 'dart:convert';
+import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'data.dart';
+import 'indicators.dart';
+import 'store.dart';
+import 'theories.dart';
+
+/// Zona beli/jual dari kartu "Rekomendasi & zona" (konfluensi MA, Bollinger, Fibonacci, swing).
+class ZoneInfo {
+  final bool buy;
+  final double lo, hi, ideal, stop, t1, price;
+  final bool touched;
+  final double dist; // jarak harga ke zona (0 bila di dalam/tersentuh)
+  ZoneInfo(this.buy, this.lo, this.hi, this.ideal, this.stop, this.t1, this.price, this.touched, this.dist);
+}
+
+final _zc = <String, List<Object>>{}; // cache: kunci → [waktu, daftar]
+final _np = FlutterLocalNotificationsPlugin();
+
+class ZoneAlert {
+  static Future<bool> on() async {
+    final p = await SharedPreferences.getInstance();
+    await p.reload();
+    return p.getBool('zn_on') ?? false;
+  }
+
+  static Future<void> setOn(bool v) async => (await SharedPreferences.getInstance()).setBool('zn_on', v);
+
+  /// Zona beli (semua instrumen) dan zona jual (forex). "Tersentuh" bila candle 3 terakhir beririsan dengan zona.
+  static List<ZoneInfo> zones(String code, List<Candle> d) {
+    if (d.length < 60) return [];
+    final key = '$code|${d.length}|${d.last.t.millisecondsSinceEpoch}';
+    final c = _zc[key];
+    if (c != null && DateTime.now().difference(c[0] as DateTime).inSeconds < 60) return c[1] as List<ZoneInfo>;
+    final out = <ZoneInfo>[];
+    try {
+      final fx = isForex(code);
+      final ind = Indicators(d);
+      final sg = analyze(d, ind, Fund(), forex: fx);
+      final px = d.last.c;
+      var lo3 = d.last.l, hi3 = d.last.h;
+      for (var i = d.length - 3; i < d.length; i++) {
+        if (i < 0) continue;
+        if (d[i].l < lo3) lo3 = d[i].l;
+        if (d[i].h > hi3) hi3 = d[i].h;
+      }
+      void add(bool buy, Reco r) {
+        // buyHigh/buyLow pada Reco terpotong oleh harga; pulihkan batas penuh zona dari titik ideal
+        final lo = buy ? r.buyLow : 2 * r.ideal - r.buyHigh;
+        final hi = buy ? 2 * r.ideal - r.buyLow : r.buyHigh;
+        final touched = lo3 <= hi && hi3 >= lo;
+        final dist = touched ? 0.0 : (px > hi ? px - hi : lo - px);
+        out.add(ZoneInfo(buy, lo, hi, r.ideal, r.stop, r.t1, px, touched, dist));
+      }
+      add(true, recommend(d, ind, sg));
+      if (fx) add(false, recommendShort(d, ind, sg));
+    } catch (_) {}
+    _zc[key] = [DateTime.now(), out];
+    return out;
+  }
+
+  /// Zona terdekat dengan harga untuk ditampilkan di widget.
+  static String widgetText(String code, List<Candle> d) {
+    final z = zones(code, d);
+    if (z.isEmpty) return '';
+    z.sort((a, b) => a.dist.compareTo(b.dist));
+    final x = z.first;
+    final dec = decFor(code);
+    String f(double v) => v.toStringAsFixed(dec == 0 ? 0 : (dec > 2 ? 2 : dec));
+    final s = 'Zona ${x.buy ? 'beli' : 'jual'} ${f(x.lo)}–${f(x.hi)}';
+    return x.touched ? '$s ✓ tersentuh' : '$s (${x.buy ? 'turun' : 'naik'} ${f(x.dist)})';
+  }
+
+  /// Beri notifikasi bila harga menyentuh zona (sekali per 3 jam per zona). [live] = dari jendela melayang (disertai getar).
+  static Future<void> check(String code, String iv, List<Candle> d, {bool live = false}) async {
+    if (!await on()) return;
+    final zs = zones(code, d).where((z) => z.touched).toList();
+    if (zs.isEmpty) return;
+    final p = await SharedPreferences.getInstance();
+    final seen = <String, dynamic>{};
+    try {
+      seen.addAll(Map<String, dynamic>.from(jsonDecode(p.getString('zn_seen') ?? '{}') as Map));
+    } catch (_) {}
+    final now = DateTime.now().millisecondsSinceEpoch;
+    seen.removeWhere((k, v) => v is! num || now - v > 3 * 3600 * 1000);
+    var fired = false;
+    for (final z in zs) {
+      final k = '$code|$iv|${z.buy ? 'B' : 'S'}';
+      if (seen.containsKey(k)) continue;
+      seen[k] = now;
+      fired = true;
+      final dec = decFor(code);
+      String f(double v) => v.toStringAsFixed(dec);
+      try {
+        await _np.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
+        await _np.show(
+            7000 + (k.hashCode & 0xfff),
+            '$code ${tfLabel(iv)}: harga menyentuh ZONA ${z.buy ? 'BELI' : 'JUAL'}',
+            'Zona ${f(z.lo)} – ${f(z.hi)} (ideal ${f(z.ideal)}) • Stop ${f(z.stop)} • T1 ${f(z.t1)}. '
+            'Ini zona teori (konfluensi indikator), bukan sinyal: cek status SMC dan tunggu konfirmasi.',
+            const NotificationDetails(
+                android: AndroidNotificationDetails('zone_touch', 'Zona beli/jual tersentuh',
+                    channelDescription: 'Harga menyentuh zona beli/jual dari Rekomendasi & zona',
+                    importance: Importance.high,
+                    priority: Priority.high)));
+      } catch (_) {}
+    }
+    if (fired && live) {
+      try {
+        HapticFeedback.mediumImpact();
+        SystemSound.play(SystemSoundType.alert);
+      } catch (_) {}
+    }
+    try {
+      await p.setString('zn_seen', jsonEncode(seen));
+    } catch (_) {}
+  }
+}

@@ -3,6 +3,7 @@ import 'data.dart';
 import 'mtf.dart';
 import 'smc.dart';
 import 'store.dart';
+import 'zonealert.dart';
 
 /// Widget layar utama 4x1 (native Android, tanpa plugin): Dart hanya menulis data ke SharedPreferences,
 /// widget membaca file yang sama dan menggambar ulang sendiri tiap beberapa menit.
@@ -43,6 +44,7 @@ class WidgetSync {
     'status': 'Status SMC / BUY-SELL',
     'score': 'Skor setup',
     'setup': 'Rencana: arah, entry, SL, TP1',
+    'zone': 'Zona beli/jual (Rekomendasi & zona)',
   };
   static const optDefault = ['code', 'sub', 'price', 'chg', 'status', 'score'];
 
@@ -103,6 +105,11 @@ class WidgetSync {
       await sp.setString('wg_st', status);
       await sp.setString('wg_sc', scoreTxt);
       await sp.setString('wg_status', status + (scoreTxt.isEmpty ? '' : '\nSkor $scoreTxt'));
+      String zt = '';
+      try {
+        if ((await opts()).contains('zone')) zt = ZoneAlert.widgetText(code, d);
+      } catch (_) {}
+      await sp.setString('wg_zone', zt);
       await sp.setString('wg_setup', su == null ? '' : '${su.buy ? 'BUY' : 'SELL'} ${su.entry.toStringAsFixed(dec)} • SL ${su.sl.toStringAsFixed(dec)} • TP ${su.tp1.toStringAsFixed(dec)}');
       await sp.setString('wg_status_col', _hex(sc));
     } catch (_) {}

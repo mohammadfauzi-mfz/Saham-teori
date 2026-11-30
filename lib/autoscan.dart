@@ -7,6 +7,7 @@ import 'position.dart';
 import 'signals.dart';
 import 'smc.dart';
 import 'store.dart';
+import 'zonealert.dart';
 
 final FlutterLocalNotificationsPlugin _sn = FlutterLocalNotificationsPlugin();
 
@@ -67,6 +68,7 @@ class AutoScan {
         final code = t[0], iv = t[1];
         final d = await fetchCandles(code, range: rangeFor(iv), interval: iv);
         if (d.length < 100) continue;
+        await ZoneAlert.check(code, iv, d);
         final sm = analyzeSmc(d, idx: !isForex(code));
         final u = sm?.setup;
         if (sm == null || u == null) continue;

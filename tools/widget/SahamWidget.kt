@@ -96,6 +96,8 @@ class SahamWidget : AppWidgetProvider() {
             val statusTxt = if (st.isEmpty()) str("wg_status", "") else st + (if (on("score") && sc.isNotEmpty()) "\nSkor " + sc else "")
             v.setTextViewText(id("wg_status"), statusTxt)
             v.setTextViewText(id("wg_setup"), str("wg_setup", ""))
+            v.setTextViewText(id("wg_zone"), str("wg_zone", ""))
+            vis("wg_zone", on("zone") && str("wg_zone", "").isNotEmpty())
             vis("wg_code", on("code"))
             vis("wg_sub", on("sub"))
             vis("wg_setup", on("setup") && str("wg_setup", "").isNotEmpty())

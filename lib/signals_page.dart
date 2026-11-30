@@ -3,6 +3,7 @@ import 'data.dart';
 import 'deriv.dart';
 import 'notifier.dart';
 import 'autoscan.dart';
+import 'zonealert.dart';
 import 'signals.dart';
 
 class SignalsPage extends StatefulWidget {
@@ -13,7 +14,7 @@ class SignalsPage extends StatefulWidget {
 
 class _SignalsPageState extends State<SignalsPage> {
   List<SigRule> rules = [];
-  bool on = false, smc = false, busy = false, nsOn = true;
+  bool on = false, smc = false, busy = false, nsOn = true, znOn = false;
   int nsMin = 60;
   final code = TextEditingController();
   String iv = '15m';
@@ -27,6 +28,7 @@ class _SignalsPageState extends State<SignalsPage> {
       on = await Signals.on();
       nsOn = await AutoScan.newOn();
       nsMin = await AutoScan.minScore();
+      znOn = await ZoneAlert.on();
       if (mounted) setState(() {});
     }();
   }
@@ -90,6 +92,18 @@ class _SignalsPageState extends State<SignalsPage> {
               onChanged: (v) async {
                 setState(() => nsOn = v);
                 await AutoScan.setNewOn(v);
+                if (v) await Notifier.requestPermission();
+              }),
+          SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Notifikasi zona beli/jual tersentuh'),
+              subtitle: const Text(
+                  'Memberi tahu saat harga menyentuh zona beli (forex juga zona jual) dari kartu "Rekomendasi & zona". '
+                  'Sekali per 3 jam per zona. Dengan indikator melayang aktif, cek tiap beberapa detik dan disertai getar. Ini zona teori, bukan sinyal.'),
+              value: znOn,
+              onChanged: (v) async {
+                setState(() => znOn = v);
+                await ZoneAlert.setOn(v);
                 if (v) await Notifier.requestPermission();
               }),
           if (nsOn)

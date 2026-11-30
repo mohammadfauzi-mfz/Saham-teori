@@ -41,6 +41,14 @@
             android:maxLines="1"
             android:textColor="#C9D1E0"
             android:textSize="10sp" />
+
+        <TextView
+            android:id="@+id/wg_zone"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:textColor="#7FDCC0"
+            android:textSize="10sp" />
     </LinearLayout>
 
     <LinearLayout
