@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'data.dart';
 import 'learner.dart';
 import 'news.dart';
@@ -187,16 +188,26 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
       final lk = '$code|$ltfIv';
       Smc? s;
       var cl = 0;
+      List<Candle> lc;
       if (_fresh(_ltfC[lk])) {
         s = _ltfC[lk]![1] as Smc?;
         cl = _ltfC[lk]![2] as int;
+        lc = _ltfC[lk]![3] as List<Candle>;
       } else {
-        final c = await fetchCandles(code, range: rangeFor(ltfIv), interval: ltfIv);
-        s = analyzeSmc(c, k: 2);
-        cl = c.length;
-        _ltfC[lk] = [DateTime.now(), s, cl];
+        lc = await fetchCandles(code, range: rangeFor(ltfIv), interval: ltfIv);
+        s = analyzeSmc(lc, k: 2);
+        cl = lc.length;
+        _ltfC[lk] = [DateTime.now(), s, cl, lc];
       }
-      ltf = s != null && s.breaks.any((b) => b.choch && b.bull == u.buy && b.to >= cl - 30);
+      // Konfirmasi hanya sah bila MSS searah terjadi SETELAH harga menyentuh zona setup (30 candle kecil terakhir).
+      var j0 = -1;
+      for (var j = math.max(0, cl - 30); j < cl; j++) {
+        if (lc[j].l <= u.hi && lc[j].h >= u.lo) {
+          j0 = j;
+          break;
+        }
+      }
+      ltf = s != null && j0 >= 0 && s.breaks.any((b) => b.choch && b.bull == u.buy && b.to >= j0);
     } catch (_) {
       ltfIv = null;
     }
@@ -357,7 +368,7 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
     CheckItem('Liquidity sweep searah', sm.sweepBull == u.buy,
         sm.sweepBull == u.buy ? (sm.sweep ?? 'ada sweep') : 'Belum ada sweep searah (6 candle terakhir)'),
     CheckItem('Konfirmasi MSS ${ltfIv == null ? '' : tfLabel(ltfIv)}', ltf,
-        ltf == null ? 'Tidak ada timeframe kecil: cek manual' : (ltf ? 'MSS searah sudah muncul' : 'Belum ada MSS searah')),
+        ltf == null ? 'Tidak ada timeframe kecil: cek manual' : (ltf ? 'MSS searah muncul setelah harga menyentuh zona' : 'Belum ada MSS searah setelah harga menyentuh zona')),
     CheckItem('Trigger candle (rejection/engulfing)', null, 'Cek manual di timeframe kecil'),
     CheckItem('RR bersih ≥ 1:1,5', net >= 1.5,
         'RR 1:${net.toStringAsFixed(1)}${sp > 0 ? ' (setelah spread ${sp.toString()})' : ' (spread belum diisi di Pengaturan)'}'),

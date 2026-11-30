@@ -127,7 +127,7 @@ const _ex = <String, String>{
   'Entry limit di tepi zona': 'Contoh: zona SELL 3677,66–3680,76, entry 3677,66. Harga sekarang 3670. Maksudnya: pasang SELL LIMIT di 3677,66, dan baru terisi bila harga naik ke sana. Tidak perlu mengejar di 3670.',
   'Status SIAP': 'Contoh: badge hijau "SIAP", skor 78, checklist 9/10. Maksudnya: kondisi entry sudah terpenuhi; periksa SL/TP dan ukuran lot, lalu eksekusi sesuai rencana atau kunci setup.',
   'MENUNGGU ZONA': 'Contoh: "Belum di zona: harga harus naik 7,37 poin (0,5 ATR) dulu". Maksudnya: setup valid tapi belum waktunya. Tunggu, atau pasang limit order di tepi zona.',
-  'TUNGGU KONFIRMASI': 'Contoh: harga sudah di zona OB tetapi di 5 mnt belum ada MSS searah. Maksudnya: jangan entry dulu; tunggu MSS agar tidak masuk saat harga masih menembus zona.',
+  'TUNGGU KONFIRMASI': 'Contoh: harga sudah di zona OB tetapi di 5 mnt belum ada MSS searah. Maksudnya: jangan entry dulu; tunggu MSS agar tidak masuk saat harga masih menembus zona. MSS hanya dihitung bila terjadi SETELAH harga menyentuh zona setup (30 candle kecil terakhir); MSS yang terjadi sebelum harga sampai di zona tidak dianggap konfirmasi.',
   'BENTROK HTF': 'Contoh: setup SELL tapi 1 jam dan 4 jam Bullish. Maksudnya: Anda melawan tren besar; peluang gagal lebih tinggi. Lebih aman dilewati.',
   'TAHAN: BERITA': 'Contoh: NFP rilis 19:30 WIB. Dari 19:00 sampai 19:45 status tertahan. Maksudnya: spread melebar dan harga loncat; tunggu reda lalu cek ulang.',
   'PASAR TUTUP': 'Contoh: Sabtu pagi atau saham IDX pukul 16:30 WIB. Maksudnya: tidak ada pergerakan nyata, jadi tidak ada sinyal. Setup dihitung lagi saat pasar buka.',
