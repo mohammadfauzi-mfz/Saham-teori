@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'signals.dart';
 import 'data.dart';
 import 'indicators.dart';
 import 'smc.dart';
@@ -124,6 +125,14 @@ class ZoneAlert {
   /// Beri notifikasi bila harga menyentuh zona (sekali per 3 jam per zona). [live] = dari jendela melayang (disertai getar).
   static Future<void> check(String code, String iv, List<Candle> d, {bool live = false}) async {
     if (!await on()) return;
+    if (live) {
+      // Indikator melayang hanya memberi notifikasi zona untuk instrumen di daftar sinyal atau watchlist.
+      var ok = false;
+      try {
+        ok = (await Signals.rules()).any((r) => r.code == code && r.iv == iv) || (await Store.watch()).contains(code);
+      } catch (_) {}
+      if (!ok) return;
+    }
     final zs = zones(code, d, iv).where((z) => z.touched).toList();
     if (zs.isEmpty) return;
     final p = await SharedPreferences.getInstance();
