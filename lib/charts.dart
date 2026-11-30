@@ -17,17 +17,20 @@ void _txt(Canvas c, String s, Offset o) {
 final List<Rect> _placed = [];
 
 /// Label yang bergeser ke bawah bila menabrak label lain; dilewati jika tetap tidak muat.
-void _txtP(Canvas c, String s, Offset o) {
+void _txtP(Canvas c, String s, Offset o, {double? rightEdge, Color color = Colors.white70}) {
   final tp = TextPainter(
-      text: TextSpan(text: s, style: const TextStyle(color: Colors.white70, fontSize: 10)),
+      text: TextSpan(text: s, style: TextStyle(color: color, fontSize: 10)),
       textDirection: TextDirection.ltr)
     ..layout();
   var y = o.dy;
+  final dx = rightEdge != null ? rightEdge - tp.width : o.dx;
   for (var i = 0; i < 6; i++) {
-    final r = Rect.fromLTWH(o.dx, y, tp.width, tp.height).inflate(0.5);
+    final r = Rect.fromLTWH(dx, y, tp.width, tp.height).inflate(0.5);
     if (!_placed.any((p) => p.overlaps(r))) {
       _placed.add(r);
-      tp.paint(c, Offset(o.dx, y));
+      // latar gelap tipis agar label terbaca di atas zona/candle
+      c.drawRRect(RRect.fromRectAndRadius(r.inflate(1.5), const Radius.circular(3)), Paint()..color = const Color(0xCC0B1220));
+      tp.paint(c, Offset(dx, y));
       return;
     }
     y += tp.height + 1;
@@ -191,15 +194,18 @@ class PricePainter extends CustomPainter {
     }
     final sm = smc;
     if (sm != null && oSMC) {
-      for (final z in [...sm.obs, ...sm.fvgs]) {
-        if (z.hi < mn || z.lo > mx) continue;
+      // hanya zona terdekat dengan harga (maks 6) agar grafik tidak penuh
+      final lastP = d.isEmpty ? 0.0 : d.last.c;
+      final zs = [...sm.obs, ...sm.fvgs].where((z) => z.hi >= mn && z.lo <= mx).toList()
+        ..sort((a, b) => ((a.lo + a.hi) / 2 - lastP).abs().compareTo(((b.lo + b.hi) / 2 - lastP).abs()));
+      for (final z in zs.take(6)) {
         final col = z.kind == 'OB'
             ? (z.bull ? Colors.tealAccent : Colors.pinkAccent)
             : (z.bull ? Colors.lightBlueAccent : Colors.orangeAccent);
         final x0 = z.from < st ? 0.0 : x(z.from);
         canvas.drawRect(Rect.fromLTRB(x0, y(z.hi), size.width, y(z.lo)),
             Paint()..color = col.withOpacity(z.kind == 'OB' ? 0.22 : 0.14));
-        _txtP(canvas, zoneName(z.kind, z.bull), Offset(math.max(2.0, x0 + 2), y(z.hi) + 1));
+        _txtP(canvas, '${zoneName(z.kind, z.bull)} ${f0(z.lo)}–${f0(z.hi)}', Offset(0, y(z.hi) + 1), rightEdge: size.width - 2, color: col);
       }
       for (final b in sm.breaks) {
         if (b.to < st || b.from >= end) continue;

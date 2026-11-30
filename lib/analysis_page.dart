@@ -65,6 +65,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   int flipN = 0;
   final hold = SmcHold();
   String? wgPin;
+  double chartH = 460; // tinggi grafik utama (dp), dipilih pengguna
   String? flipNote;
   bool pVol = true, pRSI = true, pMACD = true, pStoch = false, pADX = false;
   bool inWatch = false;
@@ -83,6 +84,10 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     super.initState();
     WidgetSync.pinned().then((v) {
       if (mounted) setState(() => wgPin = v);
+    });
+    SharedPreferences.getInstance().then((p) {
+      final v = p.getDouble('ui_charth');
+      if (v != null && mounted) setState(() => chartH = v.clamp(300, 760).toDouble());
     });
     OvOpts.load();
     WidgetsBinding.instance.addObserver(this);
@@ -1477,6 +1482,18 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         Expanded(child: Text(info, style: const TextStyle(fontSize: 11, color: Colors.white70))),
         IconButton(
             visualDensity: VisualDensity.compact,
+            tooltip: 'Tinggi grafik',
+            onPressed: () async {
+              final hs = [300.0, 400.0, 500.0, 620.0, 740.0];
+              final nx = hs.firstWhere((h) => h > chartH + 1, orElse: () => hs.first);
+              setState(() => chartH = nx);
+              try {
+                (await SharedPreferences.getInstance()).setDouble('ui_charth', nx);
+              } catch (_) {}
+            },
+            icon: const Icon(Icons.height)),
+        IconButton(
+            visualDensity: VisualDensity.compact,
             onPressed: () => zoom(1.4),
             icon: const Icon(Icons.zoom_out)),
         IconButton(
@@ -1506,7 +1523,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
             setState(() => cross = cross == k ? null : k);
           },
           child: SizedBox(
-            height: 300,
+            height: chartH,
             child: CustomPaint(
               size: Size.infinite,
               painter: PricePainter(
@@ -1879,6 +1896,11 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
               decoration: BoxDecoration(color: kS1, borderRadius: BorderRadius.circular(16), border: Border.all(color: kLine)),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Wrap(spacing: 6, runSpacing: 2, children: [
+                  fc('Bersih', !oMA && !oBB && !oSR, (v) {
+                    oMA = !v;
+                    oBB = !v;
+                    oSR = !v;
+                  }),
                   fc('MA', oMA, (v) => oMA = v),
                   fc('Bollinger', oBB, (v) => oBB = v),
                   fc('S/R', oSR, (v) => oSR = v),

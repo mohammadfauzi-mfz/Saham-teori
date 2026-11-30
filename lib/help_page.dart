@@ -16,7 +16,7 @@ const _secs = <_Sec>[
         'Aplikasi ini alat bantu analisis, bukan jaminan untung. Sebagian besar trader ritel merugi. Tidak ada sinyal yang selalu benar; yang menentukan adalah disiplin dan manajemen risiko.'],
   ]),
   _Sec('2. Menu & layar', [
-    ['Analisis', 'Halaman utama: chart, ringkasan teori teknikal, kartu SMC, rekomendasi, backtest. Bagian-bagiannya bisa dibuka/ditutup dan diurutkan lewat tombol tata letak.'],
+    ['Analisis', 'Halaman utama: chart, ringkasan teori teknikal, kartu SMC, rekomendasi, backtest. Bagian-bagiannya bisa dibuka/ditutup dan diurutkan lewat tombol tata letak. Tinggi grafik diubah dengan ikon panah atas-bawah di sebelah tombol zoom (5 pilihan, diingat). Chip "Bersih" menyembunyikan MA, Bollinger, dan S/R sekaligus agar zona SMC terlihat jelas; grafik hanya menampilkan maksimal 6 zona terdekat dengan harga, beserta rentang harganya.'],
     ['Watchlist', 'Daftar instrumen favorit. Di bar atas ada ikon Jurnal, Uji maju (centang), dan Notifikasi sinyal.'],
     ['Portofolio', 'Catatan kepemilikan saham dan untung/rugi.'],
     ['Screener', 'Menyaring saham berdasarkan kondisi teknikal.'],
