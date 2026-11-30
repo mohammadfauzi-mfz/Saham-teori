@@ -468,7 +468,8 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false}) {
         targets.sort((a, b) => buy ? a.compareTo(b) : b.compareTo(a));
         final far = targets.where((t) => (t - entry).abs() >= risk).toList();
         final tp1 = far.isNotEmpty ? far.first : (buy ? entry + 2 * risk : entry - 2 * risk);
-        final nxt = far.where((t) => buy ? t > tp1 + 0.1 * atr : t < tp1 - 0.1 * atr).toList();
+        final gap2 = math.max(0.5 * atr, 0.5 * risk); // TP2 minimal 0,5R / 0,5 ATR di luar TP1 agar tidak berimpit
+        final nxt = far.where((t) => buy ? t > tp1 + gap2 : t < tp1 - gap2).toList();
         final tp2 = nxt.isNotEmpty ? nxt.first : (buy ? tp1 + risk : tp1 - risk);
         final parts = <String>[];
         if (wide) parts.add('zona lebar (${((z.hi - z.lo) / atr).toStringAsFixed(1)} ATR): entry diperhalus ke 50% zona');
