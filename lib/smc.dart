@@ -422,6 +422,9 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false}) {
       int conf(SmcZone a) => zones.where((o) => !identical(o, a) && (o.hi - o.lo) <= 1.5 * atr && o.lo <= a.hi && a.lo <= o.hi).length;
       final near = cand.where((a) => dz(a) <= dz(cand.first) + 3 * atr).toList()
         ..sort((a, b) {
+          // zona sempit (presisi) lebih dulu daripada zona lebar; lalu konfluensi terbanyak
+          final wa = (a.hi - a.lo) > 1.5 * atr, wb = (b.hi - b.lo) > 1.5 * atr;
+          if (wa != wb) return wa ? 1 : -1;
           final c = conf(b).compareTo(conf(a));
           if (c != 0) return c;
           if (a.kind != b.kind) return a.kind == 'OB' ? -1 : 1;

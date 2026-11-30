@@ -200,9 +200,13 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
         _ltfC[lk] = [DateTime.now(), s, cl, lc];
       }
       // Konfirmasi hanya sah bila MSS searah terjadi SETELAH harga menyentuh zona setup (30 candle kecil terakhir).
+      // Zona lebar (> 1,5 ATR): yang dihitung "menyentuh" adalah setengah zona searah entry (sama dengan entry yang diperhalus).
+      final wideZ = (u.hi - u.lo) > 1.5 * sm.atr;
+      final tLo = wideZ && !u.buy ? (u.lo + u.hi) / 2 : u.lo;
+      final tHi = wideZ && u.buy ? (u.lo + u.hi) / 2 : u.hi;
       var j0 = -1;
       for (var j = math.max(0, cl - 30); j < cl; j++) {
-        if (lc[j].l <= u.hi && lc[j].h >= u.lo) {
+        if (lc[j].l <= tHi && lc[j].h >= tLo) {
           j0 = j;
           break;
         }
