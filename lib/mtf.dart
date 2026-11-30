@@ -145,7 +145,7 @@ class SetupEval {
   String get label => score == null ? '' : (score! >= 70 ? 'Kuat' : (score! >= 45 ? 'Sedang' : 'Lemah'));
 }
 
-/// Menilai setup SMC: arah timeframe besar, konfirmasi CHoCH di timeframe kecil, skor kualitas, konteks pasar.
+/// Menilai setup SMC: arah timeframe besar, konfirmasi MSS di timeframe kecil, skor kualitas, konteks pasar.
 Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) async {
   final u = sm.setup;
   final mc = marketContext(code, d, iv);
@@ -272,7 +272,7 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
   }
   if (ltf == true) {
     sc += 15;
-    parts.add('CHoCH konfirmasi ${tfLabel(ltfIv!)} +15');
+    parts.add('MSS konfirmasi ${tfLabel(ltfIv!)} +15');
   } else if (ltf == null && u.inZone) {
     sc += 8;
     parts.add('Di zona (tanpa timeframe kecil) +8');
@@ -350,14 +350,14 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
         'Bias timeframe besar',
         htf.isEmpty ? sm.trend == dir : (ali > opp && ali > 0),
         htf.isEmpty ? 'Struktur ${sm.trendName}' : htf.map((h) => h.name).join(' • ')),
-    CheckItem('Lokasi di zona', u.inZone, u.inZone ? 'Harga di zona ${u.ref}' : 'Harga belum di zona'),
+    CheckItem('Lokasi di zona', u.inZone, u.inZone ? 'Harga di zona ${zoneName(u.ref, u.buy)}' : 'Harga belum di zona'),
     CheckItem('Zona segar', u.fresh, u.fresh ? 'Belum/baru pertama kali diuji' : 'Sudah diuji ${u.touches}x (makin sering diuji makin lemah)'),
     CheckItem('Searah struktur utama', sm.trendMajor == dir ? true : (sm.trendMajor == 0 ? null : false),
         'Struktur utama (swing 10 candle): ${sm.trendMajor == 1 ? 'Bullish' : (sm.trendMajor == -1 ? 'Bearish' : 'belum jelas')}'),
     CheckItem('Liquidity sweep searah', sm.sweepBull == u.buy,
         sm.sweepBull == u.buy ? (sm.sweep ?? 'ada sweep') : 'Belum ada sweep searah (6 candle terakhir)'),
-    CheckItem('Konfirmasi CHoCH ${ltfIv == null ? '' : tfLabel(ltfIv)}', ltf,
-        ltf == null ? 'Tidak ada timeframe kecil: cek manual' : (ltf ? 'CHoCH searah sudah muncul' : 'Belum ada CHoCH searah')),
+    CheckItem('Konfirmasi MSS ${ltfIv == null ? '' : tfLabel(ltfIv)}', ltf,
+        ltf == null ? 'Tidak ada timeframe kecil: cek manual' : (ltf ? 'MSS searah sudah muncul' : 'Belum ada MSS searah')),
     CheckItem('Trigger candle (rejection/engulfing)', null, 'Cek manual di timeframe kecil'),
     CheckItem('RR bersih ≥ 1:1,5', net >= 1.5,
         'RR 1:${net.toStringAsFixed(1)}${sp > 0 ? ' (setelah spread ${sp.toString()})' : ' (spread belum diisi di Pengaturan)'}'),

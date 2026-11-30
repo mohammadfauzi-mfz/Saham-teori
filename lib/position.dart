@@ -94,7 +94,7 @@ List<String> posWarnings(LockedPos p, Smc? sm, List<Candle> d) {
     w.add('Harga sudah di luar zona setup (sisi invalidasi). Ikuti rencana SL.');
   }
   if (sm != null && sm.breaks.any((b) => b.choch && b.bull != p.buy && b.to >= d.length - 10)) {
-    w.add('CHoCH berlawanan muncul: struktur mulai berbalik. Ini peringatan, bukan setup baru. Keluar hanya jika sesuai rencana (SL/invalidasi).');
+    w.add('MSS berlawanan muncul: struktur mulai berbalik. Ini peringatan, bukan setup baru. Keluar hanya jika sesuai rencana (SL/invalidasi).');
   }
   final r = liveR(p, price);
   if (r <= -0.7) w.add('Harga sudah ${(-r * 100).toStringAsFixed(0)}% menuju SL.');

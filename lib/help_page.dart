@@ -26,7 +26,7 @@ const _secs = <_Sec>[
   _Sec('3. Istilah SMC (Smart Money Concept)', [
     ['Struktur / Trend', 'Arah harga dilihat dari rangkaian puncak dan lembah. Bullish = naik (puncak & lembah makin tinggi), Bearish = turun.'],
     ['BOS (Break of Structure)', 'Harga menembus puncak/lembah sebelumnya SEARAH tren: tanda tren berlanjut.'],
-    ['CHoCH (Change of Character)', 'Penembusan berlawanan arah tren: tanda awal tren mungkin berbalik. Dipakai sebagai konfirmasi entry di timeframe kecil.'],
+    ['MSS / CHoCH (Market Structure Shift)', 'Di aplikasi disebut MSS (sama dengan CHoCH). Penembusan berlawanan arah tren: tanda awal tren mungkin berbalik. Dipakai sebagai konfirmasi entry di timeframe kecil.'],
     ['OB (Order Block)', 'Candle terakhir berlawanan arah sebelum harga bergerak kuat. Dianggap zona tempat pelaku besar menaruh order; harga sering kembali menguji zona ini.'],
     ['FVG (Fair Value Gap)', 'Celah antar candle akibat gerakan cepat. Harga sering kembali menutup sebagian celah ini.'],
     ['BISI / SIBI (istilah ICT)', 'BISI = FVG bullish (celah naik, area dukungan), SIBI = FVG bearish (celah turun, area resisten). Di chart aplikasi tampil sebagai FVG+ dan FVG−.'],

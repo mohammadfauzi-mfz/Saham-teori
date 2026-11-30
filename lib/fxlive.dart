@@ -369,7 +369,7 @@ class _FxOverlayState extends State<FxOverlay> {
       if (o.contains('htf') && e != null) {
         if (e.htf.isNotEmpty) add(t('TF besar: ${e.htf.map((h) => h.name).join(' • ')}', Colors.white70), 2);
         if (e.ltfIv != null && e.ltfOk != null) {
-          add(t('CHoCH ${tfLabel(e.ltfIv!)}: ${e.ltfOk! ? 'sudah ✓' : 'belum'}', e.ltfOk! ? Colors.greenAccent : Colors.white54));
+          add(t('MSS ${tfLabel(e.ltfIv!)}: ${e.ltfOk! ? 'sudah ✓' : 'belum'}', e.ltfOk! ? Colors.greenAccent : Colors.white54));
         }
       }
       if (o.contains('checks') && e != null && e.checks.isNotEmpty) {

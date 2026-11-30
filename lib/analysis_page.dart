@@ -981,7 +981,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       ],
       if (e.htf.isNotEmpty) Text('Timeframe besar: ${e.htf.map((h) => h.name).join(' • ')}', style: small),
       if (e.ltfIv != null && e.ltfOk != null)
-        Text('Konfirmasi ${tfLabel(e.ltfIv!)}: ${e.ltfOk! ? 'CHoCH searah sudah muncul ✓' : 'belum ada CHoCH searah'}', style: small),
+        Text('Konfirmasi ${tfLabel(e.ltfIv!)}: ${e.ltfOk! ? 'MSS searah sudah muncul ✓' : 'belum ada MSS searah'}', style: small),
       for (final n in e.notes) Text('⚠ $n', style: const TextStyle(fontSize: 12, color: Colors.amber)),
       if (e.checks.isNotEmpty)
         ExpansionTile(
@@ -1226,8 +1226,8 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                 style: st),
           Text('Order Block bullish: ${zl(near(s.obs, true))}', style: st),
           Text('Order Block bearish: ${zl(near(s.obs, false))}', style: st),
-          Text('FVG bullish: ${zl(near(s.fvgs, true))}', style: st),
-          Text('FVG bearish: ${zl(near(s.fvgs, false))}', style: st),
+          Text('BISI (FVG bullish): ${zl(near(s.fvgs, true))}', style: st),
+          Text('SIBI (FVG bearish): ${zl(near(s.fvgs, false))}', style: st),
           Text(
               'Likuiditas: EQH ${up.isEmpty ? '-' : f0(up.first.p)} • EQL ${dn.isEmpty ? '-' : f0(dn.first.p)}',
               style: st),
@@ -1236,7 +1236,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
           if (s.sweep != null) Text(s.sweep!, style: const TextStyle(fontSize: 13, color: Colors.amber)),
           const Divider(height: 18),
           if (su != null) ...[
-            Text('Setup ${su.buy ? 'BUY' : 'SELL'} (${su.ref} ${su.buy ? 'bullish' : 'bearish'})',
+            Text('Setup ${su.buy ? 'BUY' : 'SELL'} (${zoneName(su.ref, su.buy)} ${su.buy ? 'bullish' : 'bearish'})',
                 style: TextStyle(fontWeight: FontWeight.bold, color: su.buy ? Colors.greenAccent : Colors.redAccent)),
             Text('Zona: ${f0(su.lo)} – ${f0(su.hi)}${su.inZone ? '  (harga sedang di zona)' : ''}', style: st),
             Text(su.fresh ? 'Zona segar: belum pernah diuji ulang.' : 'Zona sudah diuji ${su.touches}x: makin sering diuji, makin lemah.',

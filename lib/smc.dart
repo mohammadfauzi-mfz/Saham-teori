@@ -6,6 +6,9 @@ import 'theories.dart';
 /// Fair Value Gap, likuiditas (EQH/EQL + sweep), premium/discount, dan setup entry.
 /// Semua indeks adalah indeks candle pada list yang dianalisis.
 
+/// Nama zona ala ICT: FVG bullish = BISI, FVG bearish = SIBI (OB/IFVG tetap).
+String zoneName(String ref, bool bull) => ref == 'FVG' ? (bull ? 'BISI' : 'SIBI') : ref;
+
 class SmcZone {
   final int from; // candle pembentuk zona
   final int brk; // candle yang mengonfirmasi (break) / sama dengan from untuk FVG
@@ -21,7 +24,7 @@ class SmcBreak {
   final double p;
   final bool bull, choch;
   SmcBreak(this.from, this.to, this.p, this.bull, this.choch);
-  String get label => choch ? 'CHoCH' : 'BOS';
+  String get label => choch ? 'MSS' : 'BOS';
 }
 
 class SmcLiq {
@@ -396,9 +399,9 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false}) {
   SmcSetup? setup;
   var note = '';
   if (trend == 0) {
-    note = 'Struktur belum jelas (belum ada BOS/CHoCH). Tunggu konfirmasi.';
+    note = 'Struktur belum jelas (belum ada BOS/MSS). Tunggu konfirmasi.';
   } else if (idx && trend == -1) {
-    note = 'Struktur bearish. Saham tidak bisa di-short oleh trader ritel: hindari beli, atau tunggu CHoCH bullish (balik naik).';
+    note = 'Struktur bearish. Saham tidak bisa di-short oleh trader ritel: hindari beli, atau tunggu MSS bullish (balik naik).';
   } else {
     final buy = trend == 1;
     final zones = [...obsKeep, ...fvKeep].where((z) => z.bull == buy).toList();

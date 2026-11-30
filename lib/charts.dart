@@ -172,7 +172,7 @@ class PricePainter extends CustomPainter {
         final x0 = z.from < st ? 0.0 : x(z.from);
         canvas.drawRect(Rect.fromLTRB(x0, y(z.hi), size.width, y(z.lo)),
             Paint()..color = col.withOpacity(z.kind == 'OB' ? 0.22 : 0.14));
-        _txtP(canvas, '${z.kind}${z.bull ? '+' : '-'}', Offset(math.max(2.0, x0 + 2), y(z.hi) + 1));
+        _txtP(canvas, zoneName(z.kind, z.bull), Offset(math.max(2.0, x0 + 2), y(z.hi) + 1));
       }
       for (final b in sm.breaks) {
         if (b.to < st || b.from >= end) continue;
