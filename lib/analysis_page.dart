@@ -8,6 +8,7 @@ import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'backtest.dart';
 import 'boomcrash.dart';
 import 'charts.dart';
+import 'astro.dart';
 import 'fundauto.dart';
 import 'help_page.dart';
 import 'fxlive.dart';
@@ -54,7 +55,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   double _pinchDist = 0;
   int _pinchBase = 120;
   bool pinching = false;
-  bool oMA = true, oBB = true, oSR = true, oSMC = true;
+  bool oMA = true, oBB = true, oSR = true, oSMC = true, oFib = false, oMoon = false;
   Smc? smc;
   SetupEval? evalSmc;
   bool evalBusy = false;
@@ -1277,11 +1278,62 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
           ] else
             Text(s.setupNote, style: st),
           const SizedBox(height: 6),
+          astroBlock(),
+          const SizedBox(height: 6),
           const Text(
               'Deteksi SMC bersifat heuristik algoritmik (fractal swing 3 candle), bisa berbeda dari tafsir manual. '
               'Gunakan konfirmasi timeframe lebih tinggi. Bukan rekomendasi investasi.',
               style: TextStyle(fontSize: 11, color: Colors.white38)),
         ]),
+      ),
+    );
+  }
+
+  Widget astroBlock() {
+    const st = TextStyle(fontSize: 12.5, height: 1.45);
+    final fb = fibOf(data, data.length);
+    final now = DateTime.now();
+    String f(double v) => f0(v);
+    double? lv(double r) {
+      if (fb == null) return null;
+      for (final e in fb.lv) {
+        if ((e[0] as double) == r) return e[1] as double;
+      }
+      return null;
+    }
+    final g1 = lv(0.5), g2 = lv(0.618);
+    final px = data.isEmpty ? 0.0 : data.last.c;
+    final inGold = g1 != null && g2 != null && px >= math.min(g1, g2) && px <= math.max(g1, g2);
+    return Theme(
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: EdgeInsets.zero,
+        title: const Text('Fibonacci & fase bulan (ala Astronacci)', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (fb == null)
+                const Text('Data belum cukup untuk Fibonacci.', style: st)
+              else ...[
+                Text('Kaki terakhir (100 candle): ${fb.up ? 'naik' : 'turun'} dari ${f(fb.up ? fb.lo : fb.hi)} ke ${f(fb.up ? fb.hi : fb.lo)}', style: st),
+                Text('Golden zone (retracement 0,5–0,618): ${f(math.min(g1!, g2!))} – ${f(math.max(g1!, g2!))}${inGold ? '  ← harga sedang di zona' : ''}', style: st),
+                Text('Retracement 0,382: ${f(lv(0.382)!)} • 0,786: ${f(lv(0.786)!)}', style: st),
+                Text('Proyeksi ekstensi 1,272: ${f(lv(1.272)!)} • 1,618: ${f(lv(1.618)!)}', style: st),
+              ],
+              const SizedBox(height: 4),
+              Text('Fase bulan sekarang: ${moonName(now)}. ${nextMoon(now)}.', style: st),
+              const SizedBox(height: 4),
+              Text('Uji pada data ini: ${moonTest(data)}', style: st),
+              const SizedBox(height: 4),
+              const Text(
+                  'Nyalakan chip "Fib" dan "Bulan" di atas grafik untuk melihatnya. Fibonacci hanyalah level yang banyak dipantau trader; '
+                  'fase bulan belum terbukti berpengaruh. Anggap keduanya konfirmasi tambahan, bukan sinyal.',
+                  style: TextStyle(fontSize: 11, color: Colors.white38)),
+            ]),
+          ),
+        ],
       ),
     );
   }
@@ -1433,6 +1485,8 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   oSR: oSR,
                   smc: smc,
                   oSMC: oSMC,
+                  oFib: oFib,
+                  oMoon: oMoon,
                   sr: sr,
                   cross: cross),
             ),
@@ -1793,6 +1847,8 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   fc('Bollinger', oBB, (v) => oBB = v),
                   fc('S/R', oSR, (v) => oSR = v),
                   fc('SMC', oSMC, (v) => oSMC = v),
+                  fc('Fib', oFib, (v) => oFib = v),
+                  fc('Bulan', oMoon, (v) => oMoon = v),
                   if (!fx) fc('Volume', pVol, (v) => pVol = v),
                   fc('RSI', pRSI, (v) => pRSI = v),
                   fc('MACD', pMACD, (v) => pMACD = v),

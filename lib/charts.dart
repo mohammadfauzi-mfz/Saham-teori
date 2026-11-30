@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'data.dart';
 import 'indicators.dart';
 import 'smc.dart';
+import 'astro.dart';
 import 'theories.dart';
 
 void _txt(Canvas c, String s, Offset o) {
@@ -85,7 +86,7 @@ class PricePainter extends CustomPainter {
   final int? cross;
   final String zoneLabel;
   final Smc? smc;
-  final bool oSMC;
+  final bool oSMC, oFib, oMoon;
   PricePainter(
       {required this.d,
       required this.ind,
@@ -99,6 +100,8 @@ class PricePainter extends CustomPainter {
       this.zoneLabel = 'Zona beli',
       this.smc,
       this.oSMC = true,
+      this.oFib = false,
+      this.oMoon = false,
       this.cross});
 
   @override
@@ -160,6 +163,30 @@ class PricePainter extends CustomPainter {
               ..color = col.withOpacity(0.35)
               ..strokeWidth = 1);
         _txtP(canvas, v > last ? 'R ${f0(v)}' : 'S ${f0(v)}', Offset(size.width - 62, y(v) - 11));
+      }
+    }
+    if (oFib) {
+      final fb = fibOf(d, hi);
+      if (fb != null) {
+        for (final e in fb.lv) {
+          final v = e[1] as double;
+          if (v < mn || v > mx) continue;
+          final yy = y(v);
+          final gold = (e[0] as double) == 0.618 || (e[0] as double) == 0.5;
+          _dash(canvas, Offset(0, yy), Offset(size.width, yy), gold ? Colors.amberAccent : Colors.purpleAccent.withOpacity(0.7));
+          _txtP(canvas, 'Fib ${e[0]}', Offset(size.width * 0.35, yy - 12));
+        }
+      }
+    }
+    if (oMoon && hi > lo) {
+      for (final ev in moonEvents(d[lo].t, d[hi - 1].t)) {
+        var k = lo;
+        while (k < hi - 1 && d[k].t.isBefore(ev.t)) {
+          k++;
+        }
+        final xx = x(k);
+        _dash(canvas, Offset(xx, 0), Offset(xx, size.height), ev.full ? Colors.white54 : Colors.blueGrey);
+        _txtP(canvas, ev.full ? 'Purnama' : 'B.baru', Offset(xx + 2, 2));
       }
     }
     final sm = smc;

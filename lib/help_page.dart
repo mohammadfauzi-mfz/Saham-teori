@@ -26,6 +26,7 @@ const _secs = <_Sec>[
   _Sec('3. Istilah SMC (Smart Money Concept)', [
     ['Struktur / Trend', 'Arah harga dilihat dari rangkaian puncak dan lembah. Bullish = naik (puncak & lembah makin tinggi), Bearish = turun.'],
     ['BOS (Break of Structure)', 'Harga menembus puncak/lembah sebelumnya SEARAH tren: tanda tren berlanjut.'],
+    ['Fibonacci & fase bulan (ala Astronacci)', 'Fibonacci retracement (0,236 / 0,382 / 0,5 / 0,618 / 0,786) menandai area koreksi dari kaki harga terakhir; 0,5–0,618 disebut golden zone. Ekstensi 1,272 dan 1,618 dipakai sebagai proyeksi target. Metode Astronacci menambahkan "time trading" memakai siklus bulan. Di aplikasi: chip "Fib" dan "Bulan" di grafik, serta kartu SMC bagian "Fibonacci & fase bulan" yang juga menguji apakah pivot harga benar-benar sering jatuh dekat bulan baru/purnama pada data yang sedang dibuka. Itu uji sederhana, bukan bukti.'],
     ['MSS / CHoCH (Market Structure Shift)', 'Di aplikasi disebut MSS (sama dengan CHoCH). Penembusan berlawanan arah tren: tanda awal tren mungkin berbalik. Dipakai sebagai konfirmasi entry di timeframe kecil.'],
     ['OB (Order Block)', 'Candle terakhir berlawanan arah sebelum harga bergerak kuat. Dianggap zona tempat pelaku besar menaruh order; harga sering kembali menguji zona ini.'],
     ['FVG (Fair Value Gap)', 'Celah antar candle akibat gerakan cepat. Harga sering kembali menutup sebagian celah ini.'],
