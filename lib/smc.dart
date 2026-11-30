@@ -418,7 +418,8 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false}) {
       // Utamakan zona berkonfluensi (bertumpuk dengan zona searah lain) di antara zona yang jaraknya
       // tak jauh lebih dari yang terdekat; bila sama, OB lebih dulu, lalu yang terdekat.
       double dz(SmcZone a) => buy ? (price - a.hi).abs() : (a.lo - price).abs();
-      int conf(SmcZone a) => zones.where((o) => !identical(o, a) && o.lo <= a.hi && a.lo <= o.hi).length;
+      // zona sangat lebar (> 1,5 ATR) tidak dihitung sebagai konfluensi: terlalu mudah bertumpuk dengan apa saja
+      int conf(SmcZone a) => zones.where((o) => !identical(o, a) && (o.hi - o.lo) <= 1.5 * atr && o.lo <= a.hi && a.lo <= o.hi).length;
       final near = cand.where((a) => dz(a) <= dz(cand.first) + 3 * atr).toList()
         ..sort((a, b) {
           final c = conf(b).compareTo(conf(a));

@@ -155,7 +155,7 @@ class PricePainter extends CustomPainter {
             ..color = Colors.redAccent
             ..strokeWidth = 1);
       _txtP(canvas, zoneLabel, Offset(size.width - 50, y(reco!.buyHigh) + 1));
-      _txtP(canvas, 'Stop', Offset(size.width - 28, y(reco!.stop) - 12));
+      _txtP(canvas, zoneLabel == 'Zona jual' ? 'Stop jual' : 'Stop beli', Offset(size.width - 52, y(reco!.stop) - 12));
     }
     if (oSR) {
       final last = d.last.c;
@@ -246,9 +246,9 @@ class PricePainter extends CustomPainter {
       final su = sm.setup;
       if (su != null) {
         for (final e in [
-          [su.entry, 'Entry', Colors.cyanAccent],
-          [su.sl, 'SL', Colors.redAccent],
-          [su.tp1, 'TP1', Colors.greenAccent],
+          [su.entry, 'Entry SMC', Colors.cyanAccent],
+          [su.sl, 'SL SMC', Colors.redAccent],
+          [su.tp1, 'TP1 SMC', Colors.greenAccent],
         ]) {
           final yy = y(e[0] as double);
           if (yy < 0 || yy > size.height) continue;
