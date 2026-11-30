@@ -73,7 +73,7 @@ svc = '''        <service android:name="flutter.overlay.window.flutter_overlay_w
 svc += '''        <service android:name="id.flutter.flutter_background_service.BackgroundService"
             android:exported="false"
             android:foregroundServiceType="specialUse"
-            tools:replace="android:foregroundServiceType">
+            tools:replace="android:exported,android:foregroundServiceType">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Pemantau zona beli/jual forex berkala"/>
         </service>
