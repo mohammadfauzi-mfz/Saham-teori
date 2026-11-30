@@ -9,6 +9,7 @@ import 'backtest.dart';
 import 'boomcrash.dart';
 import 'charts.dart';
 import 'astro.dart';
+import 'zonealert.dart';
 import 'fundauto.dart';
 import 'help_page.dart';
 import 'fxlive.dart';
@@ -1464,6 +1465,12 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   : 'Dihitung dari konfluensi support (MA, Bollinger, Fibonacci, swing low, Ichimoku), '
                       'stop berbasis ATR, target dari swing high. Bukan rekomendasi investasi.',
               style: TextStyle(fontSize: 11, color: Colors.white38)),
+          const SizedBox(height: 6),
+          FilledButton.tonalIcon(
+              onPressed: () => lockSetup(recoSetup(!sh, sh ? 2 * r.ideal - r.buyHigh : r.buyLow, sh ? r.buyHigh : 2 * r.ideal - r.buyLow,
+                  r.ideal, r.stop, r.t1, r.t2)),
+              icon: const Icon(Icons.lock_outline, size: 18),
+              label: Text('Kunci rencana $z (entry di titik ideal)')),
         ]),
       ),
     );

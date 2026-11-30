@@ -4,21 +4,31 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'data.dart';
 import 'indicators.dart';
+import 'smc.dart';
 import 'store.dart';
 import 'theories.dart';
 
 /// Zona beli/jual dari kartu "Rekomendasi & zona" (konfluensi MA, Bollinger, Fibonacci, swing).
 class ZoneInfo {
   final bool buy;
-  final double lo, hi, ideal, stop, t1, price;
+  final double lo, hi, ideal, stop, t1, t2, price;
   final bool touched;
   final double dist; // jarak harga ke zona (0 bila di dalam/tersentuh)
   final int score, total; // teori yang mendukung arah ini
-  ZoneInfo(this.buy, this.lo, this.hi, this.ideal, this.stop, this.t1, this.price, this.touched, this.dist, this.score, this.total);
+  ZoneInfo(this.buy, this.lo, this.hi, this.ideal, this.stop, this.t1, this.t2, this.price, this.touched, this.dist, this.score, this.total);
 
   /// Kondisi rekomendasi: Kuat (≥60% teori), Netral (≥35%), Lemah.
   String get label => total == 0 ? '-' : (score / total >= 0.6 ? 'Kuat' : (score / total >= 0.35 ? 'Netral' : 'Lemah'));
 }
+
+/// Rencana dari Rekomendasi & zona sebagai setup yang bisa dikunci (entry = titik ideal; menunggu harga mencapainya).
+SmcSetup recoSetup(bool buy, double lo, double hi, double ideal, double stop, double t1, double t2) {
+  final risk = (ideal - stop).abs();
+  final rr = risk <= 0 ? 0.0 : (t1 - ideal).abs() / risk;
+  return SmcSetup(buy, 'REKO', lo, hi, ideal, stop, t1, t2, rr, false, 'Dari Rekomendasi & zona (entry di titik ideal)');
+}
+
+SmcSetup zoneSetup(ZoneInfo z) => recoSetup(z.buy, z.lo, z.hi, z.ideal, z.stop, z.t1, z.t2);
 
 final _zc = <String, List<Object>>{}; // cache: kunci → [waktu, daftar]
 final _np = FlutterLocalNotificationsPlugin();
@@ -64,7 +74,7 @@ class ZoneAlert {
         final hi = buy ? 2 * r.ideal - r.buyLow : r.buyHigh;
         final touched = lo3 <= hi && hi3 >= lo;
         final dist = touched ? 0.0 : (px > hi ? px - hi : lo - px);
-        out.add(ZoneInfo(buy, lo, hi, r.ideal, r.stop, r.t1, px, touched, dist, r.score, r.total));
+        out.add(ZoneInfo(buy, lo, hi, r.ideal, r.stop, r.t1, r.t2, px, touched, dist, r.score, r.total));
       }
       add(true, recommend(d, ind, sg));
       if (fx) add(false, recommendShort(d, ind, sg));

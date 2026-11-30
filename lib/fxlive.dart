@@ -399,8 +399,25 @@ class _FxOverlayState extends State<FxOverlay> {
                   padding: const EdgeInsets.only(top: 2),
                   child: Wrap(spacing: 8, children: [
                     for (final z in zs)
-                      Text('${z.buy ? 'Beli' : 'Jual'}: ${z.label} ${z.score}/${z.total}',
-                          style: TextStyle(fontSize: 11, color: rc(z.buy, z.label), fontWeight: FontWeight.bold)),
+                      Row(mainAxisSize: MainAxisSize.min, children: [
+                        Text('${z.buy ? 'Beli' : 'Jual'}: ${z.label} ${z.score}/${z.total}',
+                            style: TextStyle(fontSize: 11, color: rc(z.buy, z.label), fontWeight: FontWeight.bold)),
+                        const SizedBox(width: 4),
+                        Builder(builder: (_) {
+                          final zu = zoneSetup(z);
+                          final locked = posList.any((p) =>
+                              p.active && p.iv == iv && p.buy == zu.buy && (p.entry - zu.entry).abs() < 0.5 * ((zu.entry - zu.sl).abs() + 1e-9));
+                          return GestureDetector(
+                              onTap: locked ? null : () => _lock(zu),
+                              child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                  decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(6),
+                                      border: Border.all(color: locked ? Colors.white24 : Colors.cyanAccent)),
+                                  child: Text(locked ? '🔒✓' : '🔒',
+                                      style: TextStyle(fontSize: 10, color: locked ? Colors.white54 : Colors.cyanAccent))));
+                        }),
+                      ]),
                   ])),
               1.2);
         }
