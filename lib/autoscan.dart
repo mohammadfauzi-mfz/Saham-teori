@@ -13,7 +13,7 @@ final FlutterLocalNotificationsPlugin _sn = FlutterLocalNotificationsPlugin();
 
 /// Pemindaian latar belakang (±15 menit): memeriksa instrumen penting, mencatat setup SIAP ke Uji maju,
 /// dan memberi notifikasi "setup baru terbentuk" (agar sempat memasang limit order) serta "SIAP".
-/// Instrumen: terakhir dibuka, aturan notifikasi sinyal, dan watchlist.
+/// Instrumen: aturan notifikasi sinyal dan watchlist (bukan lagi instrumen terakhir dibuka).
 class AutoScan {
   static Future<bool> newOn() async {
     final p = await SharedPreferences.getInstance();
@@ -37,8 +37,6 @@ class AutoScan {
     final minSc = p.getInt('ns_min') ?? 60;
     final targets = <String, List<String>>{};
     void add(String c, String iv) => targets.putIfAbsent('$c|$iv', () => [c, iv]);
-    final lc = p.getString('last_code'), li = p.getString('last_iv');
-    if (lc != null && li != null) add(lc, li);
     final smcRules = <String>{};
     try {
       for (final r in await Signals.rules()) {

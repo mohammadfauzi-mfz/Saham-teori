@@ -91,7 +91,7 @@ class _SignalsPageState extends State<SignalsPage> {
               title: const Text('Notifikasi setup SMC baru'),
               subtitle: Text(
                   'Memberi tahu saat setup baru terbentuk dengan skor ≥ $nsMin (lengkap dengan entry/SL/TP) agar sempat memasang Buy/Sell Limit di broker, '
-                  'dan saat SIAP. Memeriksa instrumen yang terakhir dibuka, watchlist, dan daftar di bawah tiap ±15 menit.'),
+                  'dan saat SIAP. Memeriksa watchlist dan daftar di bawah tiap ±15 menit.'),
               value: nsOn,
               onChanged: (v) async {
                 setState(() => nsOn = v);
