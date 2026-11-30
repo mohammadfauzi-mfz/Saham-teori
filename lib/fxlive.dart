@@ -63,11 +63,12 @@ class OvOpts {
     'htf': 'Timeframe besar & konfirmasi',
     'checks': 'Ringkasan checklist',
     'notes': 'Peringatan pasar (sesi/berita/volatilitas)',
+    'reco': 'Kondisi rekomendasi (Kuat/Netral/Lemah)',
     'levels': 'Level PDH/PDL/Asia',
     'pos': 'Posisi terkunci (R berjalan)',
     'limit': 'Batas rugi harian',
   };
-  static const defaults = {'verdict', 'zones', 'smc', 'setup', 'status', 'score', 'notes', 'pos', 'limit'};
+  static const defaults = {'verdict', 'zones', 'reco', 'smc', 'setup', 'status', 'score', 'notes', 'pos', 'limit'};
   static final Set<String> cur = {...defaults};
 
   static Future<void> load() async {
@@ -388,6 +389,21 @@ class _FxOverlayState extends State<FxOverlay> {
       if (o.contains('zones')) {
         add(t('Buy ${f0(s.buyIdeal)}  SL ${f0(s.buyStop)}', Colors.greenAccent));
         add(t('Sell ${f0(s.sellIdeal)}  SL ${f0(s.sellStop)}', Colors.redAccent));
+      }
+      if (o.contains('reco') && d.isNotEmpty) {
+        Color rc(bool buy, String lb) => lb == 'Kuat' ? (buy ? Colors.greenAccent : Colors.redAccent) : (lb == 'Netral' ? Colors.amber : Colors.white54);
+        final zs = ZoneAlert.zones(code, d, iv);
+        if (zs.isNotEmpty) {
+          add(
+              Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Wrap(spacing: 8, children: [
+                    for (final z in zs)
+                      Text('${z.buy ? 'Beli' : 'Jual'}: ${z.label} ${z.score}/${z.total}',
+                          style: TextStyle(fontSize: 11, color: rc(z.buy, z.label), fontWeight: FontWeight.bold)),
+                  ])),
+              1.2);
+        }
       }
       if (o.contains('smc') && s.smcLine.isNotEmpty) add(t(s.smcLine, Colors.lightBlueAccent, bold: true), 1.5);
       if (o.contains('setup') && s.smcSetup.isNotEmpty) add(t(s.smcSetup, Colors.lightBlueAccent), 1.5);

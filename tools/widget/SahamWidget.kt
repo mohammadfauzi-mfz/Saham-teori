@@ -83,7 +83,7 @@ class SahamWidget : AppWidgetProvider() {
             fun str(k: String, d: String): String = try { sp.getString("flutter.$k", d) ?: d } catch (e: Exception) { d }
             fun col(k: String, d: Int): Int = try { Color.parseColor(str(k, "")) } catch (e: Exception) { d }
             val v = RemoteViews(pkg, res.getIdentifier("saham_widget", "layout", pkg))
-            val opts = str("wg_opts", "code,sub,price,chg,status,score").split(",")
+            val opts = str("wg_opts", "code,sub,price,chg,status,score,reco").split(",")
             fun on(k: String) = opts.contains(k)
             fun vis(n: String, show: Boolean) = v.setViewVisibility(id(n), if (show) View.VISIBLE else View.GONE)
             v.setTextViewText(id("wg_code"), str("wg_code", "Saham Teori"))
@@ -96,6 +96,8 @@ class SahamWidget : AppWidgetProvider() {
             val statusTxt = if (st.isEmpty()) str("wg_status", "") else st + (if (on("score") && sc.isNotEmpty()) "\nSkor " + sc else "")
             v.setTextViewText(id("wg_status"), statusTxt)
             v.setTextViewText(id("wg_setup"), str("wg_setup", ""))
+            v.setTextViewText(id("wg_reco"), str("wg_reco", ""))
+            vis("wg_reco", on("reco") && str("wg_reco", "").isNotEmpty())
             v.setTextViewText(id("wg_zone"), str("wg_zone", ""))
             vis("wg_zone", on("zone") && str("wg_zone", "").isNotEmpty())
             vis("wg_code", on("code"))

@@ -13,7 +13,11 @@ class ZoneInfo {
   final double lo, hi, ideal, stop, t1, price;
   final bool touched;
   final double dist; // jarak harga ke zona (0 bila di dalam/tersentuh)
-  ZoneInfo(this.buy, this.lo, this.hi, this.ideal, this.stop, this.t1, this.price, this.touched, this.dist);
+  final int score, total; // teori yang mendukung arah ini
+  ZoneInfo(this.buy, this.lo, this.hi, this.ideal, this.stop, this.t1, this.price, this.touched, this.dist, this.score, this.total);
+
+  /// Kondisi rekomendasi: Kuat (≥60% teori), Netral (≥35%), Lemah.
+  String get label => total == 0 ? '-' : (score / total >= 0.6 ? 'Kuat' : (score / total >= 0.35 ? 'Netral' : 'Lemah'));
 }
 
 final _zc = <String, List<Object>>{}; // cache: kunci → [waktu, daftar]
@@ -60,13 +64,20 @@ class ZoneAlert {
         final hi = buy ? 2 * r.ideal - r.buyLow : r.buyHigh;
         final touched = lo3 <= hi && hi3 >= lo;
         final dist = touched ? 0.0 : (px > hi ? px - hi : lo - px);
-        out.add(ZoneInfo(buy, lo, hi, r.ideal, r.stop, r.t1, px, touched, dist));
+        out.add(ZoneInfo(buy, lo, hi, r.ideal, r.stop, r.t1, px, touched, dist, r.score, r.total));
       }
       add(true, recommend(d, ind, sg));
       if (fx) add(false, recommendShort(d, ind, sg));
     } catch (_) {}
     _zc[key] = [DateTime.now(), out];
     return out;
+  }
+
+  /// Ringkasan kondisi rekomendasi, mis. "Beli: Lemah 6/17 • Jual: Kuat 14/17" (saham: beli saja).
+  static String condText(String code, List<Candle> d, [String iv = '15m']) {
+    final z = zones(code, d, iv);
+    if (z.isEmpty) return '';
+    return z.map((x) => '${x.buy ? 'Beli' : 'Jual'}: ${x.label} ${x.score}/${x.total}').join(' • ');
   }
 
   /// Zona terdekat dengan harga untuk ditampilkan di widget.

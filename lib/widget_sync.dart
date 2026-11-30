@@ -45,8 +45,9 @@ class WidgetSync {
     'score': 'Skor setup',
     'setup': 'Rencana: arah, entry, SL, TP1',
     'zone': 'Zona beli/jual (Rekomendasi & zona)',
+    'reco': 'Kondisi rekomendasi (Kuat/Netral/Lemah)',
   };
-  static const optDefault = ['code', 'sub', 'price', 'chg', 'status', 'score'];
+  static const optDefault = ['code', 'sub', 'price', 'chg', 'status', 'score', 'reco'];
 
   static Future<List<String>> opts() async {
     try {
@@ -105,11 +106,14 @@ class WidgetSync {
       await sp.setString('wg_st', status);
       await sp.setString('wg_sc', scoreTxt);
       await sp.setString('wg_status', status + (scoreTxt.isEmpty ? '' : '\nSkor $scoreTxt'));
-      String zt = '';
+      String zt = '', rc = '';
       try {
-        if ((await opts()).contains('zone')) zt = ZoneAlert.widgetText(code, d, iv);
+        final oo = await opts();
+        if (oo.contains('zone')) zt = ZoneAlert.widgetText(code, d, iv);
+        if (oo.contains('reco')) rc = ZoneAlert.condText(code, d, iv);
       } catch (_) {}
       await sp.setString('wg_zone', zt);
+      await sp.setString('wg_reco', rc);
       await sp.setString('wg_setup', su == null ? '' : '${su.buy ? 'BUY' : 'SELL'} ${su.entry.toStringAsFixed(dec)} • SL ${su.sl.toStringAsFixed(dec)} • TP ${su.tp1.toStringAsFixed(dec)}');
       await sp.setString('wg_status_col', _hex(sc));
     } catch (_) {}
