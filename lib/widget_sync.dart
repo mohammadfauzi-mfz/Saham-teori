@@ -107,7 +107,7 @@ class WidgetSync {
       await sp.setString('wg_status', status + (scoreTxt.isEmpty ? '' : '\nSkor $scoreTxt'));
       String zt = '';
       try {
-        if ((await opts()).contains('zone')) zt = ZoneAlert.widgetText(code, d);
+        if ((await opts()).contains('zone')) zt = ZoneAlert.widgetText(code, d, iv);
       } catch (_) {}
       await sp.setString('wg_zone', zt);
       await sp.setString('wg_setup', su == null ? '' : '${su.buy ? 'BUY' : 'SELL'} ${su.entry.toStringAsFixed(dec)} • SL ${su.sl.toStringAsFixed(dec)} • TP ${su.tp1.toStringAsFixed(dec)}');

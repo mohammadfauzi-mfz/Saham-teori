@@ -28,10 +28,18 @@ class ZoneAlert {
 
   static Future<void> setOn(bool v) async => (await SharedPreferences.getInstance()).setBool('zn_on', v);
 
-  /// Zona beli (semua instrumen) dan zona jual (forex). "Tersentuh" bila candle 3 terakhir beririsan dengan zona.
-  static List<ZoneInfo> zones(String code, List<Candle> d) {
+  /// Zona beli (semua instrumen) dan zona jual (forex). "Tersentuh" bila candle terbaru (±30 menit terakhir) beririsan dengan zona.
+  /// Jumlah candle terakhir yang dihitung untuk "menyentuh": kira-kira 30 menit terakhir (min. 1 candle),
+  /// jadi di timeframe besar hanya candle berjalan, bukan sentuhan berhari-hari lalu.
+  static int _win(String iv) {
+    const mins = {'1m': 1, '5m': 5, '15m': 15, '30m': 30, '60m': 60, '4h': 240, '1d': 1440, '1wk': 10080};
+    final m = mins[iv] ?? 15;
+    return (30 / m).ceil().clamp(1, 30).toInt();
+  }
+
+  static List<ZoneInfo> zones(String code, List<Candle> d, [String iv = '15m']) {
     if (d.length < 60) return [];
-    final key = '$code|${d.length}|${d.last.t.millisecondsSinceEpoch}';
+    final key = '$code|$iv|${d.length}|${d.last.t.millisecondsSinceEpoch}';
     final c = _zc[key];
     if (c != null && DateTime.now().difference(c[0] as DateTime).inSeconds < 60) return c[1] as List<ZoneInfo>;
     final out = <ZoneInfo>[];
@@ -41,7 +49,7 @@ class ZoneAlert {
       final sg = analyze(d, ind, Fund(), forex: fx);
       final px = d.last.c;
       var lo3 = d.last.l, hi3 = d.last.h;
-      for (var i = d.length - 3; i < d.length; i++) {
+      for (var i = d.length - _win(iv); i < d.length; i++) {
         if (i < 0) continue;
         if (d[i].l < lo3) lo3 = d[i].l;
         if (d[i].h > hi3) hi3 = d[i].h;
@@ -62,8 +70,8 @@ class ZoneAlert {
   }
 
   /// Zona terdekat dengan harga untuk ditampilkan di widget.
-  static String widgetText(String code, List<Candle> d) {
-    final z = zones(code, d);
+  static String widgetText(String code, List<Candle> d, [String iv = '15m']) {
+    final z = zones(code, d, iv);
     if (z.isEmpty) return '';
     z.sort((a, b) => a.dist.compareTo(b.dist));
     final x = z.first;
@@ -76,7 +84,7 @@ class ZoneAlert {
   /// Beri notifikasi bila harga menyentuh zona (sekali per 3 jam per zona). [live] = dari jendela melayang (disertai getar).
   static Future<void> check(String code, String iv, List<Candle> d, {bool live = false}) async {
     if (!await on()) return;
-    final zs = zones(code, d).where((z) => z.touched).toList();
+    final zs = zones(code, d, iv).where((z) => z.touched).toList();
     if (zs.isEmpty) return;
     final p = await SharedPreferences.getInstance();
     final seen = <String, dynamic>{};
