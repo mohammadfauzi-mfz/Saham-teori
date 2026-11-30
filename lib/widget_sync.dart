@@ -34,10 +34,41 @@ class WidgetSync {
     }
   }
 
+  /// Pilihan isi widget (kunci → nama). Dibaca juga oleh widget native lewat SharedPreferences ("wg_opts").
+  static const optNames = {
+    'code': 'Kode instrumen',
+    'sub': 'Timeframe & jam pembaruan',
+    'price': 'Harga',
+    'chg': 'Perubahan %',
+    'status': 'Status SMC / BUY-SELL',
+    'score': 'Skor setup',
+    'setup': 'Rencana: arah, entry, SL, TP1',
+  };
+  static const optDefault = ['code', 'sub', 'price', 'chg', 'status', 'score'];
+
+  static Future<List<String>> opts() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.reload();
+      final v = p.getString('wg_opts');
+      if (v == null) return [...optDefault];
+      return v.split(',').where(optNames.containsKey).toList();
+    } catch (_) {
+      return [...optDefault];
+    }
+  }
+
+  static Future<void> setOpts(List<String> o) async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.setString('wg_opts', o.join(','));
+    } catch (_) {}
+  }
+
   static String _hex(int c) => '#${(c & 0xFFFFFF).toRadixString(16).padLeft(6, '0')}';
 
   /// Tulis data ke widget lalu minta Android menggambar ulang.
-  static Future<void> push(String code, String iv, List<Candle> d, {SetupEval? ev, String? verdict}) async {
+  static Future<void> push(String code, String iv, List<Candle> d, {SetupEval? ev, String? verdict, SmcSetup? su}) async {
     if (d.length < 2) return;
     final pin = await pinned();
     if (pin != null && pin != '$code|$iv') return; // widget dikunci ke instrumen lain
@@ -55,9 +86,10 @@ class WidgetSync {
       final up = pct >= 0;
       final t = DateTime.now(); // jam pembaruan data (bukan jam candle)
       String two(int n) => n.toString().padLeft(2, '0');
-      var status = '', sc = 0xFFFFFF;
+      var status = '', sc = 0xFFFFFF, scoreTxt = '';
       if (ev != null) {
-        status = ev.status + (ev.score == null ? '' : '\nSkor ${ev.score}');
+        scoreTxt = ev.score == null ? '' : '${ev.score}';
+        status = ev.status;
         sc = ev.status == 'SIAP' ? 0x2EE6A6 : (ev.status == 'BENTROK HTF' || ev.status == 'PASAR TUTUP' ? 0xFF5C6C : 0xFFC247);
       } else if (verdict != null) {
         status = verdict;
@@ -68,7 +100,10 @@ class WidgetSync {
       await sp.setString('wg_price', last.toStringAsFixed(dec));
       await sp.setString('wg_chg', '${up ? '+' : ''}${pct.toStringAsFixed(2)}%');
       await sp.setString('wg_chg_col', _hex(up ? 0x2EE6A6 : 0xFF5C6C));
-      await sp.setString('wg_status', status);
+      await sp.setString('wg_st', status);
+      await sp.setString('wg_sc', scoreTxt);
+      await sp.setString('wg_status', status + (scoreTxt.isEmpty ? '' : '\nSkor $scoreTxt'));
+      await sp.setString('wg_setup', su == null ? '' : '${su.buy ? 'BUY' : 'SELL'} ${su.entry.toStringAsFixed(dec)} • SL ${su.sl.toStringAsFixed(dec)} • TP ${su.tp1.toStringAsFixed(dec)}');
       await sp.setString('wg_status_col', _hex(sc));
     } catch (_) {}
   }
@@ -88,7 +123,11 @@ class WidgetSync {
       final sm = analyzeSmc(d, idx: !isForex(code));
       if (sm != null && !isDeriv0(code)) ev = await evaluateSetup(code, iv, d, sm);
     } catch (_) {}
-    await push(code, iv, d, ev: ev);
+    SmcSetup? su;
+    try {
+      su = analyzeSmc(d, idx: !isForex(code))?.setup;
+    } catch (_) {}
+    await push(code, iv, d, ev: ev, su: su);
   }
 
   static bool isDeriv0(String c) => RegExp(r'^(R_|1HZ|BOOM|CRASH)').hasMatch(c);

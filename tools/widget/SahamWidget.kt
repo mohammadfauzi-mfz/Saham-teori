@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Color
 import android.os.SystemClock
+import android.view.View
 import android.widget.RemoteViews
 
 /**
@@ -82,12 +83,26 @@ class SahamWidget : AppWidgetProvider() {
             fun str(k: String, d: String): String = try { sp.getString("flutter.$k", d) ?: d } catch (e: Exception) { d }
             fun col(k: String, d: Int): Int = try { Color.parseColor(str(k, "")) } catch (e: Exception) { d }
             val v = RemoteViews(pkg, res.getIdentifier("saham_widget", "layout", pkg))
+            val opts = str("wg_opts", "code,sub,price,chg,status,score").split(",")
+            fun on(k: String) = opts.contains(k)
+            fun vis(n: String, show: Boolean) = v.setViewVisibility(id(n), if (show) View.VISIBLE else View.GONE)
             v.setTextViewText(id("wg_code"), str("wg_code", "Saham Teori"))
             v.setTextViewText(id("wg_sub"), str("wg_sub", "Buka aplikasi dulu"))
             v.setTextViewText(id("wg_price"), str("wg_price", "--"))
             v.setTextViewText(id("wg_chg"), str("wg_chg", ""))
             v.setTextColor(id("wg_chg"), col("wg_chg_col", Color.GRAY))
-            v.setTextViewText(id("wg_status"), str("wg_status", ""))
+            val st = str("wg_st", "")
+            val sc = str("wg_sc", "")
+            val statusTxt = if (st.isEmpty()) str("wg_status", "") else st + (if (on("score") && sc.isNotEmpty()) "\nSkor " + sc else "")
+            v.setTextViewText(id("wg_status"), statusTxt)
+            v.setTextViewText(id("wg_setup"), str("wg_setup", ""))
+            vis("wg_code", on("code"))
+            vis("wg_sub", on("sub"))
+            vis("wg_setup", on("setup") && str("wg_setup", "").isNotEmpty())
+            vis("wg_price", on("price"))
+            vis("wg_chg", on("chg"))
+            vis("wg_right", on("price") || on("chg"))
+            vis("wg_status", on("status") && statusTxt.isNotEmpty())
             v.setTextColor(id("wg_status"), col("wg_status_col", Color.WHITE))
             val intent = context.packageManager.getLaunchIntentForPackage(pkg)
             if (intent != null) {

@@ -317,7 +317,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       p.setString('last_iv', interval);
     });
     if (data.isNotEmpty) {
-      WidgetSync.push(loadedCode, interval, data, verdict: green0());
+      WidgetSync.push(loadedCode, interval, data, verdict: green0(), su: smc?.setup);
       Notifier.reschedule();
     }
   }
@@ -343,14 +343,50 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   title: const Text('Ikuti instrumen yang terakhir dibuka'),
                   enabled: wgPin != null,
                   onTap: () => Navigator.pop(ctx, 'follow')),
+              ListTile(
+                  leading: const Icon(Icons.tune),
+                  title: const Text('Pilih isi widget'),
+                  subtitle: const Text('Kode, harga, status, skor, rencana entry/SL/TP...'),
+                  onTap: () => Navigator.pop(ctx, 'opts')),
             ])));
+    if (r == 'opts') {
+      final cur = await WidgetSync.opts();
+      if (!mounted) return;
+      final sel = {...cur};
+      final ok = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => StatefulBuilder(
+              builder: (ctx, setD) => AlertDialog(
+                    title: const Text('Isi widget'),
+                    content: SingleChildScrollView(
+                        child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      for (final e in WidgetSync.optNames.entries)
+                        CheckboxListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            value: sel.contains(e.key),
+                            title: Text(e.value),
+                            onChanged: (v) => setD(() => v == true ? sel.add(e.key) : sel.remove(e.key))),
+                      const Text('Widget menyesuaikan diri dalam ±1 menit.', style: TextStyle(fontSize: 11, color: Colors.white54)),
+                    ])),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+                      FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Simpan')),
+                    ],
+                  )));
+      if (ok == true) {
+        await WidgetSync.setOpts(WidgetSync.optNames.keys.where(sel.contains).toList());
+        if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Isi widget disimpan. Tampil dalam ±1 menit.')));
+      }
+      return;
+    }
     if (r == 'pin') {
       await WidgetSync.setPin(here);
-      WidgetSync.push(loadedCode, interval, data, ev: isDeriv(loadedCode) ? null : evalSmc, verdict: green0());
+      WidgetSync.push(loadedCode, interval, data, ev: isDeriv(loadedCode) ? null : evalSmc, verdict: green0(), su: smc?.setup);
       if (mounted) setState(() => wgPin = here);
     } else if (r == 'follow') {
       await WidgetSync.setPin(null);
-      WidgetSync.push(loadedCode, interval, data, ev: isDeriv(loadedCode) ? null : evalSmc, verdict: green0());
+      WidgetSync.push(loadedCode, interval, data, ev: isDeriv(loadedCode) ? null : evalSmc, verdict: green0(), su: smc?.setup);
       if (mounted) setState(() => wgPin = null);
     }
   }
@@ -379,7 +415,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
           evalSmc = e;
           lastEval = DateTime.now();
         });
-        WidgetSync.push(c, iv, data, ev: isDeriv(c) ? null : e, verdict: green0());
+        WidgetSync.push(c, iv, data, ev: isDeriv(c) ? null : e, verdict: green0(), su: smc?.setup);
       }
     } catch (_) {}
     evalBusy = false;

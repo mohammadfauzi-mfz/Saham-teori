@@ -33,9 +33,18 @@
             android:text="Buka aplikasi dulu"
             android:textColor="#8A94A6"
             android:textSize="10sp" />
+
+        <TextView
+            android:id="@+id/wg_setup"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxLines="1"
+            android:textColor="#C9D1E0"
+            android:textSize="10sp" />
     </LinearLayout>
 
     <LinearLayout
+        android:id="@+id/wg_right"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:gravity="end"
