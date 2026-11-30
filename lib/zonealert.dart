@@ -59,7 +59,7 @@ class ZoneAlert {
     }
   }
 
-  static Future<void> setOn(bool v) async = (await SharedPreferences.getInstance()).setBool('zn_on', v);
+  static Future<void> setOn(bool v) async => (await SharedPreferences.getInstance()).setBool('zn_on', v);
 
   /// Zona beli (semua instrumen) dan zona jual (forex). "Tersentuh" bila candle terbaru (±30 menit terakhir) beririsan dengan zona.
   /// Jumlah candle terakhir yang dihitung untuk "menyentuh": kira-kira 30 menit terakhir (min. 1 candle),
