@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'data.dart';
 import 'deriv.dart';
 import 'notifier.dart';
+import 'autoscan.dart';
 import 'signals.dart';
 
 class SignalsPage extends StatefulWidget {
@@ -12,7 +13,8 @@ class SignalsPage extends StatefulWidget {
 
 class _SignalsPageState extends State<SignalsPage> {
   List<SigRule> rules = [];
-  bool on = false, smc = false, busy = false;
+  bool on = false, smc = false, busy = false, nsOn = true;
+  int nsMin = 60;
   final code = TextEditingController();
   String iv = '15m';
   final res = <String, String>{};
@@ -23,6 +25,8 @@ class _SignalsPageState extends State<SignalsPage> {
     () async {
       rules = await Signals.rules();
       on = await Signals.on();
+      nsOn = await AutoScan.newOn();
+      nsMin = await AutoScan.minScore();
       if (mounted) setState(() {});
     }();
   }
@@ -76,6 +80,32 @@ class _SignalsPageState extends State<SignalsPage> {
               subtitle: const Text('Dicek di latar belakang tiap ±15 menit. Notifikasi hanya saat sinyal BERUBAH ke BUY atau SELL.'),
               value: on,
               onChanged: toggle),
+          SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Notifikasi setup SMC baru'),
+              subtitle: Text(
+                  'Memberi tahu saat setup baru terbentuk dengan skor ≥ $nsMin (lengkap dengan entry/SL/TP) agar sempat memasang Buy/Sell Limit di broker, '
+                  'dan saat SIAP. Memeriksa instrumen yang terakhir dibuka, watchlist, dan daftar di bawah tiap ±15 menit.'),
+              value: nsOn,
+              onChanged: (v) async {
+                setState(() => nsOn = v);
+                await AutoScan.setNewOn(v);
+                if (v) await Notifier.requestPermission();
+              }),
+          if (nsOn)
+            Row(children: [
+              const Text('Skor minimal', style: TextStyle(fontSize: 12)),
+              Expanded(
+                  child: Slider(
+                      value: nsMin.toDouble(),
+                      min: 30,
+                      max: 90,
+                      divisions: 12,
+                      label: '$nsMin',
+                      onChanged: (v) => setState(() => nsMin = v.round()),
+                      onChangeEnd: (v) => AutoScan.setMinScore(v.round()))),
+              Text('$nsMin', style: const TextStyle(fontWeight: FontWeight.bold)),
+            ]),
           const Divider(),
           Row(children: [
             Expanded(

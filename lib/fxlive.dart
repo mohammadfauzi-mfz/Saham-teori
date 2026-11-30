@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'data.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -140,6 +142,34 @@ class _FxOverlayState extends State<FxOverlay> {
   final colKey = GlobalKey();
   final hold = SmcHold();
   String? lockMsg;
+  String? lastStatus;
+  final _np = FlutterLocalNotificationsPlugin();
+
+  /// Alarm saat status berubah menjadi SIAP: getar + suara + notifikasi (jendela melayang aktif = real-time).
+  Future<void> _alertSiap(String c, String i0, SetupEval e) async {
+    try {
+      for (var k = 0; k < 3; k++) {
+        HapticFeedback.heavyImpact();
+        SystemSound.play(SystemSoundType.alert);
+        await Future.delayed(const Duration(milliseconds: 350));
+      }
+    } catch (_) {}
+    try {
+      await _np.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
+      final u = snap?.sm?.setup;
+      await _np.show(
+          6001,
+          '$c ${tfLabel(i0)}: SIAP${e.score == null ? '' : ' (skor ${e.score})'}',
+          u == null
+              ? 'Setup SMC siap. Cek checklist sebelum entry.'
+              : '${u.buy ? 'BUY' : 'SELL'} • Entry ${u.entry.toStringAsFixed(decFor(c))} • SL ${u.sl.toStringAsFixed(decFor(c))} • TP1 ${u.tp1.toStringAsFixed(decFor(c))}',
+          const NotificationDetails(
+              android: AndroidNotificationDetails('overlay_alert', 'Alarm indikator melayang',
+                  channelDescription: 'Status setup berubah menjadi SIAP saat indikator melayang aktif',
+                  importance: Importance.max,
+                  priority: Priority.high)));
+    } catch (_) {}
+  }
 
   Future<void> _lock(SmcSetup u) async {
     try {
@@ -194,6 +224,7 @@ class _FxOverlayState extends State<FxOverlay> {
       snap = null;
       ev = null;
       evAt = null;
+      lastStatus = null;
       hold.reset();
     }
     code = p[0];
@@ -261,8 +292,11 @@ class _FxOverlayState extends State<FxOverlay> {
       final e = await evaluateSetup(c0, i0, nd, sm);
       if (e.status == 'SIAP' && sm.setup != null) await Positions.autoLog(c0, i0, sm.setup!, e.score, e.feats);
       if (c0 == code && i0 == iv) {
+        final was = lastStatus;
         ev = e;
         evAt = DateTime.now();
+        lastStatus = e.status;
+        if (e.status == 'SIAP' && was != null && was != 'SIAP') _alertSiap(c0, i0, e);
       }
     } catch (_) {}
     evBusy = false;
