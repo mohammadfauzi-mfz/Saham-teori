@@ -21,16 +21,16 @@ final derivDec = <String, int>{};
 const _ws = 'wss://api.derivws.com/trading/v1/options/ws/public';
 const _gran = {'1m': 60, '5m': 300, '15m': 900, '30m': 1800, '60m': 3600, '4h': 14400, '1d': 86400, '1wk': 86400};
 
-Future<List<Candle>> fetchDeriv(String sym, {String range = '2y', String interval = '1d'}) async {
+Future<List<Candle>> fetchDeriv(String sym, {String range = '2y', String interval = '1d', int? count}) async {
   final g = _gran[interval] ?? 86400;
   final small = range == '1d' || range == '5d' || range == '3mo';
-  final count = interval == '1wk' ? 1500 : (small ? 120 : 1000);
-  final ws = await WebSocket.connect(_ws).timeout(const Duration(seconds: 12));
+  final cnt = count ?? (interval == '1wk' ? 1500 : (small ? 120 : 1000));
+  final ws = await WebSocket.connect(_ws).timeout(const Duration(seconds: 8));
   try {
     ws.add(jsonEncode({
       'ticks_history': sym,
       'adjust_start_time': 1,
-      'count': count,
+      'count': cnt,
       'end': 'latest',
       'start': 1,
       'style': 'candles',

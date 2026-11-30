@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'deriv.dart';
+import 'store.dart';
 
 class Candle {
   final DateTime t;
@@ -115,8 +116,43 @@ List<Candle> aggregate4h(List<Candle> h) {
   return out;
 }
 
+/// Sumber data terakhir yang dipakai per instrumen ('Deriv' atau 'Yahoo'), untuk ditampilkan di layar.
+final dataSrc = <String, String>{};
+
+const _frxOk = {
+  'EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCAD', 'USDCHF', 'NZDUSD', 'EURJPY', 'GBPJPY', 'EURGBP', 'AUDJPY',
+  'EURAUD', 'EURCAD', 'EURCHF', 'GBPAUD', 'GBPCAD', 'GBPCHF', 'AUDCAD', 'AUDCHF', 'AUDNZD', 'CADJPY', 'CHFJPY',
+  'NZDJPY', 'XAUUSD', 'XAGUSD',
+};
+DateTime? _frxDownUntil;
+
+/// Forex & emas: sumber utama Deriv (harga spot hampir real-time, mirip MT5). Yahoo hanya cadangan:
+/// untuk emas Yahoo memakai futures GC=F yang harganya berbeda ±30 poin dari spot dan tertunda.
 Future<List<Candle>> fetchCandles(String code, {String range = '2y', String interval = '1d'}) async {
-  if (isDeriv(code)) return fetchDeriv(code, range: range, interval: interval);
+  if (isDeriv(code)) {
+    dataSrc[code] = 'Deriv';
+    return fetchDeriv(code, range: range, interval: interval);
+  }
+  if (Settings.fxSource == 'deriv' &&
+      _frxOk.contains(code) &&
+      (_frxDownUntil == null || DateTime.now().isAfter(_frxDownUntil!))) {
+    try {
+      final sym = 'frx$code';
+      // muat penuh bila ini pemuatan utama (range = bawaan timeframe), ringkas bila hanya menyegarkan candle terbaru
+      final big = range == rangeFor(interval);
+      final cnt = interval == '1wk' ? 1500 : (big ? (interval == '1d' ? 1000 : 1500) : 120);
+      final r = interval == '4h'
+          ? aggregate4h(await fetchDeriv(sym, range: range, interval: '60m', count: cnt))
+          : await fetchDeriv(sym, range: range, interval: interval, count: cnt);
+      if (r.length >= 2) {
+        dataSrc[code] = 'Deriv';
+        return r;
+      }
+    } catch (_) {
+      _frxDownUntil = DateTime.now().add(const Duration(minutes: 10)); // jangan menunggu timeout terus-menerus
+    }
+  }
+  dataSrc[code] = 'Yahoo';
   if (interval == '4h') return aggregate4h(await _fetchRaw(code, range: range, interval: '60m'));
   return _fetchRaw(code, range: range, interval: interval);
 }

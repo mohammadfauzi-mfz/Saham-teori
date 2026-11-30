@@ -603,6 +603,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       'Modal default (Rp)',
       'Spread broker (satuan harga, mis. emas 0.3)'
     ];
+    var pick = Settings.fxSource;
     final ok = await showDialog<bool>(
         context: context,
         builder: (_) => AlertDialog(
@@ -619,6 +620,16 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                             labelText: labels[k], isDense: true, border: const OutlineInputBorder()),
                       ),
                     ),
+                  StatefulBuilder(
+                      builder: (c, set) => DropdownButtonFormField<String>(
+                          value: pick,
+                          isExpanded: true,
+                          decoration: const InputDecoration(labelText: 'Sumber data forex & emas', isDense: true, border: OutlineInputBorder()),
+                          items: const [
+                            DropdownMenuItem(value: 'deriv', child: Text('Deriv (spot, hampir real-time) — disarankan')),
+                            DropdownMenuItem(value: 'yahoo', child: Text('Yahoo (futures, tertunda)')),
+                          ],
+                          onChanged: (v) => set(() => pick = v ?? pick))),
                 ]),
               ),
               actions: [
@@ -627,6 +638,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
               ],
             ));
     if (ok != true) return;
+    Settings.fxSource = pick;
     double g(int k, double def) => double.tryParse(cs[k].text.trim().replaceAll(',', '.')) ?? def;
     Settings.swing = (g(0, 5) / 100).clamp(0.02, 0.2).toDouble();
     Settings.stopAtr = g(1, 1).clamp(0.5, 5.0).toDouble();
@@ -1523,7 +1535,10 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     final verdict = ratio == null ? null : (ratio >= 0.6 ? 'BUY' : (ratio <= 0.4 ? 'SELL' : 'NETRAL'));
     final vCol = verdict == 'BUY' ? kUp : (verdict == 'SELL' ? kDown : kMuted);
     const tab = TextStyle(fontFeatures: [FontFeature.tabularFigures()]);
-    final market = isDeriv(loadedCode) ? 'Deriv' : (fx ? 'Forex' : 'IDX');
+    final src = dataSrc[loadedCode];
+    final market = isDeriv(loadedCode)
+        ? 'Deriv'
+        : (fx ? 'Forex${src == null ? '' : ' • $src'}${src == 'Yahoo' && loadedCode.startsWith('XA') ? ' (futures, ≠ spot)' : ''}' : 'IDX');
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(color: kS1, borderRadius: BorderRadius.circular(16), border: Border.all(color: kLine)),

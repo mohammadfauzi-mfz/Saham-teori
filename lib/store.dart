@@ -35,6 +35,7 @@ class Alert {
 
 class Settings {
   static int ovStep = 2; // ukuran jendela melayang (indeks ovWidths)
+  static String fxSource = 'deriv'; // 'deriv' (spot, mirip MT5) | 'yahoo' (futures, tertunda)
   static double swing = 0.05, stopAtr = 1.0, zoneAtr = 0.5, riskPct = 1.0, capital = 10000000, capitalUsd = 1000, spread = 0;
 
   static Future<void> load() async {
@@ -47,6 +48,7 @@ class Settings {
     capitalUsd = p.getDouble('s_capusd') ?? capitalUsd;
     ovStep = p.getInt('s_ovstep') ?? ovStep;
     spread = p.getDouble('s_spread') ?? spread;
+    fxSource = p.getString('s_fxsrc') ?? fxSource;
   }
 
   static Future<void> save() async {
@@ -59,6 +61,7 @@ class Settings {
     await p.setDouble('s_capusd', capitalUsd);
     await p.setInt('s_ovstep', ovStep);
     await p.setDouble('s_spread', spread);
+    await p.setString('s_fxsrc', fxSource);
   }
 }
 
