@@ -30,7 +30,7 @@ const _secs = <_Sec>[
     ['MSS / CHoCH (Market Structure Shift)', 'Di aplikasi disebut MSS (sama dengan CHoCH). Penembusan berlawanan arah tren: tanda awal tren mungkin berbalik. Dipakai sebagai konfirmasi entry di timeframe kecil.'],
     ['OB (Order Block)', 'Candle terakhir berlawanan arah sebelum harga bergerak kuat. Dianggap zona tempat pelaku besar menaruh order; harga sering kembali menguji zona ini.'],
     ['FVG (Fair Value Gap)', 'Celah antar candle akibat gerakan cepat. Harga sering kembali menutup sebagian celah ini.'],
-    ['BISI / SIBI (istilah ICT)', 'BISI = FVG bullish (celah naik, area dukungan), SIBI = FVG bearish (celah turun, area resisten). Di chart aplikasi tampil sebagai FVG+ dan FVG−.'],
+    ['BISI / SIBI (istilah ICT)', 'BISI = FVG bullish (celah naik, area dukungan), SIBI = FVG bearish (celah turun, area resisten). Di chart aplikasi tampil sebagai BISI dan SIBI.'],
     ['Alur ICT ala video (bias → entry → kejar → stop)', 'Bias: tentukan arah dulu (mis. ke atas). Entry: setelah MSS yang membentuk ITL (intermediate-term low), beli saat SIBI ke-invers (IFVG) ditutup candle. Kejar: bila EQH diambil dan harga turun tanpa membentuk SIBI baru, boleh beli lagi di BISI terakhir selama RR masih positif. Stop: SL di bawah low terakhir; bila tertembus, itu tanda level tadi bukan dukungan. Aplikasi mencatat "IFVG baru terbentuk" sebagai catatan dan sebagai faktor yang diuji di Uji maju; alur lengkapnya tidak otomatis.'],
     ['IFVG (Inverse FVG)', 'FVG yang ditembus oleh PENUTUPAN candle sehingga perannya terbalik: BISI yang ditembus ke bawah menjadi resisten, SIBI yang ditembus ke atas menjadi dukungan. Di chart tampil sebagai IFVG+ / IFVG−. Gugur bila harga menutup kembali melewatinya. Belum ada bukti statistik: lihat hasilnya di Backtest SMC (baris "Zona IFVG") dan di Uji maju.'],
     ['Zona segar / sudah diuji', 'Zona yang belum pernah disentuh ulang lebih kuat. Makin sering diuji, makin lemah.'],
@@ -65,7 +65,7 @@ const _secs = <_Sec>[
   _Sec('6. Fitur kerja', [
     ['Kunci setup', 'Menyimpan rencana entry/SL/TP agar tidak berubah mengikuti rekomendasi baru. Status (menunggu, aktif, TP1, SL) dipantau dan dinotifikasi.'],
     ['Jurnal', 'Catat hasil transaksi dalam R. Menampilkan win rate, expectancy, drawdown. Fungsinya: belajar dari kebiasaanmu sendiri.'],
-    ['Notifikasi sinyal', 'Aturan alarm per instrumen dan timeframe (BUY/SELL berubah, SMC SIAP). Dicek tiap ±15 menit di latar belakang.'],
+    ['Notifikasi sinyal', 'Aturan alarm per instrumen dan timeframe (BUY/SELL berubah, SMC SIAP). Dicek tiap ±15 menit di latar belakang (batasan Android); setup baru juga bisa dinotifikasi lewat pemindaian otomatis.'],
     ['Widget layar utama (4x1)', 'Tekan lama layar utama > Widget > Saham Teori. Menampilkan instrumen yang terakhir kamu buka: kode, harga, perubahan, dan status SMC + skor (atau BUY/SELL/NETRAL). Secara bawaan mengikuti instrumen yang terakhir kamu buka. Untuk mengunci ke satu instrumen, buka instrumen itu lalu tekan chip "Widget" di kartu harga > Tetapkan. Diperbarui saat aplikasi dibuka dan ±tiap 5–15 menit. Ketuk widget untuk membuka aplikasi.'],
     ['Indikator melayang', 'Jendela kecil di atas aplikasi lain. Pilih isinya lewat "Isi indikator"; ukuran bisa diubah (+/−); tombol Kunci setup ada di kanan bawah. Khusus forex.'],
     ['Backtest', 'Menguji aturan pada data lama. Perhatikan pembandingnya (acak) dan jumlah transaksi; hasil masa lalu tidak menjamin masa depan.'],
@@ -102,6 +102,76 @@ const _secs = <_Sec>[
   ]),
 ];
 
+const _ex = <String, String>{
+  'Langkah singkat': 'Contoh: ketik XAUUSD, pilih 15 mnt, tekan Muat. Kartu SMC bilang "tunggu harga pullback ke zona 3677–3680". Maksudnya: jangan entry sekarang; pasang rencana di zona itu dan tunggu harga datang.',
+  'Aturan emas': 'Contoh: modal \$1.000, risiko 1% = \$10 per transaksi. Jika SL berjarak 20 poin, ukuran lot dipilih agar rugi di SL sekitar \$10. Maksudnya: 10 kali kalah beruntun hanya menghabiskan ±10% modal, bukan semuanya.',
+  'Penting dipahami': 'Contoh: 5 sinyal SIAP berturut-turut menang belum membuktikan apa pun. Maksudnya: nilai dari ratusan transaksi (lihat Uji maju), bukan beberapa kali kebetulan.',
+  'Analisis': 'Contoh: tombol tata letak dipakai untuk menaruh kartu SMC di paling atas dan menutup kartu yang jarang dipakai. Maksudnya: layar bisa disesuaikan dengan cara kerja Anda.',
+  'Watchlist': 'Contoh: bintangi XAUUSD dan EURUSD; keduanya ikut dipindai latar belakang untuk "setup baru". Maksudnya: daftar ini juga menentukan instrumen yang dipantau saat aplikasi tertutup.',
+  'Ikon di bar atas Analisis': 'Contoh: roda gigi → isi modal 1000, risiko 1%, spread 0,3. Maksudnya: lot dan RR bersih dihitung sesuai kondisi Anda.',
+  'Struktur / Trend': 'Contoh: puncak 3650 → 3660 → 3672 dan lembah 3630 → 3640 → 3652. Maksudnya: keduanya naik, jadi struktur Bullish; cari BUY, bukan SELL.',
+  'BOS (Break of Structure)': 'Contoh: tren naik, puncak lama 3660 lalu harga menutup di 3664. Maksudnya: BOS bullish, tren berlanjut. Garis putus-putus berlabel "BOS" muncul di grafik.',
+  'Fibonacci & fase bulan (ala Astronacci)': 'Contoh: harga naik dari 3600 ke 3700 (kaki = 100 poin). Retracement 0,618 = 3700 − 61,8 = 3638,2; 0,5 = 3650. Maksudnya: koreksi ke 3638–3650 (golden zone) sering dijadikan area beli. Jika area itu berimpit dengan OB/BISI, kekuatannya bertambah.',
+  'MSS / CHoCH (Market Structure Shift)': 'Contoh: tren turun, lembah-lembah makin rendah, lalu harga menutup di atas puncak kecil terakhir. Maksudnya: MSS bullish, tren turun mungkin berhenti. Di timeframe 5 mnt, MSS searah dipakai sebagai konfirmasi entry (+15 skor).',
+  'OB (Order Block)': 'Contoh: sebelum naik kuat dari 3650 ke 3690, candle turun terakhir berada di 3639–3648. Maksudnya: OB bullish. Saat harga kembali turun ke 3639–3648, area itu diharapkan menahan dan mendorong harga naik lagi.',
+  'FVG (Fair Value Gap)': 'Contoh: high candle 1 = 3654, low candle 3 = 3658; candle 2 melesat sehingga ada celah 3654–3658. Maksudnya: harga sering kembali mengisi celah itu sebelum lanjut naik. Celah naik disebut BISI, celah turun SIBI.',
+  'BISI / SIBI (istilah ICT)': 'Contoh: kartu menulis "BISI (FVG bullish): 3654–3658". Maksudnya: ada celah naik di sana yang bisa menjadi area dukungan saat harga turun. "SIBI: 3677–3680" berarti celah turun yang bisa menjadi resisten saat harga naik. Di grafik tampil sebagai BISI / SIBI.',
+  'Alur ICT ala video (bias → entry → kejar → stop)': 'Contoh: bias naik → terjadi MSS lalu SIBI di bawah ditembus penutupan candle (jadi IFVG) → beli, SL di bawah low terakhir. Jika harga turun sedikit tanpa SIBI baru, boleh tambah beli di BISI terakhir selama RR masih positif. Maksudnya: masuk saat bukti sudah ada, bukan menebak.',
+  'IFVG (Inverse FVG)': 'Contoh: SIBI di 3677–3680 lalu ditembus ke atas oleh candle yang menutup di 3684. Maksudnya: zona itu berbalik peran menjadi IFVG bullish (dukungan); saat harga turun kembali ke sana, itu area beli. Jika kemudian harga menutup lagi di bawahnya, IFVG gugur.',
+  'Zona segar / sudah diuji': 'Contoh: kartu menulis "Zona sudah diuji 1x: makin sering diuji, makin lemah". Maksudnya: zona yang baru disentuh sekali masih lumayan; yang sudah 3 kali disentuh biasanya sudah "habis" dan skornya turun.',
+  'EQH / EQL (Equal High/Low)': 'Contoh: dua puncak di 3685,2 dan 3685,6. Maksudnya: banyak stop loss trader SELL menumpuk di atasnya; harga sering naik sebentar menyapu stop itu lalu berbalik turun. Jangan taruh SL tepat di situ.',
+  'Liquidity sweep': 'Contoh: PDH 3685 disapu (harga menyentuh 3688) lalu ditutup kembali di bawah 3685. Maksudnya: sweep high, sinyal awal bearish. Kartu menandai level yang sudah disapu dengan "(disapu)".',
+  'Premium / Discount / EQ': 'Contoh: range 100 candle 3427–3689, EQ 3558. Harga 3660 berada di 77% = Premium. Maksudnya: harga tergolong mahal, jadi lebih baik SELL daripada BUY; BUY idealnya saat harga di bawah 45% (Discount).',
+  'PDH/PDL, PWH/PWL, AsH/AsL': 'Contoh: "PDH 3685.26 (disapu) • PDL 3557.97". Maksudnya: high kemarin sudah diambil harga, low kemarin belum; PDL menjadi target likuiditas yang masuk akal untuk SELL.',
+  'Struktur utama vs internal': 'Contoh: "Struktur: Bearish (internal) tapi struktur utama Bullish ⚠". Maksudnya: pergerakan kecil sedang turun, tren besar masih naik, jadi SELL berisiko melawan tren besar.',
+  'Entry limit di tepi zona': 'Contoh: zona SELL 3677,66–3680,76, entry 3677,66. Harga sekarang 3670. Maksudnya: pasang SELL LIMIT di 3677,66, dan baru terisi bila harga naik ke sana. Tidak perlu mengejar di 3670.',
+  'Status SIAP': 'Contoh: badge hijau "SIAP", skor 78, checklist 9/10. Maksudnya: kondisi entry sudah terpenuhi; periksa SL/TP dan ukuran lot, lalu eksekusi sesuai rencana atau kunci setup.',
+  'MENUNGGU ZONA': 'Contoh: "Belum di zona: harga harus naik 7,37 poin (0,5 ATR) dulu". Maksudnya: setup valid tapi belum waktunya. Tunggu, atau pasang limit order di tepi zona.',
+  'TUNGGU KONFIRMASI': 'Contoh: harga sudah di zona OB tetapi di 5 mnt belum ada MSS searah. Maksudnya: jangan entry dulu; tunggu MSS agar tidak masuk saat harga masih menembus zona.',
+  'BENTROK HTF': 'Contoh: setup SELL tapi 1 jam dan 4 jam Bullish. Maksudnya: Anda melawan tren besar; peluang gagal lebih tinggi. Lebih aman dilewati.',
+  'TAHAN: BERITA': 'Contoh: NFP rilis 19:30 WIB. Dari 19:00 sampai 19:45 status tertahan. Maksudnya: spread melebar dan harga loncat; tunggu reda lalu cek ulang.',
+  'PASAR TUTUP': 'Contoh: Sabtu pagi atau saham IDX pukul 16:30 WIB. Maksudnya: tidak ada pergerakan nyata, jadi tidak ada sinyal. Setup dihitung lagi saat pasar buka.',
+  'Skor 0–100': 'Contoh: "Skor 40/100 (Lemah): struktur internal +15, zona premium ideal +15, EMA +5, MSS +15, kondisi pasar −10 ..." Maksudnya: penjumlahan faktor kerapian setup. ≥70 kuat. Skor tinggi bukan jaminan menang.',
+  'Checklist': 'Contoh: "1/10 terpenuhi". Maksudnya: baru satu syarat beres; semakin banyak ✅, semakin layak entry. ❔ berarti harus Anda cek sendiri di grafik.',
+  'Timeframe besar (HTF)': 'Contoh: trading di 15 mnt, HTF-nya 1 jam dan 4 jam. Maksudnya: arah 1 jam/4 jam menjadi "arus sungai"; entry searah arus lebih mudah.',
+  'SL (Stop Loss)': 'Contoh: BUY di 3650, SL 3640. Maksudnya: bila harga menyentuh 3640, posisi ditutup dan rugi terbatas 10 poin (1R). Jangan digeser menjauh agar tidak rugi lebih besar.',
+  'TP1 / TP2': 'Contoh: entry 3650, TP1 3670, TP2 3690. Maksudnya: TP1 untuk mengamankan sebagian untung; TP2 untuk sisanya jika momentum berlanjut. Sebagian trader menggeser SL ke entry setelah TP1.',
+  'R dan RR': 'Contoh: entry 3650, SL 3640 (1R = 10 poin), TP1 3680 (30 poin). Maksudnya: RR 1:3; menang = +3R, kalah = −1R. Dengan RR 1:3, win rate 25% sudah impas (25%×3 = 75% = 75%×1); di atas itu mulai untung.',
+  'Peluang acak': 'Contoh: RR 1:1 → peluang acak 50%; RR 1:3 → 25%. Maksudnya: setup baru layak dipercaya hanya bila win rate-nya terbukti jauh di atas angka ini pada banyak sampel.',
+  'Lot & ukuran posisi': 'Contoh: modal \$1.000, risiko 1% = \$10, SL 20 poin. Lot dipilih agar 20 poin ≈ \$10. Maksudnya: ukuran posisi mengikuti jarak SL, bukan perasaan. Jika lot minimum sudah berisiko \$30, lewati setup itu.',
+  'Spread': 'Contoh: spread emas 0,3 poin, SL 10 poin. Maksudnya: Anda "rugi" 0,3 di awal; RR bersih sedikit lebih kecil dari RR kotor. Semakin pendek SL, semakin besar dampak spread.',
+  'Batas rugi harian': 'Contoh: rugi −1R lalu −1R lagi (2 loss beruntun). Maksudnya: aplikasi menyarankan berhenti hari itu agar tidak terjebak revenge trading.',
+  'ATR': 'Contoh: ATR 15 menit emas = 14,7 poin. Maksudnya: rata-rata candle bergerak ±15 poin; SL 5 poin terlalu sempit dan mudah kena noise. "0,5 ATR" artinya setengah dari itu.',
+  'Kunci setup': 'Contoh: status SIAP, tekan Kunci setup. Maksudnya: entry/SL/TP disimpan dan dipantau (menunggu → aktif → TP1/SL), dan Anda dinotifikasi meski rekomendasi di layar sudah berubah.',
+  'Jurnal': 'Contoh: catat hasil +3R, −1R, −1R, +2R. Maksudnya: total +3R dari 4 transaksi; expectancy +0,75R per transaksi. Dari sini Anda tahu apakah cara trading Anda benar-benar menguntungkan.',
+  'Notifikasi sinyal': 'Contoh: aturan XAUUSD 15 mnt "SMC SIAP". Maksudnya: tiap ±15 menit aplikasi memeriksa di latar belakang dan memberi notifikasi. Karena jeda ini, momentum cepat bisa terlewat; untuk itu gunakan limit order di broker.',
+  'Widget layar utama (4x1)': 'Contoh: widget menampilkan "XAUUSD 3668 SMC SIAP 78". Maksudnya: Anda bisa melihat status tanpa membuka aplikasi. Chip "Widget" di Analisis mengunci instrumen yang ditampilkan.',
+  'Indikator melayang': 'Contoh: buka MT5, indikator melayang di atasnya menunjukkan "SIAP" dan zona. Maksudnya: Anda memantau setup sambil trading tanpa pindah aplikasi. Saat status berubah ke SIAP, ponsel bergetar.',
+  'Backtest': 'Contoh: "40 transaksi, win rate 38%, RR 1:2, pembanding acak 33%". Maksudnya: hasilnya sedikit di atas kebetulan, tapi 40 transaksi masih terlalu sedikit. Pakai sebagai gambaran, bukan kepastian.',
+  'Kalender berita': 'Contoh: FOMC rilis 02:00 WIB. Maksudnya: status SIAP ditahan dari 30 menit sebelum hingga 15 menit sesudahnya; skor dikurangi 15 bila berita dekat.',
+  'Uji maju': 'Contoh: Uji maju menunjukkan 120 setup, 52 menang (43%), pembanding acak 33% (RR 1:2). Maksudnya: setelah 100+ setup hasilnya melampaui kebetulan; baru pantas dipertimbangkan sebelum menaikkan ukuran lot.',
+  'Belajar mandiri': 'Contoh: setup dengan faktor "sweep" rata-rata +0,4R, tanpa sweep −0,1R (masing-masing ≥15 sampel). Maksudnya: skor setup bersweep dinaikkan sedikit. Pengaruhnya diperhalus dan dibatasi ±15.',
+  'Batasan': 'Contoh: 3 setup beruntun menang membuat faktor tertentu tampak hebat. Maksudnya: itu sering kebetulan, karena itu belajar baru aktif setelah ≥40 setup dan dibatasi.',
+  'Forex & emas': 'Contoh: setup SIAP pukul 23:00 WIB (Asia sepi). Maksudnya: kurang andal; London (14:00–17:00 WIB) dan New York (19:00–22:00 WIB) lebih ramai dan spread lebih sempit.',
+  'Saham IDX': 'Contoh: BBCA harian, entry 9.150, SL 9.000, TP1 9.450. Maksudnya: hanya BUY, harga dibulatkan ke fraksi harga bursa, dan saham kurang likuid diberi peringatan.',
+  'Boom & Crash': 'Contoh: Boom 1000, lama tanpa spike. Maksudnya: spike acak; "sudah lama" bukan tanda akan terjadi. Satu spike besar bisa menghapus banyak untung kecil, jadi SL dan ukuran posisi wajib.',
+  'Indeks sintetis Deriv': 'Contoh: Volatility 75 menunjukkan setup SMC skor 85. Maksudnya: harga dibuat generator acak, jadi pola itu hanya kebetulan; anggap setara tebakan.',
+  'MA / EMA': 'Contoh: harga 3668, EMA50 3655, EMA200 3620. Maksudnya: harga dan EMA50 di atas EMA200, tren naik jangka menengah.',
+  'RSI': 'Contoh: RSI 78. Maksudnya: jenuh beli; waspada koreksi, tapi di tren kuat RSI bisa bertahan >70 lama, jadi bukan sinyal jual otomatis.',
+  'MACD': 'Contoh: garis MACD memotong garis sinyal dari bawah ke atas. Maksudnya: momentum berubah naik.',
+  'Bollinger Bands': 'Contoh: harga menyentuh pita atas. Maksudnya: harga sudah jauh dari rata-rata; bisa balik atau justru lanjut naik (band walk). Pita menyempit biasanya mendahului gerakan besar.',
+  'Stochastic': 'Contoh: Stochastic 15. Maksudnya: harga dekat dasar range terakhir (jenuh jual); lebih cepat berubah daripada RSI sehingga lebih banyak sinyal palsu.',
+  'ADX': 'Contoh: ADX 32. Maksudnya: tren cukup kuat (arah dilihat dari indikator lain). ADX 15 = ranging; hindari strategi ikut tren.',
+  'Support / Resistance': 'Contoh: harga berkali-kali berbalik naik dari 3550 dan turun dari 3690. Maksudnya: 3550 support, 3690 resistance. Jika tertembus, perannya sering berbalik.',
+  'Ranging': 'Contoh: harga bolak-balik 3640–3660 selama berjam-jam. Maksudnya: tidak ada arah; entry saat breakout sering palsu, jadi tunggu arah jelas.',
+  'Kenapa entry jauh dari harga sekarang?': 'Contoh: harga 3670, entry 3677,66. Maksudnya: aplikasi tidak menyuruh membeli di harga berjalan, tapi menunggu harga mencapai area bagus. Bila tak tersentuh, Anda hanya tidak entry; itu bukan kerugian.',
+  'Kenapa rekomendasi berubah arah?': 'Contoh: tadi SELL, 5 menit kemudian BUY. Maksudnya: kondisi baru muncul. Agar tidak plin-plan, arah baru baru ditampilkan setelah bertahan 3 pembaruan; rencana yang sudah dikunci tidak berubah.',
+  'Kenapa status MENUNGGU ZONA terus?': 'Contoh: setup SELL di 3677, harga berputar di 3640 sepanjang hari. Maksudnya: harga belum kembali ke zona; itu normal, dan sering lebih baik daripada memaksa entry.',
+  'Skor tinggi tapi kalah?': 'Contoh: skor 80 lalu kena SL. Maksudnya: skor menilai kerapian, bukan kepastian. Dengan RR 1:3, kalah 7 dari 10 masih bisa impas.',
+  'Seberapa sering data diperbarui?': 'Contoh: indikator melayang aktif: harga tiap beberapa detik, status dievaluasi tiap ≥3 detik. Aplikasi tertutup: pemeriksaan latar belakang tiap ±15 menit (batasan Android). Maksudnya: untuk momentum cepat, buka indikator melayang atau pakai limit order.',
+  'Aman dipakai uang sungguhan?': 'Contoh: 2 minggu demo dengan Uji maju 100+ setup di atas acak, lalu mulai dengan risiko 0,25% per transaksi. Maksudnya: naikkan ukuran bertahap sesuai bukti, bukan keyakinan.',
+};
+
 class HelpPage extends StatefulWidget {
   const HelpPage({super.key});
   @override
@@ -116,7 +186,7 @@ class _HelpPageState extends State<HelpPage> {
     final ql = q.trim().toLowerCase();
     final out = <Widget>[];
     for (final s in _secs) {
-      final its = s.items.where((e) => ql.isEmpty || e[0].toLowerCase().contains(ql) || e[1].toLowerCase().contains(ql)).toList();
+      final its = s.items.where((e) => ql.isEmpty || e[0].toLowerCase().contains(ql) || e[1].toLowerCase().contains(ql) || (_ex[e[0]] ?? '').toLowerCase().contains(ql)).toList();
       if (its.isEmpty) continue;
       out.add(Padding(
           padding: const EdgeInsets.fromLTRB(4, 14, 4, 4),
@@ -131,7 +201,17 @@ class _HelpPageState extends State<HelpPage> {
                 title: Text(e[0], style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
                 childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
                 expandedCrossAxisAlignment: CrossAxisAlignment.start,
-                children: [Text(e[1], style: const TextStyle(fontSize: 13, height: 1.4, color: Colors.white70))])));
+                children: [
+                  Text(e[1], style: const TextStyle(fontSize: 13, height: 1.4, color: Colors.white70)),
+                  if (_ex[e[0]] != null) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(color: Colors.tealAccent.withOpacity(0.08), borderRadius: BorderRadius.circular(8)),
+                        child: Text(_ex[e[0]]!, style: const TextStyle(fontSize: 12.5, height: 1.4, color: Colors.tealAccent))),
+                  ],
+                ])));
       }
     }
     if (out.isEmpty) out.add(const Padding(padding: EdgeInsets.all(24), child: Text('Tidak ditemukan.')));
