@@ -14,12 +14,13 @@ import android.widget.RemoteViews
 /**
  * Widget 4x1 minimalis, TANPA plugin tambahan. Aplikasi (Dart) menulis data ke SharedPreferences Flutter
  * ("FlutterSharedPreferences", kunci berawalan "flutter."), widget membaca file yang sama dan menggambar ulang
- * tiap beberapa menit lewat alarm tidak-presisi miliknya sendiri. Semua dibungkus try/catch agar tak pernah menjatuhkan proses.
+ * tiap ±1 menit (hanya saat HP aktif) lewat alarm tidak-presisi miliknya sendiri. Semua dibungkus try/catch agar tak pernah menjatuhkan proses.
  */
 class SahamWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
         try {
             for (id in ids) manager.updateAppWidget(id, build(context))
+            schedule(context) // alarm hilang setelah update aplikasi/reboot; jadwalkan ulang (idempoten)
         } catch (e: Exception) {
         }
     }
@@ -64,7 +65,7 @@ class SahamWidget : AppWidgetProvider() {
 
         fun schedule(context: Context) {
             val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-            val every = 5 * 60 * 1000L
+            val every = 60 * 1000L
             am.setInexactRepeating(
                 AlarmManager.ELAPSED_REALTIME,
                 SystemClock.elapsedRealtime() + every,

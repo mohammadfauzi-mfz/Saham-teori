@@ -53,7 +53,7 @@ class WidgetSync {
       final last = d.last.c, prev = d[d.length - 2].c;
       final pct = prev == 0 ? 0.0 : (last - prev) / prev * 100;
       final up = pct >= 0;
-      final t = d.last.t.toLocal();
+      final t = DateTime.now(); // jam pembaruan data (bukan jam candle)
       String two(int n) => n.toString().padLeft(2, '0');
       var status = '', sc = 0xFFFFFF;
       if (ev != null) {
@@ -64,7 +64,7 @@ class WidgetSync {
         sc = verdict == 'BUY' ? 0x2EE6A6 : (verdict == 'SELL' ? 0xFF5C6C : 0xFFC247);
       }
       await sp.setString('wg_code', code);
-      await sp.setString('wg_sub', '${tfLabel(iv)} • ${two(t.hour)}:${two(t.minute)}');
+      await sp.setString('wg_sub', '${tfLabel(iv)} • upd ${two(t.hour)}:${two(t.minute)}');
       await sp.setString('wg_price', last.toStringAsFixed(dec));
       await sp.setString('wg_chg', '${up ? '+' : ''}${pct.toStringAsFixed(2)}%');
       await sp.setString('wg_chg_col', _hex(up ? 0x2EE6A6 : 0xFF5C6C));
