@@ -149,7 +149,7 @@ Future<List<Candle>> fetchCandles(String code, {String range = '2y', String inte
         return r;
       }
     } catch (_) {
-      _frxDownUntil = DateTime.now().add(const Duration(minutes: 10)); // jangan menunggu timeout terus-menerus
+      _frxDownUntil = DateTime.now().add(const Duration(seconds: 45)); // jangan menunggu timeout terus-menerus; coba lagi sebentar lagi
     }
   }
   dataSrc[code] = 'Yahoo';

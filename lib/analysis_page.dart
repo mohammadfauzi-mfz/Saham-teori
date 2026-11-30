@@ -68,6 +68,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   int flipN = 0;
   final hold = SmcHold();
   String? wgPin;
+  String? loadedSrc; // sumber data pemuatan terakhir (untuk mencegah pencampuran Deriv/Yahoo)
   double chartH = 460; // tinggi grafik utama (dp), dipilih pengguna
   String? flipNote;
   bool pVol = true, pRSI = true, pMACD = true, pStoch = false, pADX = false;
@@ -133,7 +134,16 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     refreshing = true;
     try {
       final c = loadedCode, iv = interval;
-      final nd = await mergeRecent(data, c, iv);
+      final nd = await mergeRecent(data, c, iv, src: loadedSrc);
+      if (nd == null) {
+        // sumber data berganti (mis. Deriv gagal lalu Yahoo): jangan campur, pertahankan data lama
+        if (dataSrc[c] == 'Deriv') {
+          await load(); // Deriv pulih setelah data awal dari cadangan: muat ulang penuh
+          return;
+        }
+        if (mounted) setState(() => autoErr = 'Deriv gagal sementara, data tertahan');
+        return;
+      }
       if (!mounted || c != loadedCode || iv != interval || nd.length < 80) return;
       final i = Indicators(nd);
       swingOverride = loadedSwing;
@@ -277,6 +287,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     });
     try {
       final d = await fetchCandles(code, range: rangeFor(interval), interval: interval);
+      loadedSrc = dataSrc[code];
       if (d.length < 80) throw Exception('Data terlalu sedikit');
       final isFx = isForex(code);
       final f = isFx ? Fund() : await Store.fund(code);

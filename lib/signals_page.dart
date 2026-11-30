@@ -106,6 +106,19 @@ class _SignalsPageState extends State<SignalsPage> {
                 await ZoneAlert.setOn(v);
                 if (v) await Notifier.requestPermission();
               }),
+          if (znOn)
+            Align(
+                alignment: Alignment.centerLeft,
+                child: OutlinedButton.icon(
+                    onPressed: () async {
+                      final ok = await ZoneAlert.test();
+                      if (mounted) {
+                        ScaffoldMessenger.of(context)
+                            .showSnackBar(SnackBar(content: Text(ok ? 'Notifikasi uji dikirim.' : 'Gagal mengirim. Cek izin notifikasi aplikasi.')));
+                      }
+                    },
+                    icon: const Icon(Icons.notifications_active_outlined, size: 18),
+                    label: const Text('Tes notifikasi zona'))),
           if (nsOn)
             Row(children: [
               const Text('Skor minimal', style: TextStyle(fontSize: 12)),

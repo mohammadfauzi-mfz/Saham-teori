@@ -40,7 +40,26 @@ class ZoneAlert {
     return p.getBool('zn_on') ?? false;
   }
 
-  static Future<void> setOn(bool v) async => (await SharedPreferences.getInstance()).setBool('zn_on', v);
+  /// Notifikasi percobaan untuk memastikan izin dan saluran notifikasi bekerja.
+  static Future<bool> test() async {
+    try {
+      await _np.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
+      await _np.show(
+          7999,
+          'Tes: harga menyentuh ZONA BELI',
+          'Jika notifikasi ini muncul, saluran zona beli/jual bekerja. Notifikasi asli hanya muncul saat harga benar-benar di zona.',
+          const NotificationDetails(
+              android: AndroidNotificationDetails('zone_touch', 'Zona beli/jual tersentuh',
+                  channelDescription: 'Harga menyentuh zona beli/jual dari Rekomendasi & zona',
+                  importance: Importance.high,
+                  priority: Priority.high)));
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  static Future<void> setOn(bool v) async = (await SharedPreferences.getInstance()).setBool('zn_on', v);
 
   /// Zona beli (semua instrumen) dan zona jual (forex). "Tersentuh" bila candle terbaru (±30 menit terakhir) beririsan dengan zona.
   /// Jumlah candle terakhir yang dihitung untuk "menyentuh": kira-kira 30 menit terakhir (min. 1 candle),
