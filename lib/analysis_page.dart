@@ -1286,7 +1286,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
             Text(
                 su.inZone
                     ? 'Entry ${f0(su.entry)} (harga sekarang, sudah di zona) • SL ${f0(su.sl)}'
-                    : 'Entry ${f0(su.entry)} (limit order di tepi zona) • SL ${f0(su.sl)}',
+                    : 'Entry ${f0(su.entry)} (limit order di area entry: tepi/tengah zona) • SL ${f0(su.sl)}',
                 style: st),
             if (!su.inZone)
               Text(

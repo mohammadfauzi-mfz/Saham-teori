@@ -39,7 +39,7 @@ const _secs = <_Sec>[
     ['Premium / Discount / EQ', 'Range 100 candle dibagi dua. Atas = premium (mahal, ideal untuk sell), bawah = discount (murah, ideal untuk buy), tengah = EQ.'],
     ['PDH/PDL, PWH/PWL, AsH/AsL', 'High/Low hari sebelumnya, minggu sebelumnya, dan sesi Asia. Tanda ✓ = sudah disapu.'],
     ['Struktur utama vs internal', 'Internal = swing kecil (3 candle), utama = swing besar (10 candle). Idealnya searah.'],
-    ['Entry limit di tepi zona', 'Order pending di tepi zona terdekat, bukan di harga sekarang. Hanya entry bila harga benar-benar menyentuhnya.'],
+    ['Entry limit di tepi zona', 'Order pending di tepi zona terdekat, bukan di harga sekarang. Hanya entry bila harga benar-benar menyentuhnya. Untuk zona lebar (>1,5 ATR) entry diperhalus ke 50% zona agar SL lebih dekat dan RR lebih baik; zona yang bertumpuk dengan zona searah lain dipilih lebih dulu (konfluensi).'],
   ]),
   _Sec('4. Status, skor, dan checklist', [
     ['Status SIAP', 'Harga di zona, timeframe besar tidak bentrok, konfirmasi ada, tidak ada berita/penutupan pasar.'],

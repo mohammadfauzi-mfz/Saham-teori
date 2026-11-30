@@ -415,10 +415,27 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false}) {
         final c = da.compareTo(db);
         return c != 0 ? c : (a.kind == 'OB' ? -1 : 1);
       });
-      final z = cand.first;
-      final inZone = price >= z.lo && price <= z.hi;
-      // Entry: harga sekarang jika sudah di zona, jika belum di tepi zona terdekat (lebih mudah terisi).
-      final entry = inZone ? price : (buy ? z.hi : z.lo);
+      // Utamakan zona berkonfluensi (bertumpuk dengan zona searah lain) di antara zona yang jaraknya
+      // tak jauh lebih dari yang terdekat; bila sama, OB lebih dulu, lalu yang terdekat.
+      double dz(SmcZone a) => buy ? (price - a.hi).abs() : (a.lo - price).abs();
+      int conf(SmcZone a) => zones.where((o) => !identical(o, a) && o.lo <= a.hi && a.lo <= o.hi).length;
+      final near = cand.where((a) => dz(a) <= dz(cand.first) + 3 * atr).toList()
+        ..sort((a, b) {
+          final c = conf(b).compareTo(conf(a));
+          if (c != 0) return c;
+          if (a.kind != b.kind) return a.kind == 'OB' ? -1 : 1;
+          return dz(a).compareTo(dz(b));
+        });
+      final z = near.first;
+      final nConf = conf(z);
+      final inZone0 = price >= z.lo && price <= z.hi;
+      // Zona lebar (> 1,5 ATR): entry diperhalus ke 50% zona (consequent encroachment) agar SL tidak terlalu jauh
+      // dan RR lebih baik; "di zona" baru berlaku bila harga sudah mencapai setengah zona yang searah.
+      final wide = (z.hi - z.lo) > 1.5 * atr;
+      final mid = (z.lo + z.hi) / 2;
+      final inZone = wide ? (inZone0 && (buy ? price <= mid : price >= mid)) : inZone0;
+      // Entry: harga sekarang jika sudah di area entry, jika belum di tepi zona terdekat (zona lebar: 50% zona).
+      final entry = inZone ? price : (wide ? mid : (buy ? z.hi : z.lo));
       // SL 1 ATR di luar sisi jauh zona agar tidak mudah tersapu wick.
       final sl = buy ? z.lo - 1.0 * atr : z.hi + 1.0 * atr;
       final risk = (entry - sl).abs();
@@ -450,6 +467,10 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false}) {
         final nxt = far.where((t) => buy ? t > tp1 + 0.1 * atr : t < tp1 - 0.1 * atr).toList();
         final tp2 = nxt.isNotEmpty ? nxt.first : (buy ? tp1 + risk : tp1 - risk);
         final parts = <String>[];
+        if (wide) parts.add('zona lebar (${((z.hi - z.lo) / atr).toStringAsFixed(1)} ATR): entry diperhalus ke 50% zona');
+        if (nConf > 0) parts.add('konfluensi: bertumpuk dengan $nConf zona searah lain (lebih kuat)');
+        final rr0 = (tp1 - entry).abs() / risk;
+        if (rr0 < 1.5) parts.add('RR kecil (1:${rr0.toStringAsFixed(1)}): lebih baik tunggu entry yang lebih baik');
         if (buy && pd > 55) parts.add('harga masih premium (${pd.toStringAsFixed(0)}%), idealnya buy di discount');
         if (!buy && pd < 45) parts.add('harga masih discount (${pd.toStringAsFixed(0)}%), idealnya sell di premium');
         if (sweepBull != null && sweepBull == buy) parts.add('ada sweep likuiditas yang searah (konfirmasi)');
