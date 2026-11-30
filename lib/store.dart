@@ -34,7 +34,7 @@ class Alert {
 }
 
 class Settings {
-  static int ovStep = 2; // ukuran jendela melayang (indeks ovWidths)
+  static int ovStep = 3; // ukuran jendela melayang (indeks ovWidths)
   static String fxSource = 'deriv'; // 'deriv' (spot, mirip MT5) | 'yahoo' (futures, tertunda)
   static double swing = 0.05, stopAtr = 1.0, zoneAtr = 0.5, riskPct = 1.0, capital = 10000000, capitalUsd = 1000, spread = 0;
 
@@ -46,7 +46,9 @@ class Settings {
     riskPct = p.getDouble('s_risk') ?? riskPct;
     capital = p.getDouble('s_cap') ?? capital;
     capitalUsd = p.getDouble('s_capusd') ?? capitalUsd;
-    ovStep = p.getInt('s_ovstep') ?? ovStep;
+    final ov2 = p.getInt('s_ovstep2');
+    final ov1 = p.getInt('s_ovstep'); // versi lama (tanpa "Titik"): geser +1
+    ovStep = ov2 ?? (ov1 != null ? ov1 + 1 : ovStep);
     spread = p.getDouble('s_spread') ?? spread;
     fxSource = p.getString('s_fxsrc') ?? fxSource;
   }
@@ -59,7 +61,7 @@ class Settings {
     await p.setDouble('s_risk', riskPct);
     await p.setDouble('s_cap', capital);
     await p.setDouble('s_capusd', capitalUsd);
-    await p.setInt('s_ovstep', ovStep);
+    await p.setInt('s_ovstep2', ovStep);
     await p.setDouble('s_spread', spread);
     await p.setString('s_fxsrc', fxSource);
   }

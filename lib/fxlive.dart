@@ -26,9 +26,29 @@ Future<List<Candle>> mergeRecent(List<Candle> d, String code, String iv) async {
 }
 
 /// Pilihan lebar jendela melayang (dp); tinggi = 70% lebar.
-const ovWidths = [250, 300, 360, 430, 500];
-const ovNames = ['Kecil', 'Sedang', 'Besar', 'Lebih besar', 'Maksimal'];
-int ovH(int w) => (w * 0.85).round();
+/// Indeks 0 = "Titik": hanya bulatan warna status (52 dp), tidak menutupi layar.
+const ovWidths = [52, 250, 300, 360, 430, 500];
+const ovNames = ['Titik (bulatan status)', 'Kecil', 'Sedang', 'Besar', 'Lebih besar', 'Maksimal'];
+int ovH(int w) => w <= 60 ? w : (w * 0.85).round();
+
+/// Warna bulatan menurut status setup.
+Color ovDotColor(String? st, Color fallback) {
+  switch (st) {
+    case 'SIAP':
+      return Colors.greenAccent;
+    case 'TUNGGU KONFIRMASI':
+      return Colors.amber;
+    case 'MENUNGGU ZONA':
+      return Colors.lightBlueAccent;
+    case 'BENTROK HTF':
+    case 'TAHAN: BERITA':
+      return Colors.redAccent;
+    case 'PASAR TUTUP':
+    case 'TIDAK ADA SETUP':
+      return Colors.white38;
+  }
+  return fallback;
+}
 
 /// Pilihan isi indikator melayang (disimpan, dibaca ulang oleh jendela melayang).
 class OvOpts {
@@ -132,6 +152,7 @@ class _FxOverlayState extends State<FxOverlay> {
   Timer? timer;
   bool busy = false;
   int step = Settings.ovStep;
+  int prevStep = 3; // ukuran sebelum diubah ke Titik (dipakai saat bulatan diketuk)
   String lastMainStep = '';
   StreamSubscription? sub;
   SetupEval? ev;
@@ -237,6 +258,9 @@ class _FxOverlayState extends State<FxOverlay> {
   void _resize(int delta) {
     final n = (step + delta).clamp(0, ovWidths.length - 1).toInt();
     if (n == step) return;
+    if (n == 0) prevStep = step;
+    lastW = 0;
+    lastH = 0;
     setState(() => step = n);
     try {
       FlutterOverlayWindow.resizeOverlay(ovWidths[n], ovH(ovWidths[n]), true);
@@ -322,6 +346,28 @@ class _FxOverlayState extends State<FxOverlay> {
     Widget t(String x, Color c, {bool bold = false, double size = 11}) => Padding(
         padding: const EdgeInsets.only(top: 2),
         child: Text(x, style: TextStyle(fontSize: size, color: c, fontWeight: bold ? FontWeight.bold : FontWeight.normal)));
+    if (step == 0) {
+      lastW = 0;
+      lastH = 0;
+      final dc = ovDotColor(ev?.status, col);
+      return Material(
+        color: Colors.transparent,
+        child: Center(
+          child: GestureDetector(
+            onTap: () => _resize(prevStep - step),
+            child: Container(
+              width: 40,
+              height: 40,
+              decoration: BoxDecoration(
+                  color: dc,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: Colors.black54, width: 2),
+                  boxShadow: [BoxShadow(color: dc.withOpacity(0.6), blurRadius: ev?.status == 'SIAP' ? 10 : 3)]),
+            ),
+          ),
+        ),
+      );
+    }
     final o = OvOpts.cur;
     if (s != null) {
       final e = ev;
