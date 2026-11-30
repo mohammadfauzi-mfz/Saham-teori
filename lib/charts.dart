@@ -198,6 +198,12 @@ class PricePainter extends CustomPainter {
       final lastP = d.isEmpty ? 0.0 : d.last.c;
       final zs = [...sm.obs, ...sm.fvgs].where((z) => z.hi >= mn && z.lo <= mx).toList()
         ..sort((a, b) => ((a.lo + a.hi) / 2 - lastP).abs().compareTo(((b.lo + b.hi) / 2 - lastP).abs()));
+      final su0 = sm.setup;
+      if (su0 != null) {
+        // zona setup selalu ikut digambar (di urutan pertama), lalu zona terdekat lainnya
+        final i0 = zs.indexWhere((z) => (z.lo - su0.lo).abs() < 1e-9 && (z.hi - su0.hi).abs() < 1e-9);
+        if (i0 > 0) zs.insert(0, zs.removeAt(i0));
+      }
       for (final z in zs.take(6)) {
         final col = z.kind == 'OB'
             ? (z.bull ? Colors.tealAccent : Colors.pinkAccent)

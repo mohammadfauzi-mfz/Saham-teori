@@ -461,7 +461,9 @@ Reco recommend(List<Candle> d, Indicators x, List<Signal> sigs) {
   final r = ideal - stop;
   final highs = piv.where((e) => e.high && e.p > ideal + r).map((e) => e.p).toList()..sort();
   final t1 = highs.isNotEmpty ? highs.first : ideal + 2 * r;
-  final t2 = math.max(highs.isNotEmpty ? highs.last : 0.0, ideal + 3 * r);
+  // Target 2: swing high berikutnya setelah T1 (bukan yang terjauh di seluruh data); minimal T1 + 0,5R
+  final nextH = highs.where((p) => p > t1 + 0.5 * r).toList();
+  final t2 = nextH.isNotEmpty ? nextH.first : math.max(ideal + 3 * r, t1 + r);
   final tech = sigs.where((s) => !s.fund).toList();
   final fund = sigs.where((s) => s.fund).toList();
   final score = sigs.where((s) => s.ok).length;
@@ -548,7 +550,8 @@ Reco recommendShort(List<Candle> d, Indicators x, List<Signal> sigs) {
   final lows = piv.where((e) => !e.high && e.p < ideal - r).map((e) => e.p).toList()
     ..sort((a, b) => b.compareTo(a));
   final t1 = lows.isNotEmpty ? lows.first : ideal - 2 * r;
-  final t2 = math.max(math.min(lows.isNotEmpty ? lows.last : ideal - 3 * r, ideal - 3 * r), 0.0);
+  final nextL = lows.where((p) => p < t1 - 0.5 * r).toList();
+  final t2 = math.max(nextL.isNotEmpty ? nextL.first : math.min(ideal - 3 * r, t1 - r), 0.0);
   final red = sigs.where((s) => !s.ok).length;
   final tech = sigs.where((s) => !s.fund).toList();
   final ratio = sigs.isEmpty ? 0.0 : red / sigs.length;
