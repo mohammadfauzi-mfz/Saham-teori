@@ -12,6 +12,7 @@ import 'notifier.dart';
 import 'position.dart';
 import 'smc.dart';
 import 'store.dart';
+import 'widget_sync.dart';
 import 'theories.dart';
 
 /// Ambil candle terbaru saja lalu gabungkan ke data lama (hemat data untuk auto-refresh).
@@ -266,6 +267,7 @@ class _FxOverlayState extends State<FxOverlay> {
       final sn = fxSnapshot(nd, hold: hold);
       snap = sn;
       err = null;
+      WidgetSync.push(c0, i0, nd, ev: ev, verdict: sn.verdict); // widget layar utama ikut segar selama indikator aktif
       final o = OvOpts.cur;
       if (o.contains('pos') || o.contains('limit')) {
         try {
@@ -296,6 +298,7 @@ class _FxOverlayState extends State<FxOverlay> {
         ev = e;
         evAt = DateTime.now();
         lastStatus = e.status;
+        if (d.isNotEmpty && snap != null) WidgetSync.push(c0, i0, d, ev: e, verdict: snap!.verdict);
         if (e.status == 'SIAP' && was != null && was != 'SIAP') _alertSiap(c0, i0, e);
       }
     } catch (_) {}
