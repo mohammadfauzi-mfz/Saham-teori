@@ -58,6 +58,8 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   bool oMA = true, oBB = true, oSR = true, oSMC = true, oFib = false, oMoon = false;
   Smc? smc;
   SetupEval? evalSmc;
+  Smc? smcAlt; // setup alternatif searah timeframe besar (bila setup utama BENTROK HTF)
+  SetupEval? evalAlt;
   bool evalBusy = false;
   DateTime? lastEval;
   String? dayLimit;
@@ -291,6 +293,8 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         reco = recommend(d, i, s);
         recoS = isFx ? recommendShort(d, i, s) : null;
         smc = analyzeSmc(d, idx: !isFx);
+        smcAlt = null;
+        evalAlt = null;
         hold
           ..reset()
           ..cur = smc;
@@ -415,9 +419,21 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       dayLimit = await Journal.dailyLimit();
       final e = await evaluateSetup(c, iv, data, sm);
       if (e.status == 'SIAP' && sm.setup != null) await Positions.autoLog(c, iv, sm.setup!, e.score, e.feats);
+      Smc? sa;
+      SetupEval? ea;
+      if (e.status == 'BENTROK HTF' && sm.trend != 0 && sm.setup != null) {
+        sa = analyzeSmc(data, idx: !fx, force: -sm.trend);
+        if (sa?.setup != null && sa!.setup!.buy != sm.setup!.buy) {
+          ea = await evaluateSetup(c, iv, data, sa);
+          if (ea.status == 'BENTROK HTF' || ea.status == 'TIDAK ADA SETUP') ea = null;
+        }
+        if (ea == null) sa = null;
+      }
       if (mounted && c == loadedCode && iv == interval) {
         setState(() {
           evalSmc = e;
+          smcAlt = sa;
+          evalAlt = ea;
           lastEval = DateTime.now();
         });
         WidgetSync.push(c, iv, data, ev: isDeriv(c) ? null : e, verdict: green0(), su: smc?.setup);
@@ -1316,6 +1332,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   icon: const Icon(Icons.history, size: 18),
                   label: const Text('Backtest SMC')),
             ]),
+            if (smcAlt?.setup != null && evalAlt != null) altBlock(smcAlt!.setup!, evalAlt!),
           ] else
             Text(s.setupNote, style: st),
           const SizedBox(height: 6),
@@ -1327,6 +1344,36 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
               style: TextStyle(fontSize: 11, color: Colors.white38)),
         ]),
       ),
+    );
+  }
+
+  /// Setup alternatif yang searah timeframe besar, ditampilkan saat setup utama BENTROK HTF.
+  Widget altBlock(SmcSetup a, SetupEval e) {
+    final col = a.buy ? Colors.greenAccent : Colors.redAccent;
+    const st = TextStyle(fontSize: 12.5, height: 1.45);
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 10),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(color: col.withOpacity(0.08), borderRadius: BorderRadius.circular(10), border: Border.all(color: col.withOpacity(0.5))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('Alternatif ${a.buy ? 'BUY' : 'SELL'} (${zoneName(a.ref, a.buy)}) — searah timeframe besar', style: TextStyle(fontWeight: FontWeight.bold, color: col, fontSize: 13.5)),
+        Text('Status: ${e.status}${e.score == null ? '' : ' • Skor ${e.score}/100'}', style: st),
+        Text('Zona: ${f0(a.lo)} – ${f0(a.hi)}${a.inZone ? '  (harga sedang di zona)' : ''}', style: st),
+        Text('Entry ${f0(a.entry)} • SL ${f0(a.sl)} • TP1 ${f0(a.tp1)} • TP2 ${f0(a.tp2)} • RR ke TP1 1:${a.rr.toStringAsFixed(1)}', style: st),
+        if (a.note.isNotEmpty) Text('Catatan: ${a.note}', style: const TextStyle(fontSize: 12, color: Colors.white70)),
+        const Text(
+            'Berlawanan dengan struktur internal (kecil), tetapi searah 1 jam/4 jam. Entry baru layak setelah harga di zona dan muncul MSS searah di timeframe kecil.',
+            style: TextStyle(fontSize: 11, color: Colors.white54)),
+        const SizedBox(height: 6),
+        Wrap(spacing: 8, children: [
+          OutlinedButton.icon(
+              onPressed: () => fx ? calcFx(su: a) : calc(su: a),
+              icon: const Icon(Icons.calculate, size: 18),
+              label: const Text('Hitung lot')),
+          FilledButton.tonalIcon(onPressed: () => lockSetup(a), icon: const Icon(Icons.lock_outline, size: 18), label: const Text('Kunci setup')),
+        ]),
+      ]),
     );
   }
 

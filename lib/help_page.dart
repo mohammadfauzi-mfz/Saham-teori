@@ -45,7 +45,7 @@ const _secs = <_Sec>[
     ['Status SIAP', 'Harga di zona, timeframe besar tidak bentrok, konfirmasi ada, tidak ada berita/penutupan pasar.'],
     ['MENUNGGU ZONA', 'Setup ada tapi harga belum menyentuh zona. Jangan entry dulu.'],
     ['TUNGGU KONFIRMASI', 'Harga sudah di zona tapi belum ada CHoCH di timeframe kecil.'],
-    ['BENTROK HTF', 'Arah timeframe besar berlawanan dengan setup: peluang gagal lebih tinggi.'],
+    ['BENTROK HTF', 'Arah timeframe besar berlawanan dengan setup: peluang gagal lebih tinggi. Bila ada setup lawan arah yang searah 1 jam/4 jam, kartu SMC menampilkan kotak "Alternatif BUY/SELL" lengkap dengan status, entry, SL, TP, dan tombol Kunci setup; entry baru layak setelah harga di zona dan ada MSS searah.'],
     ['TAHAN: BERITA', 'Berita besar sebentar lagi/baru rilis. Harga bisa loncat liar.'],
     ['PASAR TUTUP', 'Akhir pekan/di luar jam bursa. Setup belum bisa dieksekusi.'],
     ['Skor 0–100', 'Menjumlahkan kualitas faktor: struktur, zona segar, discount/premium, sweep, timeframe besar, EMA, RR, konfirmasi, dikurangi kondisi pasar jelek. ≥70 kuat, 45–69 sedang, <45 lemah. Skor bukan peluang menang; ia hanya kerapian setup. Bukti nyata ada di Uji maju.'],

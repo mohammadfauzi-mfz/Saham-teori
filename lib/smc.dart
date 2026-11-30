@@ -103,7 +103,8 @@ class SmcHold {
   }
 }
 
-Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false}) {
+/// [force]: paksa arah setup (1 = buy, -1 = sell) untuk setup alternatif yang berlawanan dengan struktur internal.
+Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false, int? force}) {
   final n = d.length;
   if (n < 60) return null;
   final s0 = math.max(0, n - 600);
@@ -398,12 +399,13 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false}) {
   // Setup entry: zona OB/FVG searah struktur yang belum termitigasi, terdekat dengan harga
   SmcSetup? setup;
   var note = '';
-  if (trend == 0) {
+  final tSel = force ?? trend;
+  if (tSel == 0) {
     note = 'Struktur belum jelas (belum ada BOS/MSS). Tunggu konfirmasi.';
-  } else if (idx && trend == -1) {
+  } else if (idx && tSel == -1) {
     note = 'Struktur bearish. Saham tidak bisa di-short oleh trader ritel: hindari beli, atau tunggu MSS bullish (balik naik).';
   } else {
-    final buy = trend == 1;
+    final buy = tSel == 1;
     final zones = [...obsKeep, ...fvKeep].where((z) => z.bull == buy).toList();
     final cand = zones.where((z) => buy ? z.lo <= price : z.hi >= price).toList();
     if (cand.isEmpty) {
