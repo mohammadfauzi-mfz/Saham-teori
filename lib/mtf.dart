@@ -295,6 +295,9 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
   final hh = DateTime.now().toUtc().hour;
   if ((hh >= 7 && hh < 10) || (hh >= 12 && hh < 15)) feats.add('kz');
   if (u.ref == 'IFVG') feats.add('ifvg');
+  // inversion baru: FVG searah setup baru saja ditembus penutupan candle (pemicu entry di video ICT: "SIBI ke-invers = buy")
+  final invNew = sm.fvgs.any((z) => z.kind == 'IFVG' && z.bull == u.buy && z.brk >= d.length - 4);
+  if (invNew) feats.add('invnew');
   final same = [...sm.obs, ...sm.fvgs].where((z) => z.bull == u.buy).toList();
   if (same.isNotEmpty && same.reduce((a, b) => a.from >= b.from ? a : b).lo == u.lo) feats.add('last');
   final la = await Learner.adjust(feats);
@@ -327,6 +330,7 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
     st = 'SIAP';
   }
   final notes = [...mc.notes];
+  if (invNew) notes.insert(0, 'IFVG baru terbentuk searah setup (inversion di ≤3 candle terakhir): pemicu entry ala ICT. Tetap pakai SL dan cek checklist.');
   if (nw != null) {
     final m = nw.t.difference(DateTime.now().toUtc()).inMinutes;
     notes.insert(0, 'Berita besar ${nw.cur} "${nw.title}" ${m >= 0 ? 'rilis $m menit lagi' : 'baru rilis ${-m} menit lalu'}: harga bisa meloncat liar, sebaiknya jangan entry dulu.');

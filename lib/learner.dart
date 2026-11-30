@@ -35,6 +35,7 @@ class Learner {
     'zone': 'Harga sudah di zona',
     'kz': 'Jam ramai (London/NY)',
     'ifvg': 'Zona setup adalah IFVG',
+    'invnew': 'IFVG baru terbentuk searah (pemicu)',
     'last': 'Zona setup = zona terbaru searah',
   };
   static const minTotal = 40;
