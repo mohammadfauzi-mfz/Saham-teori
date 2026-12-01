@@ -6,6 +6,7 @@ import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'data.dart';
 import 'deriv.dart';
 import 'session.dart';
+import 'decision.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'indicators.dart';
 import 'journal.dart';
@@ -460,6 +461,9 @@ class _FxOverlayState extends State<FxOverlay> {
         } else {
           final c = e.status == 'SIAP' ? Colors.greenAccent : (e.status == 'BENTROK HTF' || e.status == 'PASAR TUTUP' ? Colors.redAccent : Colors.amber);
           add(t('Status: ${e.status}', c, bold: true, size: 12));
+          final dd = decide(e, s.sm?.setup,
+              session: isForex(code) && !isDeriv(code) ? fxSession(code, DateTime.now()) : null, dayLimit: limit);
+          add(t('➜ KEPUTUSAN: ${dd.label}', dd.color, bold: true, size: 12));
         }
       }
       if (o.contains('score') && e?.score != null) {

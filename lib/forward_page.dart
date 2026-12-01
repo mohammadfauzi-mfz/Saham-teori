@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'deriv.dart';
 import 'learner.dart';
@@ -13,14 +14,19 @@ class ForwardPage extends StatefulWidget {
 class _Band {
   final String name;
   int n = 0, w = 0;
-  double sumR = 0, sumP = 0;
+  double sumR = 0, sumP = 0, sumV = 0;
   _Band(this.name);
+
+  /// Selisih jumlah menang vs harapan acak, dalam simpangan baku (z). ≥2 = cukup beda dari kebetulan.
+  double get z => n == 0 || sumV <= 0 ? 0 : (w - sumP) / math.sqrt(sumV);
   void add(LockedPos p) {
     n++;
     final r = p.closeR ?? 0;
     if (r > 0) w++;
     sumR += r;
-    sumP += 1 / (1 + p.rr); // peluang menang bila harga acak
+    final q = 1 / (1 + p.rr);
+    sumP += q; // peluang menang bila harga acak
+    sumV += q * (1 - q);
   }
 }
 
@@ -61,6 +67,49 @@ class _ForwardPageState extends State<ForwardPage> {
             style: TextStyle(fontWeight: FontWeight.bold, color: avg > 0 ? Colors.greenAccent : Colors.redAccent)));
   }
 
+  List<Widget> _evidence(List<LockedPos> done) {
+    final out = <Widget>[];
+    final rows = <List<dynamic>>[];
+    for (final e in Learner.labels.entries) {
+      final b = _Band(e.value);
+      for (final p in done) {
+        if (!isDeriv(p.code) && p.feats.contains(e.key)) b.add(p);
+      }
+      if (b.n == 0) continue;
+      rows.add([b, b.z]);
+    }
+    rows.sort((a, c) => (c[1] as double).compareTo(a[1] as double));
+    for (final r in rows) {
+      final b = r[0] as _Band, z = r[1] as double;
+      String ic;
+      Color col;
+      if (b.n < 30) {
+        ic = '⏳';
+        col = Colors.white54;
+      } else if (z >= 2) {
+        ic = '✅';
+        col = Colors.greenAccent;
+      } else if (z <= -2) {
+        ic = '❌';
+        col = Colors.redAccent;
+      } else {
+        ic = '➖';
+        col = Colors.white70;
+      }
+      out.add(ListTile(
+          dense: true,
+          contentPadding: EdgeInsets.zero,
+          title: Text('$ic ${b.name}', style: TextStyle(fontSize: 13, color: col)),
+          subtitle: Text('${b.n} setup • menang ${(b.w / b.n * 100).toStringAsFixed(0)}% (acak ${(b.sumP / b.n * 100).toStringAsFixed(0)}%) • ${(b.sumR / b.n).toStringAsFixed(2)}R rata-rata',
+              style: const TextStyle(fontSize: 11)),
+          trailing: Text('z ${z.toStringAsFixed(1)}', style: TextStyle(fontSize: 12, color: col))));
+    }
+    if (out.isEmpty) {
+      out.add(const Text('Belum ada setup selesai dengan data faktor (hanya forex & saham, bukan Deriv).', style: TextStyle(fontSize: 12, color: Colors.white54)));
+    }
+    return out;
+  }
+
   @override
   Widget build(BuildContext context) {
     final fl = all.where((p) => filter == 'all' || (filter == 'deriv') == isDeriv(p.code)).toList();
@@ -81,7 +130,7 @@ class _ForwardPageState extends State<ForwardPage> {
     } else {
       final avg = tot.sumR / tot.n;
       final wr = tot.w / tot.n * 100, rnd = tot.sumP / tot.n * 100;
-      if (avg > 0.1 && wr > rnd + 3) {
+      if (avg > 0.1 && wr > rnd + 3 && tot.z >= 2) {
         verdict = 'Sejauh ini sinyal aplikasi lebih baik dari tebakan acak (menang ${wr.toStringAsFixed(0)}% vs acak ${rnd.toStringAsFixed(0)}%, rata-rata ${avg.toStringAsFixed(2)}R). Teruskan uji sampai 100+ setup sebelum memakai uang besar.';
         vc = Colors.greenAccent;
       } else if (avg < 0) {
@@ -121,6 +170,14 @@ class _ForwardPageState extends State<ForwardPage> {
               band(hi),
               band(mid),
               band(lo),
+              const Divider(),
+              const Text('Laporan bukti: faktor mana yang terbukti?', style: TextStyle(fontWeight: FontWeight.bold)),
+              const Text(
+                  'Tiap faktor diuji: jumlah menang setup yang memilikinya dibanding harapan jika harga acak (z). '
+                  '✅ z ≥ 2 dan ≥30 data = terbukti lebih baik dari kebetulan; ❌ z ≤ -2 = merugikan; ➖ belum beda dari acak; ⏳ data kurang. '
+                  'Dengan banyak faktor diuji sekaligus, beberapa ✅ bisa muncul karena kebetulan: anggap petunjuk, bukan bukti.',
+                  style: TextStyle(fontSize: 11, color: Colors.white54)),
+              ..._evidence(done),
               const Divider(),
               const Text('Belajar mandiri', style: TextStyle(fontWeight: FontWeight.bold)),
               SwitchListTile(

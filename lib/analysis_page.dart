@@ -16,6 +16,7 @@ import 'fxlive.dart';
 import 'service.dart';
 import 'smc.dart';
 import 'session.dart';
+import 'decision.dart';
 import 'data.dart';
 import 'deriv.dart';
 import 'journal.dart';
@@ -1286,6 +1287,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
             decoration: BoxDecoration(color: col.withOpacity(0.12), borderRadius: BorderRadius.circular(8)),
             child: Text('Kesimpulan: ${smcConclusion(s)}', style: TextStyle(fontSize: 13, color: col)),
           ),
+          decisionBanner(su),
           ...evalWidgets(),
           Text(
               'Struktur: ${s.trendName}'
@@ -1387,6 +1389,25 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
               label: const Text('Hitung lot')),
           FilledButton.tonalIcon(onPressed: () => lockSetup(a), icon: const Icon(Icons.lock_outline, size: 18), label: const Text('Kunci setup')),
         ]),
+      ]),
+    );
+  }
+
+  Widget decisionBanner(SmcSetup? su) {
+    if (su == null || evalSmc == null) return const SizedBox.shrink();
+    final fs = fx && !isDeriv(loadedCode) ? fxSession(loadedCode, DateTime.now()) : null;
+    final th = su.buy ? reco?.ratio : recoS?.ratio;
+    final d = decide(evalSmc, su, session: fs, dayLimit: dayLimit, theory: th);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(color: d.color.withOpacity(0.14), borderRadius: BorderRadius.circular(10), border: Border.all(color: d.color.withOpacity(0.7))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text('KEPUTUSAN: ${d.label}', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: d.color)),
+        Text(d.why, style: const TextStyle(fontSize: 12.5, height: 1.4)),
+        for (final c in d.cautions) Text('⚠ $c', style: const TextStyle(fontSize: 12, color: Colors.amber)),
+        const Text('Ringkasan dari status setup, skor, sesi, dan batas rugi. Bukan jaminan hasil.', style: TextStyle(fontSize: 10.5, color: Colors.white38)),
       ]),
     );
   }
