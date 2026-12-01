@@ -74,7 +74,7 @@ class Signals {
       (await SharedPreferences.getInstance()).setString('sg_rules', jsonEncode(l.map((e) => e.toJson()).toList()));
 
   /// Dipanggil AlarmManager (isolate latar belakang). Notifikasi hanya saat status BERUBAH ke BUY/SELL.
-  static Future<void> backgroundCheck() async {
+  static Future<void> backgroundCheck({Set<String>? only}) async {
     if (!await on()) return;
     final rs = await rules();
     if (rs.isEmpty) return;
@@ -83,6 +83,7 @@ class Signals {
     final state = Map<String, dynamic>.from(jsonDecode(p.getString('sg_state') ?? '{}') as Map);
     var id = 2000;
     for (final r in rs) {
+      if (only != null && !only.contains(r.key)) continue;
       try {
         final x = await evalSignal(r.code, r.iv, smc: r.smc);
         final prev = state[r.key] as String?;

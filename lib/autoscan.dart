@@ -31,18 +31,16 @@ class AutoScan {
   static Future<void> setNewOn(bool v) async => (await SharedPreferences.getInstance()).setBool('ns_on', v);
   static Future<void> setMinScore(int v) async => (await SharedPreferences.getInstance()).setInt('ns_min', v);
 
-  static Future<void> run() async {
-    final p = await SharedPreferences.getInstance();
-    await p.reload();
-    final notifyNew = p.getBool('ns_on') ?? true;
-    final minSc = p.getInt('ns_min') ?? 60;
+  /// Instrumen yang dipantau: aturan sinyal + watchlist. Kunci = 'KODE|tf'. Nilai = [kode, tf, smc ('1'/'0')].
+  static Future<Map<String, List<String>>> targetMap() async {
     final targets = <String, List<String>>{};
-    void add(String c, String iv) => targets.putIfAbsent('$c|$iv', () => [c, iv]);
-    final smcRules = <String>{};
+    void add(String c, String iv, [bool smc = false]) {
+      final t = targets.putIfAbsent('$c|$iv', () => [c, iv, '0']);
+      if (smc) t[2] = '1';
+    }
     try {
       for (final r in await Signals.rules()) {
-        add(r.code, r.iv);
-        if (r.smc) smcRules.add(r.key);
+        add(r.code, r.iv, r.smc);
       }
     } catch (_) {}
     try {
@@ -50,8 +48,23 @@ class AutoScan {
         add(c, isForex(c) ? '15m' : '1d');
       }
     } catch (_) {}
+    return targets;
+  }
+
+  /// [only] = kunci instrumen yang diperiksa kali ini (null = semua).
+  static Future<void> run({Set<String>? only}) async {
+    final p = await SharedPreferences.getInstance();
+    await p.reload();
+    final notifyNew = p.getBool('ns_on') ?? true;
+    final minSc = p.getInt('ns_min') ?? 60;
+    final allT = await targetMap();
+    final targets = <String, List<String>>{
+      for (final e in allT.entries)
+        if (only == null || only.contains(e.key)) e.key: e.value
+    };
+    final smcRules = <String>{for (final e in allT.entries) if (e.value[2] == '1') e.key};
     await Settings.load();
-    await News.remind(targets.values.map((t) => t[0] as String).toSet());
+    await News.remind(allT.values.map((t) => t[0]).toSet());
     try {
       await _sn.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
     } catch (_) {}

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ui';
 import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -21,6 +22,27 @@ class Monitor {
     final p = await SharedPreferences.getInstance();
     await p.reload();
     return p.getInt('mon_iv') ?? 30;
+  }
+
+  /// Jeda per instrumen (detik) menurut kunci 'KODE|tf'; yang tidak ada mengikuti jeda umum.
+  static Future<Map<String, int>> perKey() async {
+    final p = await SharedPreferences.getInstance();
+    await p.reload();
+    try {
+      return {for (final e in (jsonDecode(p.getString('mon_ivs') ?? '{}') as Map).entries) e.key as String: (e.value as num).toInt()};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  static Future<void> setPerKey(String key, int? sec) async {
+    final m = await perKey();
+    if (sec == null) {
+      m.remove(key);
+    } else {
+      m[key] = sec;
+    }
+    await (await SharedPreferences.getInstance()).setString('mon_ivs', jsonEncode(m));
   }
 
   static Future<void> setInterval(int s) async => (await SharedPreferences.getInstance()).setInt('mon_iv', s);
@@ -63,34 +85,51 @@ Future<void> monitorMain(ServiceInstance service) async {
   try {
     await Settings.load();
   } catch (_) {}
+  final last = <String, DateTime>{};
+  var targets = <String, List<String>>{};
+  DateTime? tAt;
+  var lastInfo = 'OK';
+  var lastRun = DateTime.now();
   while (!stop) {
-    final t0 = DateTime.now();
-    String info;
     try {
       if (!await Monitor.on()) {
         service.stopSelf();
         return;
       }
-      try {
-        await Signals.backgroundCheck();
-      } catch (_) {}
-      await Settings.load(); // ikuti perubahan pengaturan (mis. selaras harga broker)
-      await AutoScan.run();
-      info = 'OK';
-    } catch (_) {
-      info = 'ada kendala data, mencoba lagi';
-    }
-    final iv = await Monitor.interval();
-    if (service is AndroidServiceInstance) {
-      final t = DateTime.now();
-      final hm = '${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
-      service.setForegroundNotificationInfo(
-          title: 'Pemantau zona aktif',
-          content: 'Cek tiap ${iv >= 60 ? '${iv ~/ 60} mnt' : '$iv dtk'} • terakhir $hm • $info');
-    }
-    final wait = iv - DateTime.now().difference(t0).inSeconds;
-    for (var i = 0; i < (wait > 1 ? wait : 1) && !stop; i++) {
-      await Future.delayed(const Duration(seconds: 1));
-    }
+      final now = DateTime.now();
+      if (tAt == null || now.difference(tAt).inSeconds >= 20) {
+        targets = await AutoScan.targetMap();
+        tAt = now;
+      }
+      final gen = await Monitor.interval();
+      final per = await Monitor.perKey();
+      final due = <String>{
+        for (final k in targets.keys)
+          if (now.difference(last[k] ?? DateTime.fromMillisecondsSinceEpoch(0)).inSeconds >= (per[k] ?? gen)) k
+      };
+      if (due.isNotEmpty) {
+        for (final k in due) {
+          last[k] = now;
+        }
+        try {
+          try {
+            await Signals.backgroundCheck(only: due);
+          } catch (_) {}
+          await Settings.load(); // ikuti perubahan pengaturan (mis. selaras harga broker)
+          await AutoScan.run(only: due);
+          lastInfo = 'OK';
+        } catch (_) {
+          lastInfo = 'ada kendala data, mencoba lagi';
+        }
+        lastRun = DateTime.now();
+        if (service is AndroidServiceInstance) {
+          final hm = '${lastRun.hour.toString().padLeft(2, '0')}:${lastRun.minute.toString().padLeft(2, '0')}:${lastRun.second.toString().padLeft(2, '0')}';
+          service.setForegroundNotificationInfo(
+              title: 'Pemantau zona aktif',
+              content: '${targets.length} instrumen • terakhir $hm • $lastInfo');
+        }
+      }
+    } catch (_) {}
+    await Future.delayed(const Duration(seconds: 1));
   }
 }

@@ -18,6 +18,8 @@ class _SignalsPageState extends State<SignalsPage> {
   List<SigRule> rules = [];
   bool on = false, smc = false, busy = false, nsOn = true, znOn = false, monOn = false, nwOn = false;
   int monIv = 30;
+  List<String> monT = [];
+  Map<String, int> monPer = {};
   int nsMin = 60;
   final code = TextEditingController();
   String iv = '15m';
@@ -35,6 +37,8 @@ class _SignalsPageState extends State<SignalsPage> {
       monOn = await Monitor.on();
       nwOn = await News.remindOn();
       monIv = await Monitor.interval();
+      monT = (await AutoScan.targetMap()).keys.toList()..sort();
+      monPer = await Monitor.perKey();
       if (mounted) setState(() {});
     }();
   }
@@ -164,6 +168,36 @@ class _SignalsPageState extends State<SignalsPage> {
                     await Monitor.setInterval(v);
                   }),
             ]),
+          if (monOn && monT.isNotEmpty)
+            ExpansionTile(
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: EdgeInsets.zero,
+              title: const Text('Jeda per instrumen', style: TextStyle(fontSize: 13)),
+              subtitle: const Text('Instrumen penting bisa dicek lebih sering, sisanya lebih jarang untuk hemat baterai.', style: TextStyle(fontSize: 11)),
+              children: [
+                for (final k in monT)
+                  Row(children: [
+                    Expanded(child: Text(k.replaceAll('|', ' • '), style: const TextStyle(fontSize: 13))),
+                    DropdownButton<int>(
+                        value: Monitor.intervals.contains(monPer[k]) ? monPer[k] : 0,
+                        items: [
+                          DropdownMenuItem(value: 0, child: Text('Umum (${monIv >= 60 ? '${monIv ~/ 60} mnt' : '$monIv dtk'})')),
+                          for (final s in Monitor.intervals) DropdownMenuItem(value: s, child: Text(s >= 60 ? '${s ~/ 60} menit' : '$s detik'))
+                        ],
+                        onChanged: (v) async {
+                          if (v == null) return;
+                          setState(() {
+                            if (v == 0) {
+                              monPer.remove(k);
+                            } else {
+                              monPer[k] = v;
+                            }
+                          });
+                          await Monitor.setPerKey(k, v == 0 ? null : v);
+                        }),
+                  ]),
+              ],
+            ),
           if (nsOn)
             Row(children: [
               const Text('Skor minimal', style: TextStyle(fontSize: 12)),
