@@ -17,6 +17,7 @@ import 'service.dart';
 import 'smc.dart';
 import 'session.dart';
 import 'decision.dart';
+import 'risk.dart';
 import 'data.dart';
 import 'deriv.dart';
 import 'journal.dart';
@@ -67,6 +68,8 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   DateTime? lastEval;
   String? dayLimit;
   List<LockedPos> locked = [];
+  List<LockedPos> otherPos = []; // posisi/rencana terkunci di instrumen lain
+  final eqC = TextEditingController(text: '1000'), rkC = TextEditingController(text: '1');
   int flipN = 0;
   final hold = SmcHold();
   String? wgPin;
@@ -94,6 +97,15 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     SharedPreferences.getInstance().then((p) {
       final v = p.getDouble('ui_charth');
       if (v != null && mounted) setState(() => chartH = v.clamp(300, 760).toDouble());
+    });
+    SharedPreferences.getInstance().then((p) {
+      final e = p.getString('rk_eq'), r = p.getString('rk_pct');
+      if (e != null) eqC.text = e;
+      if (r != null) rkC.text = r;
+      if (mounted) setState(() {});
+    });
+    Positions.all().then((l) {
+      if (mounted) setState(() => otherPos = l.where((p) => !p.auto).toList());
     });
     OvOpts.load();
     WidgetsBinding.instance.addObserver(this);
@@ -873,7 +885,10 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       final ch = await Positions.sync(c, iv, data);
       final all = await Positions.all();
       if (!mounted || c != loadedCode) return;
-      setState(() => locked = all.where((p) => p.code == c && !p.auto).toList());
+      setState(() {
+        locked = all.where((p) => p.code == c && !p.auto).toList();
+        otherPos = all.where((p) => !p.auto).toList();
+      });
       for (final p in ch) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
             duration: const Duration(seconds: 6), content: Text('${p.code} ${p.buy ? 'BUY' : 'SELL'}: ${p.status}. ${Positions.msg(p)}')));
@@ -1351,6 +1366,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
           ] else
             Text(s.setupNote, style: st),
           const SizedBox(height: 6),
+          if (su != null && (!isDeriv(loadedCode))) lotBlock(su),
           if (fx && !isDeriv(loadedCode)) sessionBlock(),
           astroBlock(),
           const SizedBox(height: 6),
@@ -1397,7 +1413,12 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     if (su == null || evalSmc == null) return const SizedBox.shrink();
     final fs = fx && !isDeriv(loadedCode) ? fxSession(loadedCode, DateTime.now()) : null;
     final th = su.buy ? reco?.ratio : recoS?.ratio;
-    final d = decide(evalSmc, su, session: fs, dayLimit: dayLimit, theory: th);
+    final d0 = decide(evalSmc, su, session: fs, dayLimit: dayLimit, theory: th);
+    final cor = correlatedPos(loadedCode, su.buy, otherPos);
+    final d = cor.isEmpty
+        ? d0
+        : Decision(d0.label, d0.why, d0.level,
+            [...d0.cautions, 'Paparan USD searah dengan ${cor.map((p) => '${p.code} ${p.buy ? 'BUY' : 'SELL'}').join(', ')}: risiko menumpuk, kecilkan lot.']);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(10),
@@ -1409,6 +1430,66 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         for (final c in d.cautions) Text('⚠ $c', style: const TextStyle(fontSize: 12, color: Colors.amber)),
         const Text('Ringkasan dari status setup, skor, sesi, dan batas rugi. Bukan jaminan hasil.', style: TextStyle(fontSize: 10.5, color: Colors.white38)),
       ]),
+    );
+  }
+
+  Widget lotBlock(SmcSetup su) {
+    const st = TextStyle(fontSize: 12.5, height: 1.45);
+    final eq = double.tryParse(eqC.text.replaceAll(',', '.')) ?? 0;
+    final pct = double.tryParse(rkC.text.replaceAll(',', '.')) ?? 0;
+    final riskUsd = eq * pct / 100;
+    final dist = (su.entry - su.sl).abs();
+    final lot = lotFor(loadedCode, su.entry, dist, riskUsd);
+    void save() => SharedPreferences.getInstance().then((p) {
+          p.setString('rk_eq', eqC.text);
+          p.setString('rk_pct', rkC.text);
+        });
+    return Theme(
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: EdgeInsets.zero,
+        title: Text(lot == null ? 'Ukuran lot dari risiko' : 'Ukuran lot: ${lot.toStringAsFixed(2)} (risiko \$${riskUsd.toStringAsFixed(0)})',
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+        children: [
+          Row(children: [
+            Expanded(
+                child: TextField(
+                    controller: eqC,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(labelText: 'Modal (USD)', isDense: true),
+                    onChanged: (_) {
+                      save();
+                      setState(() {});
+                    })),
+            const SizedBox(width: 10),
+            Expanded(
+                child: TextField(
+                    controller: rkC,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(labelText: 'Risiko per trade (%)', isDense: true),
+                    onChanged: (_) {
+                      save();
+                      setState(() {});
+                    })),
+          ]),
+          const SizedBox(height: 6),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Jarak entry ke SL: ${f0(dist)} • risiko \$${riskUsd.toStringAsFixed(2)}', style: st),
+              Text(
+                  lot == null
+                      ? 'Lot belum bisa dihitung otomatis untuk instrumen ini (pasangan silang butuh kurs lain). Hitung manual: lot = risiko ÷ (jarak SL × nilai per poin).'
+                      : 'Lot maksimal sesuai risiko: ${lot.toStringAsFixed(2)} (dibulatkan ke bawah, 1 lot = ${loadedCode.startsWith('XAU') ? '100 oz' : (loadedCode.startsWith('XAG') ? '5000 oz' : '100.000 unit')}).',
+                  style: st),
+              const Text(
+                  'Perkiraan akun USD tanpa spread/komisi/slippage; cek nilai kontrak di broker Anda. Risiko umum yang dianjurkan 0,5–1% per trade.',
+                  style: TextStyle(fontSize: 11, color: Colors.white38)),
+            ]),
+          ),
+        ],
+      ),
     );
   }
 
