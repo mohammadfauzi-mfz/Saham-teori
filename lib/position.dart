@@ -189,13 +189,13 @@ class Positions {
     final dec = decFor(p.code);
     switch (p.status) {
       case 'AKTIF':
-        return 'Order limit terisi di ${p.entry.toStringAsFixed(dec)}. SL ${p.sl.toStringAsFixed(dec)}, TP1 ${p.tp1.toStringAsFixed(dec)}.';
+        return 'Terisi ${p.entry.toStringAsFixed(dec)} • SL ${p.sl.toStringAsFixed(dec)} • TP1 ${p.tp1.toStringAsFixed(dec)} • TP2 ${p.tp2.toStringAsFixed(dec)}';
       case 'TP1':
-        return 'Target 1 tercapai (+${p.rr.toStringAsFixed(1)}R). Pertimbangkan amankan profit.';
+        return 'TP1 tercapai (+${p.rr.toStringAsFixed(1)}R) • amankan profit / geser SL ke entry';
       case 'SL':
-        return 'Harga menyentuh SL ${p.sl.toStringAsFixed(dec)} (-1R). Pastikan posisi di broker sudah tertutup.';
+        return 'Kena SL ${p.sl.toStringAsFixed(dec)} (-1R) • pastikan posisi di broker tertutup';
       default:
-        return 'Target tercapai tanpa menyentuh entry: setup dibatalkan.';
+        return 'TP tercapai tanpa menyentuh entry • setup batal';
     }
   }
 
@@ -217,7 +217,7 @@ class Positions {
           if (p.auto) continue;
           await _pp.show(
               id++,
-              '${p.code} ${p.buy ? 'BUY' : 'SELL'} ${tfLabel(p.iv)}: ${p.status}',
+              '${p.buy ? '🟢 BUY' : '🔴 SELL'} ${p.code} ${tfLabel(p.iv)} • ${p.status}',
               msg(p),
               const NotificationDetails(
                   android: AndroidNotificationDetails('positions', 'Posisi terkunci',

@@ -81,15 +81,15 @@ class AutoScan {
         final st = seen[key] is List ? (seen[key] as List)[0] as String : null;
         final side = u.buy ? 'BUY' : 'SELL';
         String f(double x) => x.toStringAsFixed(dec);
-        final plan = 'Entry ${f(u.entry)} • SL ${f(u.sl)} • TP1 ${f(u.tp1)} (RR 1:${u.rr.toStringAsFixed(1)})';
+        final dot = u.buy ? '🟢' : '🔴';
+        final plan = 'Entry ${f(u.entry)} • SL ${f(u.sl)} • TP1 ${f(u.tp1)} • TP2 ${f(u.tp2)} • RR 1:${u.rr.toStringAsFixed(1)}';
         final id = 4000 + (key.hashCode & 0xfff);
         if (st == null && (e.score ?? 0) >= minSc && e.status != 'PASAR TUTUP' && e.status != 'BENTROK HTF' && e.status != 'TAHAN: BERITA') {
-          await _show(id, '$code ${tfLabel(iv)}: setup $side baru (skor ${e.score})',
-              '${u.buy ? 'Buy Limit' : 'Sell Limit'} bisa dipasang. $plan. Status: ${e.status}.');
+          await _show(id, '$dot $side $code ${tfLabel(iv)} • baru (skor ${e.score})', '$plan • ${u.buy ? 'Buy Limit' : 'Sell Limit'} • ${e.status}');
           seen[key] = ['new', nowMs];
         }
         if (e.status == 'SIAP' && st != 'siap' && !smcRules.contains('$code|$iv')) {
-          await _show(id + 5000, '$code ${tfLabel(iv)}: setup $side SIAP', '$plan. Cek checklist sebelum entry.');
+          await _show(id + 5000, '$dot $side $code ${tfLabel(iv)} • SIAP', plan);
           seen[key] = ['siap', nowMs];
         }
       } catch (_) {}

@@ -156,9 +156,8 @@ class ZoneAlert {
         await _np.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
         await _np.show(
             7000 + (k.hashCode & 0xfff),
-            '$code ${tfLabel(iv)}: harga menyentuh ZONA ${z.buy ? 'BELI' : 'JUAL'}',
-            'Zona ${f(z.lo)} – ${f(z.hi)} (ideal ${f(z.ideal)}) • Stop ${f(z.stop)} • T1 ${f(z.t1)}. '
-            'Ini zona teori (konfluensi indikator), bukan sinyal: cek status SMC dan tunggu konfirmasi.',
+            '${z.buy ? '🟢' : '🔴'} ZONA ${z.buy ? 'BELI' : 'JUAL'} $code ${tfLabel(iv)} tersentuh',
+            'Zona ${f(z.lo)}–${f(z.hi)} • Ideal ${f(z.ideal)} • SL ${f(z.stop)} • TP1 ${f(z.t1)} • TP2 ${f(z.t2)}',
             const NotificationDetails(
                 android: AndroidNotificationDetails('zone_touch', 'Zona beli/jual tersentuh',
                     channelDescription: 'Harga menyentuh zona beli/jual dari Rekomendasi & zona',

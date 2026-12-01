@@ -111,14 +111,14 @@ class OvOpts {
 int ovHeightFor(int w, double lines) => ((46 + lines * 15.5) * (w / 232) + 26).round().clamp(110, 1100).toInt();
 
 class FxSnap {
-  final double price, chg, buyIdeal, buyStop, sellIdeal, sellStop;
+  final double price, chg, buyIdeal, buyStop, sellIdeal, sellStop, buyT1, sellT1;
   final int bull, bear, total;
   final DateTime at;
   final String smcLine, smcSetup;
   final Smc? sm;
   FxSnap(this.price, this.chg, this.buyIdeal, this.buyStop, this.sellIdeal, this.sellStop, this.bull,
       this.bear, this.total, this.at,
-      {this.smcLine = '', this.smcSetup = '', this.sm});
+      {this.smcLine = '', this.smcSetup = '', this.sm, this.buyT1 = 0, this.sellT1 = 0});
   double get ratio => total == 0 ? 0 : bull / total;
   String get verdict => ratio >= 0.6 ? 'BUY' : (ratio <= 0.4 ? 'SELL' : 'NETRAL');
   Color get color => ratio >= 0.6 ? Colors.greenAccent : (ratio <= 0.4 ? Colors.redAccent : Colors.amber);
@@ -146,7 +146,7 @@ FxSnap fxSnapshot(List<Candle> d, {SmcHold? hold}) {
   }
   return FxSnap(d.last.c, prev == 0 ? 0 : (d.last.c - prev) / prev * 100, lr.ideal, lr.stop, sr.ideal, sr.stop,
       bull, s.length - bull, s.length, DateTime.now(),
-      smcLine: line, smcSetup: setup, sm: sm);
+      smcLine: line, smcSetup: setup, sm: sm, buyT1: lr.t1, sellT1: sr.t1);
 }
 
 String hms(DateTime t) =>
@@ -421,8 +421,8 @@ class _FxOverlayState extends State<FxOverlay> {
             ])), 1.6);
       }
       if (o.contains('zones')) {
-        add(t('Buy ${f0(s.buyIdeal)}  SL ${f0(s.buyStop)}', Colors.greenAccent));
-        add(t('Sell ${f0(s.sellIdeal)}  SL ${f0(s.sellStop)}', Colors.redAccent));
+        add(t('Buy ${f0(s.buyIdeal)}  SL ${f0(s.buyStop)}  TP ${f0(s.buyT1)}', Colors.greenAccent));
+        add(t('Sell ${f0(s.sellIdeal)}  SL ${f0(s.sellStop)}  TP ${f0(s.sellT1)}', Colors.redAccent));
       }
       if (o.contains('reco') && d.isNotEmpty) {
         Color rc(bool buy, String lb) => lb == 'Kuat' ? (buy ? Colors.greenAccent : Colors.redAccent) : (lb == 'Netral' ? Colors.amber : Colors.white54);

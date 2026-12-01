@@ -46,7 +46,7 @@ Future<SigResult> evalSignal(String code, String iv, {bool smc = false}) async {
     final e = await evaluateSetup(code, iv, d, sm);
     if (e.status == 'SIAP') {
       key = '${u.buy ? 'B' : 'S'}${u.lo.toStringAsFixed(priceDec)}';
-      txt = 'Setup SMC ${u.buy ? 'BUY' : 'SELL'} SIAP (skor ${e.score}/100 ${e.label}): entry ${f0(u.entry)}, SL ${f0(u.sl)}, TP ${f0(u.tp1)}';
+      txt = 'Entry ${f0(u.entry)} • SL ${f0(u.sl)} • TP1 ${f0(u.tp1)} • TP2 ${f0(u.tp2)} • skor ${e.score}';
     }
   }
   return SigResult(v, bull, s.length, d.last.c, key, txt);
@@ -88,15 +88,15 @@ class Signals {
         final prev = state[r.key] as String?;
         final cur = x.verdict;
         if (prev != null && cur != prev && cur != 'NETRAL') {
-          await _show(id++, r, '${r.code} ${tfLabel(r.iv)}: sinyal $cur ${cur == 'BUY' ? '🟢' : '🔴'}',
-              'Harga ${x.price.toStringAsFixed(decFor(r.code))} • ${x.bull}/${x.total} teori hijau (sebelumnya $prev). Bukan rekomendasi.');
+          await _show(id++, r, '${cur == 'BUY' ? '🟢' : '🔴'} $cur ${r.code} ${tfLabel(r.iv)}',
+              'Harga ${x.price.toStringAsFixed(decFor(r.code))} • ${x.bull}/${x.total} teori • sebelumnya $prev');
         }
         state[r.key] = cur;
         if (r.smc) {
           final sk = 'smc:${r.key}';
           final prevS = state[sk] as String? ?? '';
           if (x.smcKey.isNotEmpty && x.smcKey != prevS && state.containsKey(sk)) {
-            await _show(id++, r, '${r.code} ${tfLabel(r.iv)}: setup SMC siap', x.smcText);
+            await _show(id++, r, '${x.smcKey.startsWith('B') ? '🟢 BUY' : '🔴 SELL'} ${r.code} ${tfLabel(r.iv)} • SIAP', x.smcText);
           }
           state[sk] = x.smcKey;
         }

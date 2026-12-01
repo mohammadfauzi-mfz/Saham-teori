@@ -9,7 +9,7 @@ import 'store.dart';
 /// Pemantau zona cepat: layanan latar depan (notifikasi tetap) yang memeriksa setup, sinyal dan zona
 /// tiap 30 detik – 5 menit (bisa diatur), jauh lebih cepat dari alarm 15 menit. Memakai satu koneksi Deriv tetap.
 class Monitor {
-  static const intervals = [30, 60, 120, 300];
+  static const intervals = [10, 15, 30, 60, 120, 300];
 
   static Future<bool> on() async {
     final p = await SharedPreferences.getInstance();
@@ -20,7 +20,7 @@ class Monitor {
   static Future<int> interval() async {
     final p = await SharedPreferences.getInstance();
     await p.reload();
-    return p.getInt('mon_iv') ?? 60;
+    return p.getInt('mon_iv') ?? 30;
   }
 
   static Future<void> setInterval(int s) async => (await SharedPreferences.getInstance()).setInt('mon_iv', s);

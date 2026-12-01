@@ -17,7 +17,7 @@ class SignalsPage extends StatefulWidget {
 class _SignalsPageState extends State<SignalsPage> {
   List<SigRule> rules = [];
   bool on = false, smc = false, busy = false, nsOn = true, znOn = false, monOn = false, nwOn = false;
-  int monIv = 60;
+  int monIv = 30;
   int nsMin = 60;
   final code = TextEditingController();
   String iv = '15m';
@@ -153,7 +153,7 @@ class _SignalsPageState extends State<SignalsPage> {
               const Text('Jeda pemeriksaan', style: TextStyle(fontSize: 12)),
               const SizedBox(width: 12),
               DropdownButton<int>(
-                  value: Monitor.intervals.contains(monIv) ? monIv : 60,
+                  value: Monitor.intervals.contains(monIv) ? monIv : 30,
                   items: [
                     for (final s in Monitor.intervals)
                       DropdownMenuItem(value: s, child: Text(s >= 60 ? '${s ~/ 60} menit' : '$s detik'))
