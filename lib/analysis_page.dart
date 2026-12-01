@@ -19,6 +19,7 @@ import 'session.dart';
 import 'decision.dart';
 import 'risk.dart';
 import 'macro.dart';
+import 'news.dart';
 import 'data.dart';
 import 'deriv.dart';
 import 'journal.dart';
@@ -1372,6 +1373,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
             Text(s.setupNote, style: st),
           const SizedBox(height: 6),
           if (su != null && (!isDeriv(loadedCode))) lotBlock(su),
+          if (fx && !isDeriv(loadedCode)) newsBlock(),
           if (fx && !isDeriv(loadedCode)) macroBlock(),
           if (fx && !isDeriv(loadedCode)) sessionBlock(),
           if (fx && !isDeriv(loadedCode))
@@ -1504,6 +1506,59 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
           ),
         ],
       ),
+    );
+  }
+
+  Widget newsBlock() {
+    final now = DateTime.now().toUtc();
+    return FutureBuilder<List<NewsEv>>(
+      future: News.between(now.subtract(const Duration(hours: 2)), now.add(const Duration(hours: 36))),
+      builder: (ctx, snap) {
+        final l = snap.data;
+        if (l == null) return const SizedBox.shrink();
+        final cur = News.currencies(loadedCode);
+        String hm(DateTime t) {
+          final x = t.toLocal();
+          return '${x.hour.toString().padLeft(2, '0')}:${x.minute.toString().padLeft(2, '0')}';
+        }
+
+        String day(DateTime t) {
+          final a = t.toLocal(), b = DateTime.now();
+          if (a.day == b.day && a.month == b.month) return 'Hari ini';
+          final c = b.add(const Duration(days: 1));
+          return a.day == c.day && a.month == c.month ? 'Besok' : '${a.day}/${a.month}';
+        }
+
+        final mine = l.where((e) => cur.contains(e.cur) && e.t.isAfter(now.subtract(const Duration(minutes: 15)))).toList();
+        final nx = mine.isEmpty ? null : mine.first;
+        final mins = nx?.t.difference(now).inMinutes;
+        final title = nx == null
+            ? 'Berita besar: tidak ada untuk ${cur.join('/')} dalam 36 jam'
+            : 'Berita besar: ${nx.cur} ${nx.title} ${mins! <= 0 ? 'baru rilis' : (mins >= 60 ? 'dalam ${mins ~/ 60} j ${mins % 60} mnt' : 'dalam $mins mnt')}';
+        return Theme(
+          data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+          child: ExpansionTile(
+            tilePadding: EdgeInsets.zero,
+            childrenPadding: EdgeInsets.zero,
+            title: Text(title, style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: nx != null && mins! <= 45 ? Colors.amber : null)),
+            children: [
+              Align(
+                alignment: Alignment.centerLeft,
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  if (l.isEmpty) const Text('Tidak ada data kalender (feed gagal diambil atau tidak ada berita berdampak tinggi).', style: TextStyle(fontSize: 12.5)),
+                  for (final e in l)
+                    Text('${cur.contains(e.cur) ? '★' : '•'} ${day(e.t)} ${hm(e.t)} — ${e.cur} ${e.title}',
+                        style: TextStyle(fontSize: 12.5, height: 1.45, color: cur.contains(e.cur) ? Colors.amber : Colors.white70)),
+                  const Text(
+                      '★ = memengaruhi instrumen ini. Jam sesuai HP Anda. Hanya berita berdampak tinggi. Status SIAP & notifikasi zona ditahan 30 menit sebelum sampai 15 menit sesudah rilis. '
+                      'Sumber: feed kalender publik (bisa tertunda atau gagal diambil).',
+                      style: TextStyle(fontSize: 11, color: Colors.white38)),
+                ]),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 

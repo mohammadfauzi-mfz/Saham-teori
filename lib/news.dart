@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -9,7 +10,58 @@ class NewsEv {
 }
 
 /// Kalender ekonomi (berita berdampak tinggi). Sumber: feed publik mingguan; disimpan 3 jam agar hemat data.
+final _nn = FlutterLocalNotificationsPlugin();
+
 class News {
+  static Future<bool> remindOn() async {
+    final p = await SharedPreferences.getInstance();
+    await p.reload();
+    return p.getBool('nw_on') ?? false;
+  }
+
+  static Future<void> setRemind(bool v) async => (await SharedPreferences.getInstance()).setBool('nw_on', v);
+
+  /// Berita berdampak tinggi dalam rentang waktu (urut waktu).
+  static Future<List<NewsEv>> between(DateTime fromUtc, DateTime toUtc) async {
+    final l = (await events()).where((e) => !e.t.isBefore(fromUtc) && e.t.isBefore(toUtc)).toList()..sort((a, b) => a.t.compareTo(b.t));
+    return l;
+  }
+
+  /// Notifikasi pengingat ≤30 menit sebelum berita berdampak tinggi yang memengaruhi [codes] (sekali per berita).
+  static Future<void> remind(Set<String> codes) async {
+    try {
+      if (!await remindOn()) return;
+      final now = DateTime.now().toUtc();
+      final p = await SharedPreferences.getInstance();
+      final seen = (p.getStringList('nw_seen') ?? <String>[]).toList();
+      var init = false;
+      for (final e in await events()) {
+        final m = e.t.difference(now).inMinutes;
+        if (m < 0 || m > 30) continue;
+        final key = '${e.cur}|${e.title}|${e.t.millisecondsSinceEpoch}';
+        if (seen.contains(key)) continue;
+        final aff = codes.where((c) => currencies(c).contains(e.cur)).toList();
+        if (aff.isEmpty) continue;
+        if (!init) {
+          await _nn.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
+          init = true;
+        }
+        final lt = e.t.toLocal();
+        final hm = '${lt.hour.toString().padLeft(2, '0')}:${lt.minute.toString().padLeft(2, '0')}';
+        await _nn.show(
+            7000 + (e.t.millisecondsSinceEpoch ~/ 60000) % 900,
+            'Berita besar ${m <= 1 ? 'sebentar lagi' : '$m menit lagi'}: ${e.cur} ${e.title}',
+            'Rilis $hm (jam HP). Memengaruhi ${aff.take(4).join(', ')}. Spread melebar dan harga bisa loncat; hindari entry baru dan jangan menaruh SL ketat.',
+            const NotificationDetails(
+                android: AndroidNotificationDetails('news_remind', 'Pengingat berita besar',
+                    channelDescription: 'Pengingat sebelum berita ekonomi berdampak tinggi', importance: Importance.high, priority: Priority.high)));
+        seen.add(key);
+      }
+      if (seen.length > 60) seen.removeRange(0, seen.length - 60);
+      await p.setStringList('nw_seen', seen);
+    } catch (_) {}
+  }
+
   static List<NewsEv>? _mem;
   static DateTime? _at;
 

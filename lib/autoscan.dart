@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'data.dart';
+import 'news.dart';
 import 'mtf.dart';
 import 'position.dart';
 import 'signals.dart';
@@ -50,6 +51,7 @@ class AutoScan {
       }
     } catch (_) {}
     await Settings.load();
+    await News.remind(targets.values.map((t) => t[0] as String).toSet());
     try {
       await _sn.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
     } catch (_) {}

@@ -5,6 +5,7 @@ import 'notifier.dart';
 import 'autoscan.dart';
 import 'zonealert.dart';
 import 'monitor.dart';
+import 'news.dart';
 import 'signals.dart';
 
 class SignalsPage extends StatefulWidget {
@@ -15,7 +16,7 @@ class SignalsPage extends StatefulWidget {
 
 class _SignalsPageState extends State<SignalsPage> {
   List<SigRule> rules = [];
-  bool on = false, smc = false, busy = false, nsOn = true, znOn = false, monOn = false;
+  bool on = false, smc = false, busy = false, nsOn = true, znOn = false, monOn = false, nwOn = false;
   int monIv = 60;
   int nsMin = 60;
   final code = TextEditingController();
@@ -32,6 +33,7 @@ class _SignalsPageState extends State<SignalsPage> {
       nsMin = await AutoScan.minScore();
       znOn = await ZoneAlert.on();
       monOn = await Monitor.on();
+      nwOn = await News.remindOn();
       monIv = await Monitor.interval();
       if (mounted) setState(() {});
     }();
@@ -123,6 +125,16 @@ class _SignalsPageState extends State<SignalsPage> {
                     },
                     icon: const Icon(Icons.notifications_active_outlined, size: 18),
                     label: const Text('Tes notifikasi zona'))),
+          SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Pengingat berita besar (30 menit sebelumnya)'),
+              subtitle: const Text('Untuk instrumen di daftar sinyal dan watchlist. Notifikasi zona juga ditahan di sekitar berita besar.'),
+              value: nwOn,
+              onChanged: (v) async {
+                setState(() => nwOn = v);
+                await News.setRemind(v);
+                if (v) await Notifier.requestPermission();
+              }),
           SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Pemantau cepat (layanan latar depan)'),
