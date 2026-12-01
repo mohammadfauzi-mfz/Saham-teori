@@ -18,6 +18,7 @@ import 'smc.dart';
 import 'session.dart';
 import 'decision.dart';
 import 'risk.dart';
+import 'macro.dart';
 import 'data.dart';
 import 'deriv.dart';
 import 'journal.dart';
@@ -68,6 +69,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   DateTime? lastEval;
   String? dayLimit;
   List<LockedPos> locked = [];
+  MacroInfo? macro;
   List<LockedPos> otherPos = []; // posisi/rencana terkunci di instrumen lain
   final eqC = TextEditingController(text: '1000'), rkC = TextEditingController(text: '1');
   int flipN = 0;
@@ -103,6 +105,9 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       if (e != null) eqC.text = e;
       if (r != null) rkC.text = r;
       if (mounted) setState(() {});
+    });
+    fetchMacro().then((m) {
+      if (mounted && m != null) setState(() => macro = m);
     });
     Positions.all().then((l) {
       if (mounted) setState(() => otherPos = l.where((p) => !p.auto).toList());
@@ -1367,7 +1372,15 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
             Text(s.setupNote, style: st),
           const SizedBox(height: 6),
           if (su != null && (!isDeriv(loadedCode))) lotBlock(su),
+          if (fx && !isDeriv(loadedCode)) macroBlock(),
           if (fx && !isDeriv(loadedCode)) sessionBlock(),
+          if (fx && !isDeriv(loadedCode))
+            Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                    onPressed: calibrate,
+                    icon: const Icon(Icons.tune, size: 16),
+                    label: Text(Settings.pxOff.containsKey(loadedCode) ? 'Selaras broker aktif (ubah)' : 'Selaraskan harga dengan broker'))),
           astroBlock(),
           const SizedBox(height: 6),
           const Text(
@@ -1415,10 +1428,11 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     final th = su.buy ? reco?.ratio : recoS?.ratio;
     final d0 = decide(evalSmc, su, session: fs, dayLimit: dayLimit, theory: th);
     final cor = correlatedPos(loadedCode, su.buy, otherPos);
-    final d = cor.isEmpty
-        ? d0
-        : Decision(d0.label, d0.why, d0.level,
-            [...d0.cautions, 'Paparan USD searah dengan ${cor.map((p) => '${p.code} ${p.buy ? 'BUY' : 'SELL'}').join(', ')}: risiko menumpuk, kecilkan lot.']);
+    final extra = <String>[
+      if (cor.isNotEmpty) 'Paparan USD searah dengan ${cor.map((p) => '${p.code} ${p.buy ? 'BUY' : 'SELL'}').join(', ')}: risiko menumpuk, kecilkan lot.',
+      if (macro != null && macro!.support(loadedCode, su.buy) < 0) 'Makro (DXY/imbal hasil) melawan arah ${su.buy ? 'BUY' : 'SELL'} ini.',
+    ];
+    final d = extra.isEmpty ? d0 : Decision(d0.label, d0.why, d0.level, [...d0.cautions, ...extra]);
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(10),
@@ -1491,6 +1505,71 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         ],
       ),
     );
+  }
+
+  Widget macroBlock() {
+    final m = macro;
+    if (m == null || usdSide(loadedCode, true) == 0) return const SizedBox.shrink();
+    const st = TextStyle(fontSize: 12.5, height: 1.45);
+    final sup = smc?.setup == null ? 0 : m.support(loadedCode, smc!.setup!.buy);
+    final bias = m.usdBias > 0 ? 'dolar menguat' : (m.usdBias < 0 ? 'dolar melemah' : 'dolar netral');
+    return Theme(
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: EdgeInsets.zero,
+        title: Text('Makro: $bias${sup == 0 ? '' : (sup > 0 ? ' • searah setup' : ' • melawan setup')}',
+            style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: sup > 0 ? Colors.greenAccent : (sup < 0 ? Colors.amber : null))),
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(m.summary, style: st),
+              Text(
+                  loadedCode.startsWith('X')
+                      ? 'Emas cenderung tertekan saat dolar dan imbal hasil naik, dan terbantu saat keduanya turun.'
+                      : 'Pasangan berkuotasi USD (EURUSD dll.) cenderung turun saat dolar menguat; pasangan berbasis USD (USDJPY dll.) sebaliknya.',
+                  style: st),
+              const Text(
+                  'Hubungan ini hanya kecenderungan umum dan sering putus saat ada berita atau perubahan sentimen. Dipakai sebagai peringatan, tidak mengubah skor.',
+                  style: TextStyle(fontSize: 11, color: Colors.white38)),
+            ]),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> calibrate() async {
+    if (data.isEmpty) return;
+    final off0 = Settings.pxOff[loadedCode] ?? 0;
+    final raw = data.last.c - off0;
+    final c = TextEditingController();
+    final v = await showDialog<double?>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+              title: const Text('Selaraskan dengan broker'),
+              content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text('Harga di aplikasi: ${f0(data.last.c)}${off0 == 0 ? '' : ' (sudah digeser ${off0 >= 0 ? '+' : ''}${off0.toStringAsFixed(2)})'}', style: const TextStyle(fontSize: 13)),
+                const SizedBox(height: 8),
+                TextField(
+                    controller: c,
+                    autofocus: true,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(labelText: 'Harga sekarang di MT5/broker')),
+                const SizedBox(height: 8),
+                const Text('Seluruh candle digeser dengan selisih tetap. Hanya cocok bila selisihnya relatif konstan; ulangi bila mulai melenceng.',
+                    style: TextStyle(fontSize: 11, color: Colors.white54)),
+              ]),
+              actions: [
+                if (off0 != 0) TextButton(onPressed: () => Navigator.pop(ctx, 0.0), child: const Text('Hapus selaras')),
+                TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+                TextButton(onPressed: () => Navigator.pop(ctx, double.tryParse(c.text.trim().replaceAll(',', '.'))), child: const Text('Simpan')),
+              ],
+            ));
+    if (v == null) return;
+    await Settings.setOffset(loadedCode, v == 0.0 && off0 != 0 ? 0 : v - raw);
+    await load();
   }
 
   Widget sessionBlock() {

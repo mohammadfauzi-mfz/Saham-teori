@@ -74,6 +74,7 @@ Future<void> monitorMain(ServiceInstance service) async {
       try {
         await Signals.backgroundCheck();
       } catch (_) {}
+      await Settings.load(); // ikuti perubahan pengaturan (mis. selaras harga broker)
       await AutoScan.run();
       info = 'OK';
     } catch (_) {

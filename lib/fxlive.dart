@@ -234,7 +234,10 @@ class _FxOverlayState extends State<FxOverlay> {
     super.initState();
     OvOpts.load();
     sub = FlutterOverlayWindow.overlayListener.listen(_onData);
-    _restart();
+    // muat pengaturan (termasuk selaras harga broker) sebelum pengambilan data pertama
+    Settings.load().catchError((_) {}).whenComplete(() {
+      if (mounted) _restart();
+    });
   }
 
   @override

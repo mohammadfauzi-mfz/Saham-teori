@@ -51,6 +51,22 @@ class Settings {
     ovStep = ov2 ?? (ov1 != null ? ov1 + 1 : ovStep);
     spread = p.getDouble('s_spread') ?? spread;
     fxSource = p.getString('s_fxsrc') ?? fxSource;
+    try {
+      pxOff = {for (final e in (jsonDecode(p.getString('px_off') ?? '{}') as Map).entries) e.key as String: (e.value as num).toDouble()};
+    } catch (_) {}
+  }
+
+  /// Selisih harga broker − sumber data per instrumen (diisi lewat "Selaraskan dengan broker").
+  static Map<String, double> pxOff = {};
+
+  static Future<void> setOffset(String code, double v) async {
+    if (v == 0) {
+      pxOff.remove(code);
+    } else {
+      pxOff[code] = v;
+    }
+    final p = await SharedPreferences.getInstance();
+    await p.setString('px_off', jsonEncode(pxOff));
   }
 
   static Future<void> save() async {

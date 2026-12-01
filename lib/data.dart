@@ -53,7 +53,7 @@ bool _isPair(String c) => c.length == 6 && _ccy.contains(c.substring(0, 3)) && _
 bool isForex(String c) => isDeriv(c) || c == 'XAUUSD' || c == 'XAGUSD' || c.endsWith('=X') || _isPair(c);
 
 String yahooSym(String code) {
-  if (code.startsWith('^') || code.contains('=')) return code;
+  if (code.startsWith('^') || code.contains('=') || code == 'DX-Y.NYB') return code;
   if (code == 'XAUUSD') return 'GC=F';
   if (code == 'XAGUSD') return 'SI=F';
   if (_isPair(code)) return '$code=X';
@@ -131,6 +131,14 @@ String derivLastErr = '';
 /// Forex & emas: sumber utama Deriv (harga spot hampir real-time, mirip MT5). Yahoo hanya cadangan:
 /// untuk emas Yahoo memakai futures GC=F yang harganya berbeda ±30 poin dari spot dan tertunda.
 Future<List<Candle>> fetchCandles(String code, {String range = '2y', String interval = '1d', bool strict = false}) async {
+  final r = await _fetchCandles0(code, range: range, interval: interval, strict: strict);
+  final off = Settings.pxOff[code];
+  if (off == null || off == 0 || isDeriv(code) || !isForex(code)) return r;
+  // selaraskan dengan harga broker (selisih tetap): geser seluruh candle
+  return [for (final c in r) Candle(c.t, c.o + off, c.h + off, c.l + off, c.c + off, c.v)];
+}
+
+Future<List<Candle>> _fetchCandles0(String code, {String range = '2y', String interval = '1d', bool strict = false}) async {
   if (isDeriv(code)) {
     dataSrc[code] = 'Deriv';
     return fetchDeriv(code, range: range, interval: interval);
