@@ -22,7 +22,14 @@ import 'theories.dart';
 /// hasilnya null supaya dua sumber tidak dicampur dalam satu deret.
 Future<List<Candle>?> mergeRecent(List<Candle> d, String code, String iv, {String? src}) async {
   final rc = isIntraday(iv) ? '1d' : (iv == '1wk' ? '3mo' : '5d');
-  var r = await fetchCandles(code, range: iv == '4h' ? '5d' : rc, interval: iv);
+  List<Candle> r;
+  try {
+    // data awal dari Deriv: tetap Deriv (tanpa jatuh ke Yahoo); gagal = data lama ditahan (hasil null)
+    r = await fetchCandles(code, range: iv == '4h' ? '5d' : rc, interval: iv, strict: src == 'Deriv');
+  } catch (_) {
+    if (src == 'Deriv') return null;
+    rethrow;
+  }
   if (iv == '4h' && r.length > 2) r = r.sublist(1); // bucket pertama dari jendela 5 hari bisa tidak lengkap
   if (src != null && dataSrc[code] != src) return null;
   if (r.isEmpty) return d;
@@ -294,13 +301,13 @@ class _FxOverlayState extends State<FxOverlay> {
         final m = await mergeRecent(d, c0, i0, src: dSrc);
         if (m != null) {
           nd = m;
-        } else if (dataSrc[c0] == 'Deriv') {
+        } else if (dSrc == 'Yahoo' && dataSrc[c0] == 'Deriv') {
           // sebelumnya data cadangan (Yahoo), sekarang Deriv pulih: muat ulang penuh dari Deriv
           nd = await fetchCandles(c0, range: rangeFor(i0), interval: i0);
           dSrc = dataSrc[c0];
         } else {
           nd = d; // Deriv gagal sementara: pertahankan data lama, jangan campur dengan Yahoo
-          warn = 'Deriv gagal, data tertahan';
+          warn = 'Deriv gagal, data tertahan${derivLastErr.isEmpty ? '' : ' (${derivLastErr.length > 40 ? derivLastErr.substring(0, 40) : derivLastErr})'}';
         }
       }
       if (c0 != code || i0 != iv) {

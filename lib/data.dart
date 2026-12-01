@@ -125,17 +125,19 @@ const _frxOk = {
   'NZDJPY', 'XAUUSD', 'XAGUSD',
 };
 DateTime? _frxDownUntil;
+/// Pesan kegagalan Deriv terakhir (untuk ditampilkan saat data tertahan).
+String derivLastErr = '';
 
 /// Forex & emas: sumber utama Deriv (harga spot hampir real-time, mirip MT5). Yahoo hanya cadangan:
 /// untuk emas Yahoo memakai futures GC=F yang harganya berbeda ±30 poin dari spot dan tertunda.
-Future<List<Candle>> fetchCandles(String code, {String range = '2y', String interval = '1d'}) async {
+Future<List<Candle>> fetchCandles(String code, {String range = '2y', String interval = '1d', bool strict = false}) async {
   if (isDeriv(code)) {
     dataSrc[code] = 'Deriv';
     return fetchDeriv(code, range: range, interval: interval);
   }
   if (Settings.fxSource == 'deriv' &&
       _frxOk.contains(code) &&
-      (_frxDownUntil == null || DateTime.now().isAfter(_frxDownUntil!))) {
+      (strict || _frxDownUntil == null || DateTime.now().isAfter(_frxDownUntil!))) {
     try {
       final sym = 'frx$code';
       // muat penuh bila ini pemuatan utama (range = bawaan timeframe), ringkas bila hanya menyegarkan candle terbaru
@@ -148,8 +150,10 @@ Future<List<Candle>> fetchCandles(String code, {String range = '2y', String inte
         dataSrc[code] = 'Deriv';
         return r;
       }
-    } catch (_) {
+    } catch (e) {
+      derivLastErr = '$e'.replaceFirst('Exception: ', '');
       _frxDownUntil = DateTime.now().add(const Duration(seconds: 45)); // jangan menunggu timeout terus-menerus; coba lagi sebentar lagi
+      if (strict) rethrow; // pemanggil ingin tetap di Deriv: jangan jatuh ke Yahoo
     }
   }
   dataSrc[code] = 'Yahoo';

@@ -137,11 +137,11 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       final nd = await mergeRecent(data, c, iv, src: loadedSrc);
       if (nd == null) {
         // sumber data berganti (mis. Deriv gagal lalu Yahoo): jangan campur, pertahankan data lama
-        if (dataSrc[c] == 'Deriv') {
+        if (loadedSrc == 'Yahoo' && dataSrc[c] == 'Deriv') {
           await load(); // Deriv pulih setelah data awal dari cadangan: muat ulang penuh
           return;
         }
-        if (mounted) setState(() => autoErr = 'Deriv gagal sementara, data tertahan');
+        if (mounted) setState(() => autoErr = 'Deriv gagal sementara, data tertahan${derivLastErr.isEmpty ? '' : ' ($derivLastErr)'}');
         return;
       }
       if (!mounted || c != loadedCode || iv != interval || nd.length < 80) return;
