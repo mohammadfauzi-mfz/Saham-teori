@@ -15,6 +15,7 @@ import 'help_page.dart';
 import 'fxlive.dart';
 import 'service.dart';
 import 'smc.dart';
+import 'session.dart';
 import 'data.dart';
 import 'deriv.dart';
 import 'journal.dart';
@@ -1348,6 +1349,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
           ] else
             Text(s.setupNote, style: st),
           const SizedBox(height: 6),
+          if (fx && !isDeriv(loadedCode)) sessionBlock(),
           astroBlock(),
           const SizedBox(height: 6),
           const Text(
@@ -1386,6 +1388,44 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
           FilledButton.tonalIcon(onPressed: () => lockSetup(a), icon: const Icon(Icons.lock_outline, size: 18), label: const Text('Kunci setup')),
         ]),
       ]),
+    );
+  }
+
+  Widget sessionBlock() {
+    const st = TextStyle(fontSize: 12.5, height: 1.45);
+    final fs = fxSession(loadedCode, DateTime.now());
+    final c = fs.penalty > 0 ? Colors.amber : (fs.quality == 'Sangat ramai' ? Colors.greenAccent : Colors.lightGreenAccent);
+    return Theme(
+      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+      child: ExpansionTile(
+        tilePadding: EdgeInsets.zero,
+        childrenPadding: EdgeInsets.zero,
+        title: Row(children: [
+          const Text('Sesi pasar: ', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+          Flexible(child: Text(fs.short, style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: c))),
+        ]),
+        children: [
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(fs.detail, style: st),
+              const SizedBox(height: 4),
+              Text('Saran: ${fs.tip}', style: st),
+              const SizedBox(height: 4),
+              Text('Berikutnya: ${fs.next}', style: st),
+              if (fs.penalty > 0) Text('Skor setup dikurangi ${fs.penalty} karena sesi ini.', style: const TextStyle(fontSize: 12, color: Colors.amber)),
+              const SizedBox(height: 6),
+              Text('Jadwal hari ini (jam di HP Anda, ${fs.summer ? 'musim panas' : 'musim dingin'}):', style: const TextStyle(fontSize: 12, color: Colors.white70)),
+              for (final r in fs.table) Text('• ${r[0]}: ${r[1]}', style: st),
+              const SizedBox(height: 4),
+              const Text(
+                  'Pola sesi (sapuan high/low Asia saat London, killzone) adalah kebiasaan umum yang diajarkan ICT, bukan hukum pasti, '
+                  'dan belum terbukti unggul secara statistik di aplikasi ini. Batas musim panas/dingin dihitung per bulan (±1 minggu di bulan Maret/Oktober bisa meleset).',
+                  style: TextStyle(fontSize: 11, color: Colors.white38)),
+            ]),
+          ),
+        ],
+      ),
     );
   }
 

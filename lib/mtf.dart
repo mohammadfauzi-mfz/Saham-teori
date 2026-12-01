@@ -4,6 +4,7 @@ import 'learner.dart';
 import 'news.dart';
 import 'deriv.dart';
 import 'smc.dart';
+import 'session.dart';
 import 'store.dart';
 
 final _htfC = <String, List<Object>>{}; // [waktu, HtfTrend]
@@ -72,10 +73,10 @@ MarketCtx marketContext(String code, List<Candle> d, String iv) {
       closed = true;
       notes.add('Pasar forex/emas sedang tutup (akhir pekan): harga di chart = penutupan Jumat, setup belum bisa dieksekusi.');
     } else if (isIntraday(iv)) {
-      final asia = code.contains('JPY') || code.contains('AUD') || code.contains('NZD');
-      if (h >= 21 || (h < 7 && !asia)) {
-        pen += 10;
-        notes.add('Di luar jam ramai London/New York (sepi, spread melebar): sinyal kurang andal.');
+      final fs = fxSession(code, now);
+      if (fs.penalty > 0) {
+        pen += fs.penalty;
+        notes.add('Sesi ${fs.name} (${fs.quality}): ${fs.detail} Sinyal kurang andal.');
       }
     }
     final usd = code.contains('USD') || code.startsWith('XAU');

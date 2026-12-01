@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'data.dart';
+import 'deriv.dart';
+import 'session.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'indicators.dart';
 import 'journal.dart';
@@ -76,6 +78,7 @@ class OvOpts {
     'notes': 'Peringatan pasar (sesi/berita/volatilitas)',
     'reco': 'Kondisi rekomendasi (Kuat/Netral/Lemah)',
     'levels': 'Level PDH/PDL/Asia',
+    'sesi': 'Sesi pasar (London/NY) & kualitasnya',
     'pos': 'Posisi terkunci (R berjalan)',
     'limit': 'Batas rugi harian',
   };
@@ -490,6 +493,11 @@ class _FxOverlayState extends State<FxOverlay> {
         for (final n in e.notes.take(2)) {
           add(t('⚠ $n', Colors.amber, size: 10), 2.5);
         }
+      }
+      if (o.contains('sesi') && isForex(code) && !isDeriv(code)) {
+        final fs = fxSession(code, DateTime.now());
+        add(t('🕒 ${fs.short}', fs.penalty > 0 ? Colors.amber : Colors.lightGreenAccent, size: 10), 2.5);
+        add(t(fs.next, Colors.white54, size: 9), 1);
       }
       if (o.contains('levels') && s.sm != null && s.sm!.lvls.isNotEmpty) {
         add(t(s.sm!.lvls.map((l) => '${l.tag} ${f0(l.p)}${l.swept ? '✓' : ''}').join(' • '), Colors.orangeAccent, size: 10), 2.5);
