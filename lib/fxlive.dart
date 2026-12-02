@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:android_intent_plus/android_intent.dart';
+import 'package:android_intent_plus/flag.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -367,6 +369,18 @@ class _FxOverlayState extends State<FxOverlay> {
     if (mounted) setState(() {});
   }
 
+  /// Buka aplikasi lain dari jendela melayang (butuh izin tampil di atas aplikasi lain, sudah dipakai jendela ini).
+  Future<void> _openApp(String pkg) async {
+    try {
+      await AndroidIntent(
+              action: 'android.intent.action.MAIN',
+              category: 'android.intent.category.LAUNCHER',
+              package: pkg,
+              flags: [Flag.FLAG_ACTIVITY_NEW_TASK])
+          .launch();
+    } catch (_) {}
+  }
+
   @override
   Widget build(BuildContext context) {
     priceDec = decFor(code);
@@ -559,6 +573,17 @@ class _FxOverlayState extends State<FxOverlay> {
                   width: 232,
                   child: Column(key: colKey, crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                     Row(children: [
+                      InkWell(
+                          onTap: () => _openApp('com.fauzi.saham_teori'),
+                          child: const Padding(
+                              padding: EdgeInsets.only(right: 5),
+                              child: Icon(Icons.candlestick_chart, size: 16, color: Colors.tealAccent))),
+                      if (Settings.tradeApp.isNotEmpty)
+                        InkWell(
+                            onTap: () => _openApp(Settings.tradeApp),
+                            child: const Padding(
+                                padding: EdgeInsets.only(right: 6),
+                                child: Icon(Icons.open_in_new, size: 16, color: Colors.lightBlueAccent))),
                       Expanded(
                           child: Text('$code · ${tfLabel(iv)}',
                               style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.white))),

@@ -694,6 +694,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       'Spread broker (satuan harga, mis. emas 0.3)'
     ];
     var pick = Settings.fxSource;
+    final tc = TextEditingController(text: Settings.tradeApp);
     final ok = await showDialog<bool>(
         context: context,
         builder: (_) => AlertDialog(
@@ -720,6 +721,26 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                             DropdownMenuItem(value: 'yahoo', child: Text('Yahoo (futures, tertunda)')),
                           ],
                           onChanged: (v) => set(() => pick = v ?? pick))),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: tc,
+                    autocorrect: false,
+                    decoration: const InputDecoration(
+                        labelText: 'Aplikasi trading untuk pintasan (nama paket)',
+                        helperText: 'Muncul sebagai ikon kecil di kiri atas indikator melayang. Kosongkan untuk menyembunyikan.',
+                        helperMaxLines: 3,
+                        isDense: true,
+                        border: OutlineInputBorder()),
+                  ),
+                  Wrap(spacing: 6, children: [
+                    for (final a in const [
+                      ['MT5', 'net.metaquotes.metatrader5'],
+                      ['MT4', 'net.metaquotes.metatrader4'],
+                      ['Deriv', 'com.deriv.app'],
+                      ['cTrader', 'com.spotware.ct'],
+                    ])
+                      ActionChip(label: Text(a[0], style: const TextStyle(fontSize: 12)), onPressed: () => tc.text = a[1]),
+                  ]),
                 ]),
               ),
               actions: [
@@ -729,6 +750,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
             ));
     if (ok != true) return;
     Settings.fxSource = pick;
+    Settings.tradeApp = tc.text.trim();
     double g(int k, double def) => double.tryParse(cs[k].text.trim().replaceAll(',', '.')) ?? def;
     Settings.swing = (g(0, 5) / 100).clamp(0.02, 0.2).toDouble();
     Settings.stopAtr = g(1, 1).clamp(0.5, 5.0).toDouble();

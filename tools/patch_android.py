@@ -58,7 +58,7 @@ else:
 m = manifest.read_text()
 perms = ''.join('    <uses-permission android:name="android.permission.%s"/>\n' % p for p in
                 ['INTERNET', 'POST_NOTIFICATIONS', 'REQUEST_INSTALL_PACKAGES', 'RECEIVE_BOOT_COMPLETED', 'WAKE_LOCK',
-                 'SYSTEM_ALERT_WINDOW', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_SPECIAL_USE'])
+                 'SYSTEM_ALERT_WINDOW', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_SPECIAL_USE', 'QUERY_ALL_PACKAGES'])
 m = m.replace('<application', perms + '    <application', 1)
 if 'xmlns:tools' not in m:
     m = m.replace('<manifest ', '<manifest xmlns:tools="http://schemas.android.com/tools" ', 1)
