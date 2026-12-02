@@ -104,7 +104,7 @@ class Signals {
         final cur = x.verdict;
         if (prev != null && cur != prev && cur != 'NETRAL') {
           if (indOn) await _show(id++, r, '🔔 SINYAL INDIKATOR ${cur == 'BUY' ? '🟢' : '🔴'} $cur ${r.code} ${tfLabel(r.iv)}',
-              '${(cur == 'BUY' ? x.buyPlan : x.sellPlan).isEmpty ? 'Entry: tidak ada rekomendasi' : (cur == 'BUY' ? x.buyPlan : x.sellPlan)} • ${x.bull}/${x.total} teori • sebelumnya $prev');
+              '${(cur == 'BUY' ? x.buyPlan : x.sellPlan).isEmpty ? 'Entry: tidak ada rekomendasi' : (cur == 'BUY' ? x.buyPlan : x.sellPlan)} • ${cur == 'BUY' ? x.bull : x.total - x.bull}/${x.total} teori (${(cur == 'BUY' ? x.bull : x.total - x.bull) / x.total >= 0.6 ? 'Kuat' : 'Netral'}) • sebelumnya $prev');
         }
         state[r.key] = cur;
         if (r.smc) {

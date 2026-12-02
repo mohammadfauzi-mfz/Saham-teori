@@ -42,6 +42,20 @@ class ZoneAlert {
     return p.getBool('zn_on') ?? false;
   }
 
+  /// Level minimal notifikasi zona: 0 = semua (Lemah+), 1 = Netral+, 2 = Kuat saja. Level = dukungan teori: ≥60% Kuat, ≥35% Netral, selain itu Lemah.
+  static Future<int> minLevel() async {
+    final p = await SharedPreferences.getInstance();
+    await p.reload();
+    return p.getInt('zn_lv') ?? 0;
+  }
+
+  static Future<void> setMinLevel(int v) async => (await SharedPreferences.getInstance()).setInt('zn_lv', v);
+
+  static int levelOf(ZoneInfo z) {
+    final r = z.total == 0 ? 0.0 : z.score / z.total;
+    return r >= 0.6 ? 2 : (r >= 0.35 ? 1 : 0);
+  }
+
   /// Notifikasi percobaan untuk memastikan izin dan saluran notifikasi bekerja.
   static Future<bool> test() async {
     try {
@@ -135,7 +149,8 @@ class ZoneAlert {
       } catch (_) {}
       if (!ok) return;
     }
-    final zs = zones(code, d, iv).where((z) => z.touched).toList();
+    final lv = await minLevel();
+    final zs = zones(code, d, iv).where((z) => z.touched && levelOf(z) >= lv).toList();
     if (zs.isEmpty) return;
     final p = await SharedPreferences.getInstance();
     final seen = <String, dynamic>{};
@@ -156,8 +171,8 @@ class ZoneAlert {
         await _np.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
         await _np.show(
             7000 + (k.hashCode & 0xfff),
-            '📍 ZONA ${z.buy ? 'BELI' : 'JUAL'} ${z.buy ? '🟢' : '🔴'} $code ${tfLabel(iv)} tersentuh',
-            'Zona ${f(z.lo)}–${f(z.hi)} • Ideal ${f(z.ideal)} • SL ${f(z.stop)} • TP1 ${f(z.t1)} • TP2 ${f(z.t2)}',
+            '📍 ZONA ${z.buy ? 'BELI' : 'JUAL'} ${z.label.toUpperCase()} ${z.buy ? '🟢' : '🔴'} $code ${tfLabel(iv)}',
+            'Zona ${f(z.lo)}–${f(z.hi)} • Ideal ${f(z.ideal)} • SL ${f(z.stop)} • TP1 ${f(z.t1)} • TP2 ${f(z.t2)} • ${z.score}/${z.total}',
             const NotificationDetails(
                 android: AndroidNotificationDetails('zone_touch', 'Zona beli/jual tersentuh',
                     channelDescription: 'Harga menyentuh zona beli/jual dari Rekomendasi & zona',

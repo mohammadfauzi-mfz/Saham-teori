@@ -17,6 +17,7 @@ class SignalsPage extends StatefulWidget {
 class _SignalsPageState extends State<SignalsPage> {
   List<SigRule> rules = [];
   bool on = false, smc = false, busy = false, nsOn = true, znOn = false, monOn = false, nwOn = false, indOn = true;
+  int znLv = 0;
   int monIv = 30;
   List<String> monT = [];
   Map<String, int> monPer = {};
@@ -37,6 +38,7 @@ class _SignalsPageState extends State<SignalsPage> {
       monOn = await Monitor.on();
       nwOn = await News.remindOn();
       indOn = await Signals.indOn();
+      znLv = await ZoneAlert.minLevel();
       monIv = await Monitor.interval();
       monT = (await AutoScan.targetMap()).keys.toList()..sort();
       monPer = await Monitor.perKey();
@@ -117,6 +119,21 @@ class _SignalsPageState extends State<SignalsPage> {
                 await ZoneAlert.setOn(v);
                 if (v) await Notifier.requestPermission();
               }),
+          if (znOn)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                const Text('Level minimal zona', style: TextStyle(fontSize: 12)),
+                for (final e in const ['Semua', 'Netral+', 'Kuat saja'].asMap().entries)
+                  ChoiceChip(
+                      label: Text(e.value, style: const TextStyle(fontSize: 12)),
+                      selected: znLv == e.key,
+                      onSelected: (_) async {
+                        setState(() => znLv = e.key);
+                        await ZoneAlert.setMinLevel(e.key);
+                      }),
+              ]),
+            ),
           if (znOn)
             Align(
                 alignment: Alignment.centerLeft,
