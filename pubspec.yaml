@@ -18,7 +18,8 @@ dependencies:
   android_alarm_manager_plus: ^4.0.4
   flutter_overlay_window: ^1.0.2
   flutter_background_service: ^5.1.0
-  android_intent_plus: ^5.0.0
+  app_launcher:
+    path: packages/app_launcher
 
 dev_dependencies:
   flutter_launcher_icons: ^0.14.3

@@ -1,6 +1,5 @@
 import 'dart:async';
-import 'package:android_intent_plus/android_intent.dart';
-import 'package:android_intent_plus/flag.dart';
+import 'package:app_launcher/app_launcher.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -301,6 +300,16 @@ class _FxOverlayState extends State<FxOverlay> {
     busy = true;
     final c0 = code, i0 = iv;
     try {
+      // ikuti perubahan aplikasi trading pintasan yang diatur di aplikasi utama
+      final sp = await SharedPreferences.getInstance();
+      await sp.reload();
+      final ta = sp.getString('s_tapp') ?? '';
+      if (ta != Settings.tradeApp) {
+        Settings.tradeApp = ta;
+        if (mounted) setState(() {});
+      }
+    } catch (_) {}
+    try {
       List<Candle> nd;
       String? warn;
       if (d.isEmpty) {
@@ -371,14 +380,7 @@ class _FxOverlayState extends State<FxOverlay> {
 
   /// Buka aplikasi lain dari jendela melayang (butuh izin tampil di atas aplikasi lain, sudah dipakai jendela ini).
   Future<void> _openApp(String pkg) async {
-    try {
-      await AndroidIntent(
-              action: 'android.intent.action.MAIN',
-              category: 'android.intent.category.LAUNCHER',
-              package: pkg,
-              flags: [Flag.FLAG_ACTIVITY_NEW_TASK])
-          .launch();
-    } catch (_) {}
+    await AppLauncher.open(pkg);
   }
 
   @override
@@ -574,7 +576,7 @@ class _FxOverlayState extends State<FxOverlay> {
                   child: Column(key: colKey, crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
                     Row(children: [
                       InkWell(
-                          onTap: () => _openApp('com.fauzi.saham_teori'),
+                          onTap: () => _openApp(''),
                           child: const Padding(
                               padding: EdgeInsets.only(right: 5),
                               child: Icon(Icons.candlestick_chart, size: 16, color: Colors.tealAccent))),
