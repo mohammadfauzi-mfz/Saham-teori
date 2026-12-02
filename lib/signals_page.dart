@@ -16,7 +16,7 @@ class SignalsPage extends StatefulWidget {
 
 class _SignalsPageState extends State<SignalsPage> {
   List<SigRule> rules = [];
-  bool on = false, smc = false, busy = false, nsOn = true, znOn = false, monOn = false, nwOn = false;
+  bool on = false, smc = false, busy = false, nsOn = true, znOn = false, monOn = false, nwOn = false, indOn = true;
   int monIv = 30;
   List<String> monT = [];
   Map<String, int> monPer = {};
@@ -36,6 +36,7 @@ class _SignalsPageState extends State<SignalsPage> {
       znOn = await ZoneAlert.on();
       monOn = await Monitor.on();
       nwOn = await News.remindOn();
+      indOn = await Signals.indOn();
       monIv = await Monitor.interval();
       monT = (await AutoScan.targetMap()).keys.toList()..sort();
       monPer = await Monitor.perKey();
@@ -129,6 +130,15 @@ class _SignalsPageState extends State<SignalsPage> {
                     },
                     icon: const Icon(Icons.notifications_active_outlined, size: 18),
                     label: const Text('Tes notifikasi zona'))),
+          SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Notifikasi sinyal indikator (BUY/SELL berubah)'),
+              subtitle: const Text('Hanya kesimpulan teori, bukan setup entry. Matikan bila hanya ingin notifikasi setup dan zona.'),
+              value: indOn,
+              onChanged: (v) async {
+                setState(() => indOn = v);
+                await Signals.setIndOn(v);
+              }),
           SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Pengingat berita besar (30 menit sebelumnya)'),

@@ -15,6 +15,7 @@ const _alarmId = 7001;
 @pragma('vm:entry-point')
 Future<void> backgroundTarget() async {
   DartPluginRegistrant.ensureInitialized();
+  bgStrict = true;
   try {
     await Notifier.backgroundCheck();
   } catch (_) {}

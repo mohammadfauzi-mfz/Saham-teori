@@ -63,6 +63,8 @@ class Signals {
 
   static Future<bool> on() async => (await _p()).getBool('sg_on') ?? false;
   static Future<void> setOn(bool v) async => (await SharedPreferences.getInstance()).setBool('sg_on', v);
+  static Future<bool> indOn() async => (await _p()).getBool('sg_ind') ?? true;
+  static Future<void> setIndOn(bool v) async => (await SharedPreferences.getInstance()).setBool('sg_ind', v);
 
   static Future<List<SigRule>> rules() async {
     final s = (await _p()).getString('sg_rules');
@@ -81,6 +83,7 @@ class Signals {
     await _np.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
     final p = await SharedPreferences.getInstance();
     final state = Map<String, dynamic>.from(jsonDecode(p.getString('sg_state') ?? '{}') as Map);
+    final indOn = p.getBool('sg_ind') ?? true;
     var id = 2000;
     for (final r in rs) {
       if (only != null && !only.contains(r.key)) continue;
@@ -89,7 +92,7 @@ class Signals {
         final prev = state[r.key] as String?;
         final cur = x.verdict;
         if (prev != null && cur != prev && cur != 'NETRAL') {
-          await _show(id++, r, '${cur == 'BUY' ? '🟢' : '🔴'} $cur ${r.code} ${tfLabel(r.iv)}',
+          if (indOn) await _show(id++, r, '🔔 SINYAL INDIKATOR ${cur == 'BUY' ? '🟢' : '🔴'} $cur ${r.code} ${tfLabel(r.iv)}',
               'Harga ${x.price.toStringAsFixed(decFor(r.code))} • ${x.bull}/${x.total} teori • sebelumnya $prev');
         }
         state[r.key] = cur;
@@ -97,7 +100,7 @@ class Signals {
           final sk = 'smc:${r.key}';
           final prevS = state[sk] as String? ?? '';
           if (x.smcKey.isNotEmpty && x.smcKey != prevS && state.containsKey(sk)) {
-            await _show(id++, r, '${x.smcKey.startsWith('B') ? '🟢 BUY' : '🔴 SELL'} ${r.code} ${tfLabel(r.iv)} • SIAP', x.smcText);
+            await _show(id++, r, '✅ SIAP ${x.smcKey.startsWith('B') ? '🟢 BUY' : '🔴 SELL'} ${r.code} ${tfLabel(r.iv)}', x.smcText);
           }
           state[sk] = x.smcKey;
         }

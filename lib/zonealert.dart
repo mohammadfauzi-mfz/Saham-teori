@@ -156,7 +156,7 @@ class ZoneAlert {
         await _np.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
         await _np.show(
             7000 + (k.hashCode & 0xfff),
-            '${z.buy ? '🟢' : '🔴'} ZONA ${z.buy ? 'BELI' : 'JUAL'} $code ${tfLabel(iv)} tersentuh',
+            '📍 ZONA ${z.buy ? 'BELI' : 'JUAL'} ${z.buy ? '🟢' : '🔴'} $code ${tfLabel(iv)} tersentuh',
             'Zona ${f(z.lo)}–${f(z.hi)} • Ideal ${f(z.ideal)} • SL ${f(z.stop)} • TP1 ${f(z.t1)} • TP2 ${f(z.t2)}',
             const NotificationDetails(
                 android: AndroidNotificationDetails('zone_touch', 'Zona beli/jual tersentuh',

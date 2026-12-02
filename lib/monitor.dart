@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'autoscan.dart';
+import 'data.dart';
 import 'signals.dart';
 import 'store.dart';
 
@@ -77,6 +78,7 @@ class Monitor {
 @pragma('vm:entry-point')
 Future<void> monitorMain(ServiceInstance service) async {
   DartPluginRegistrant.ensureInitialized();
+  bgStrict = true;
   var stop = false;
   service.on('stop').listen((_) {
     stop = true;

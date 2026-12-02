@@ -98,11 +98,11 @@ class AutoScan {
         final plan = 'Entry ${f(u.entry)} • SL ${f(u.sl)} • TP1 ${f(u.tp1)} • TP2 ${f(u.tp2)} • RR 1:${u.rr.toStringAsFixed(1)}';
         final id = 4000 + (key.hashCode & 0xfff);
         if (st == null && (e.score ?? 0) >= minSc && e.status != 'PASAR TUTUP' && e.status != 'BENTROK HTF' && e.status != 'TAHAN: BERITA') {
-          await _show(id, '$dot $side $code ${tfLabel(iv)} • baru (skor ${e.score})', '$plan • ${u.buy ? 'Buy Limit' : 'Sell Limit'} • ${e.status}');
+          await _show(id, '⏳ SETUP BARU $dot $side $code ${tfLabel(iv)} (skor ${e.score})', '$plan • ${u.buy ? 'Buy Limit' : 'Sell Limit'} • ${e.status}');
           seen[key] = ['new', nowMs];
         }
         if (e.status == 'SIAP' && st != 'siap' && !smcRules.contains('$code|$iv')) {
-          await _show(id + 5000, '$dot $side $code ${tfLabel(iv)} • SIAP', plan);
+          await _show(id + 5000, '✅ SIAP $dot $side $code ${tfLabel(iv)}', plan);
           seen[key] = ['siap', nowMs];
         }
       } catch (_) {}

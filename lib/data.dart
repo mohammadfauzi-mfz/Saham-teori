@@ -125,6 +125,9 @@ const _frxOk = {
   'NZDJPY', 'XAUUSD', 'XAGUSD',
 };
 DateTime? _frxDownUntil;
+
+/// True di isolate latar belakang (notifikasi): forex/emas TIDAK boleh jatuh ke Yahoo (futures ±30 poin dari spot), lebih baik tidak ada notifikasi daripada angka salah.
+bool bgStrict = false;
 /// Pesan kegagalan Deriv terakhir (untuk ditampilkan saat data tertahan).
 String derivLastErr = '';
 
@@ -143,9 +146,10 @@ Future<List<Candle>> _fetchCandles0(String code, {String range = '2y', String in
     dataSrc[code] = 'Deriv';
     return fetchDeriv(code, range: range, interval: interval);
   }
+  final st = strict || bgStrict;
   if (Settings.fxSource == 'deriv' &&
       _frxOk.contains(code) &&
-      (strict || _frxDownUntil == null || DateTime.now().isAfter(_frxDownUntil!))) {
+      (st || _frxDownUntil == null || DateTime.now().isAfter(_frxDownUntil!))) {
     try {
       final sym = 'frx$code';
       // muat penuh bila ini pemuatan utama (range = bawaan timeframe), ringkas bila hanya menyegarkan candle terbaru
@@ -161,7 +165,7 @@ Future<List<Candle>> _fetchCandles0(String code, {String range = '2y', String in
     } catch (e) {
       derivLastErr = '$e'.replaceFirst('Exception: ', '');
       _frxDownUntil = DateTime.now().add(const Duration(seconds: 45)); // jangan menunggu timeout terus-menerus; coba lagi sebentar lagi
-      if (strict) rethrow; // pemanggil ingin tetap di Deriv: jangan jatuh ke Yahoo
+      if (st) rethrow; // pemanggil ingin tetap di Deriv: jangan jatuh ke Yahoo
     }
   }
   dataSrc[code] = 'Yahoo';

@@ -217,7 +217,7 @@ class Positions {
           if (p.auto) continue;
           await _pp.show(
               id++,
-              '${p.buy ? '🟢 BUY' : '🔴 SELL'} ${p.code} ${tfLabel(p.iv)} • ${p.status}',
+              '📌 ${p.buy ? '🟢 BUY' : '🔴 SELL'} ${p.code} ${tfLabel(p.iv)} • ${p.status}',
               msg(p),
               const NotificationDetails(
                   android: AndroidNotificationDetails('positions', 'Posisi terkunci',
