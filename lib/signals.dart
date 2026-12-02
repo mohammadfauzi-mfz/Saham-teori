@@ -24,7 +24,8 @@ class SigResult {
   final int bull, total;
   final double price;
   final String smcKey, smcText;
-  SigResult(this.verdict, this.bull, this.total, this.price, this.smcKey, this.smcText);
+  final String buyPlan, sellPlan; // 'Entry … • SL … • TP1 …' dari rekomendasi
+  SigResult(this.verdict, this.bull, this.total, this.price, this.smcKey, this.smcText, {this.buyPlan = '', this.sellPlan = ''});
 }
 
 /// Hitung sinyal terkini untuk satu kode & timeframe (BUY jika >=60% teori hijau, SELL jika <=40%).
@@ -34,7 +35,17 @@ Future<SigResult> evalSignal(String code, String iv, {bool smc = false}) async {
   final fx = isForex(code);
   priceDec = decFor(code);
   swingOverride = (fx || isIntraday(iv)) ? autoSwing(d) : 0;
-  final s = analyze(d, Indicators(d), Fund(), forex: fx);
+  final ind = Indicators(d);
+  final s = analyze(d, ind, Fund(), forex: fx);
+  var buyPlan = '', sellPlan = '';
+  try {
+    final lr = recommend(d, ind, s);
+    buyPlan = 'Entry ${f0(lr.ideal)} • SL ${f0(lr.stop)} • TP1 ${f0(lr.t1)}';
+    if (fx) {
+      final sr = recommendShort(d, ind, s);
+      sellPlan = 'Entry ${f0(sr.ideal)} • SL ${f0(sr.stop)} • TP1 ${f0(sr.t1)}';
+    }
+  } catch (_) {}
   swingOverride = 0;
   final bull = s.where((e) => e.ok).length;
   final r = s.isEmpty ? 0.5 : bull / s.length;
@@ -49,7 +60,7 @@ Future<SigResult> evalSignal(String code, String iv, {bool smc = false}) async {
       txt = 'Entry ${f0(u.entry)} • SL ${f0(u.sl)} • TP1 ${f0(u.tp1)} • TP2 ${f0(u.tp2)} • skor ${e.score}';
     }
   }
-  return SigResult(v, bull, s.length, d.last.c, key, txt);
+  return SigResult(v, bull, s.length, d.last.c, key, txt, buyPlan: buyPlan, sellPlan: sellPlan);
 }
 
 final FlutterLocalNotificationsPlugin _np = FlutterLocalNotificationsPlugin();
@@ -93,7 +104,7 @@ class Signals {
         final cur = x.verdict;
         if (prev != null && cur != prev && cur != 'NETRAL') {
           if (indOn) await _show(id++, r, '🔔 SINYAL INDIKATOR ${cur == 'BUY' ? '🟢' : '🔴'} $cur ${r.code} ${tfLabel(r.iv)}',
-              'Harga ${x.price.toStringAsFixed(decFor(r.code))} • ${x.bull}/${x.total} teori • sebelumnya $prev');
+              '${(cur == 'BUY' ? x.buyPlan : x.sellPlan).isEmpty ? 'Entry: tidak ada rekomendasi' : (cur == 'BUY' ? x.buyPlan : x.sellPlan)} • ${x.bull}/${x.total} teori • sebelumnya $prev');
         }
         state[r.key] = cur;
         if (r.smc) {
