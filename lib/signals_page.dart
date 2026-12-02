@@ -6,6 +6,7 @@ import 'autoscan.dart';
 import 'zonealert.dart';
 import 'monitor.dart';
 import 'news.dart';
+import 'near.dart';
 import 'signals.dart';
 
 class SignalsPage extends StatefulWidget {
@@ -18,6 +19,7 @@ class _SignalsPageState extends State<SignalsPage> {
   List<SigRule> rules = [];
   bool on = false, smc = false, busy = false, nsOn = true, znOn = false, monOn = false, nwOn = false, indOn = true;
   int znLv = 0;
+  double nrLim = 1.0;
   int monIv = 30;
   List<String> monT = [];
   Map<String, int> monPer = {};
@@ -39,6 +41,7 @@ class _SignalsPageState extends State<SignalsPage> {
       nwOn = await News.remindOn();
       indOn = await Signals.indOn();
       znLv = await ZoneAlert.minLevel();
+      nrLim = await NearGate.lim();
       monIv = await Monitor.interval();
       monT = (await AutoScan.targetMap()).keys.toList()..sort();
       monPer = await Monitor.perKey();
@@ -147,6 +150,21 @@ class _SignalsPageState extends State<SignalsPage> {
                     },
                     icon: const Icon(Icons.notifications_active_outlined, size: 18),
                     label: const Text('Tes notifikasi zona'))),
+          const Padding(
+              padding: EdgeInsets.only(top: 6),
+              child: Text('Jarak notifikasi ke entry/zona', style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold))),
+          const Text('Berlaku untuk setup baru, SIAP, sinyal indikator, dan zona. Notifikasi baru dikirim bila harga menyentuh atau sudah dekat.',
+              style: TextStyle(fontSize: 11, color: Colors.white54)),
+          Wrap(spacing: 8, children: [
+            for (var i = 0; i < NearGate.options.length; i++)
+              ChoiceChip(
+                  label: Text(NearGate.names[i], style: const TextStyle(fontSize: 12)),
+                  selected: nrLim == NearGate.options[i],
+                  onSelected: (_) async {
+                    setState(() => nrLim = NearGate.options[i]);
+                    await NearGate.setLim(NearGate.options[i]);
+                  }),
+          ]),
           SwitchListTile(
               contentPadding: EdgeInsets.zero,
               title: const Text('Notifikasi sinyal indikator (BUY/SELL berubah)'),

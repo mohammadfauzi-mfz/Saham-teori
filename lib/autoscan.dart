@@ -3,6 +3,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'data.dart';
 import 'news.dart';
+import 'near.dart';
 import 'mtf.dart';
 import 'position.dart';
 import 'signals.dart';
@@ -57,6 +58,7 @@ class AutoScan {
     await p.reload();
     final notifyNew = p.getBool('ns_on') ?? true;
     final minSc = p.getInt('ns_min') ?? 60;
+    final lim = await NearGate.lim();
     final allT = await targetMap();
     final targets = <String, List<String>>{
       for (final e in allT.entries)
@@ -97,11 +99,12 @@ class AutoScan {
         final dot = u.buy ? '🟢' : '🔴';
         final plan = 'Entry ${f(u.entry)} • SL ${f(u.sl)} • TP1 ${f(u.tp1)} • TP2 ${f(u.tp2)} • RR 1:${u.rr.toStringAsFixed(1)}';
         final id = 4000 + (key.hashCode & 0xfff);
-        if (st == null && (e.score ?? 0) >= minSc && e.status != 'PASAR TUTUP' && e.status != 'BENTROK HTF' && e.status != 'TAHAN: BERITA') {
+        final isNear = NearGate.near(d.last.c, u.lo, u.hi, sm.atr, lim);
+        if (st == null && isNear && (e.score ?? 0) >= minSc && e.status != 'PASAR TUTUP' && e.status != 'BENTROK HTF' && e.status != 'TAHAN: BERITA') {
           await _show(id, '⏳ SETUP BARU $dot $side $code ${tfLabel(iv)} (skor ${e.score})', '$plan • ${u.buy ? 'Buy Limit' : 'Sell Limit'} • ${e.status}');
           seen[key] = ['new', nowMs];
         }
-        if (e.status == 'SIAP' && st != 'siap' && !smcRules.contains('$code|$iv')) {
+        if (e.status == 'SIAP' && isNear && st != 'siap' && !smcRules.contains('$code|$iv')) {
           await _show(id + 5000, '✅ SIAP $dot $side $code ${tfLabel(iv)}', plan);
           seen[key] = ['siap', nowMs];
         }

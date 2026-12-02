@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'data.dart';
 import 'indicators.dart';
 import 'mtf.dart';
+import 'near.dart';
 import 'smc.dart';
 import 'store.dart';
 import 'theories.dart';
@@ -25,7 +26,9 @@ class SigResult {
   final double price;
   final String smcKey, smcText;
   final String buyPlan, sellPlan; // 'Entry … • SL … • TP1 …' dari rekomendasi
-  SigResult(this.verdict, this.bull, this.total, this.price, this.smcKey, this.smcText, {this.buyPlan = '', this.sellPlan = ''});
+  final double atr, buyIdeal, sellIdeal; // untuk menilai kedekatan harga ke entry
+  SigResult(this.verdict, this.bull, this.total, this.price, this.smcKey, this.smcText,
+      {this.buyPlan = '', this.sellPlan = '', this.atr = 0, this.buyIdeal = 0, this.sellIdeal = 0});
 }
 
 /// Hitung sinyal terkini untuk satu kode & timeframe (BUY jika >=60% teori hijau, SELL jika <=40%).
@@ -38,11 +41,14 @@ Future<SigResult> evalSignal(String code, String iv, {bool smc = false}) async {
   final ind = Indicators(d);
   final s = analyze(d, ind, Fund(), forex: fx);
   var buyPlan = '', sellPlan = '';
+  var bIdeal = 0.0, sIdeal = 0.0;
   try {
     final lr = recommend(d, ind, s);
+    bIdeal = lr.ideal;
     buyPlan = 'Entry ${f0(lr.ideal)} • SL ${f0(lr.stop)} • TP1 ${f0(lr.t1)}';
     if (fx) {
       final sr = recommendShort(d, ind, s);
+      sIdeal = sr.ideal;
       sellPlan = 'Entry ${f0(sr.ideal)} • SL ${f0(sr.stop)} • TP1 ${f0(sr.t1)}';
     }
   } catch (_) {}
@@ -60,7 +66,8 @@ Future<SigResult> evalSignal(String code, String iv, {bool smc = false}) async {
       txt = 'Entry ${f0(u.entry)} • SL ${f0(u.sl)} • TP1 ${f0(u.tp1)} • TP2 ${f0(u.tp2)} • skor ${e.score}';
     }
   }
-  return SigResult(v, bull, s.length, d.last.c, key, txt, buyPlan: buyPlan, sellPlan: sellPlan);
+  return SigResult(v, bull, s.length, d.last.c, key, txt, buyPlan: buyPlan, sellPlan: sellPlan,
+      atr: ind.atr.isEmpty || ind.atr.last.isNaN ? 0 : ind.atr.last, buyIdeal: bIdeal, sellIdeal: sIdeal);
 }
 
 final FlutterLocalNotificationsPlugin _np = FlutterLocalNotificationsPlugin();
@@ -95,6 +102,7 @@ class Signals {
     final p = await SharedPreferences.getInstance();
     final state = Map<String, dynamic>.from(jsonDecode(p.getString('sg_state') ?? '{}') as Map);
     final indOn = p.getBool('sg_ind') ?? true;
+    final lim = await NearGate.lim();
     var id = 2000;
     for (final r in rs) {
       if (only != null && !only.contains(r.key)) continue;
@@ -102,11 +110,15 @@ class Signals {
         final x = await evalSignal(r.code, r.iv, smc: r.smc);
         final prev = state[r.key] as String?;
         final cur = x.verdict;
-        if (prev != null && cur != prev && cur != 'NETRAL') {
+        final ideal = cur == 'BUY' ? x.buyIdeal : x.sellIdeal;
+        // hanya beri tahu bila harga menyentuh/dekat entry; bila belum, status lama dipertahankan agar dicoba lagi
+        final isNear = ideal <= 0 || NearGate.near(x.price, ideal - 0.3 * x.atr, ideal + 0.3 * x.atr, x.atr, lim);
+        final defer = prev != null && cur != prev && cur != 'NETRAL' && !isNear;
+        if (prev != null && cur != prev && cur != 'NETRAL' && isNear) {
           if (indOn) await _show(id++, r, '🔔 SINYAL INDIKATOR ${cur == 'BUY' ? '🟢' : '🔴'} $cur ${r.code} ${tfLabel(r.iv)}',
               '${(cur == 'BUY' ? x.buyPlan : x.sellPlan).isEmpty ? 'Entry: tidak ada rekomendasi' : (cur == 'BUY' ? x.buyPlan : x.sellPlan)} • ${cur == 'BUY' ? x.bull : x.total - x.bull}/${x.total} teori (${(cur == 'BUY' ? x.bull : x.total - x.bull) / x.total >= 0.6 ? 'Kuat' : 'Netral'}) • sebelumnya $prev');
         }
-        state[r.key] = cur;
+        if (!defer) state[r.key] = cur;
         if (r.smc) {
           final sk = 'smc:${r.key}';
           final prevS = state[sk] as String? ?? '';

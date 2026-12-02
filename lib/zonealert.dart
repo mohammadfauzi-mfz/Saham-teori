@@ -4,6 +4,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'signals.dart';
 import 'news.dart';
+import 'near.dart';
 import 'data.dart';
 import 'indicators.dart';
 import 'smc.dart';
@@ -150,7 +151,13 @@ class ZoneAlert {
       if (!ok) return;
     }
     final lv = await minLevel();
-    final zs = zones(code, d, iv).where((z) => z.touched && levelOf(z) >= lv).toList();
+    final lim = await NearGate.lim();
+    var atr = 0.0;
+    try {
+      final a = Indicators(d).atr;
+      atr = a.isEmpty || a.last.isNaN ? 0 : a.last;
+    } catch (_) {}
+    final zs = zones(code, d, iv).where((z) => (z.touched || (lim > 0 && atr > 0 && z.dist <= lim * atr)) && levelOf(z) >= lv).toList();
     if (zs.isEmpty) return;
     final p = await SharedPreferences.getInstance();
     final seen = <String, dynamic>{};
@@ -171,7 +178,7 @@ class ZoneAlert {
         await _np.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
         await _np.show(
             7000 + (k.hashCode & 0xfff),
-            '📍 ZONA ${z.buy ? 'BELI' : 'JUAL'} ${z.label.toUpperCase()} ${z.buy ? '🟢' : '🔴'} $code ${tfLabel(iv)}',
+            '📍 ZONA ${z.buy ? 'BELI' : 'JUAL'} ${z.label.toUpperCase()} ${z.buy ? '🟢' : '🔴'} $code ${tfLabel(iv)}${z.touched ? '' : ' • mendekati'}',
             'Zona ${f(z.lo)}–${f(z.hi)} • Ideal ${f(z.ideal)} • SL ${f(z.stop)} • TP1 ${f(z.t1)} • TP2 ${f(z.t2)} • ${z.score}/${z.total}',
             const NotificationDetails(
                 android: AndroidNotificationDetails('zone_touch', 'Zona beli/jual tersentuh',
