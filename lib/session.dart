@@ -115,3 +115,45 @@ FxSession fxSession(String code, DateTime nowUtc) {
   ];
   return FxSession(name, q, pen, detail, nextTxt, tip, summer, table);
 }
+
+/// Kecocokan instrumen dengan sesi yang sedang berjalan.
+class SessFit {
+  final int level; // 3 sangat cocok, 2 cocok, 1 kurang aktif, 0 hindari
+  final String why;
+  SessFit(this.level, this.why);
+}
+
+SessFit sessionFit(String code, FxSession s) {
+  final c = code.toUpperCase();
+  final gold = c.startsWith('XAU'), silver = c.startsWith('XAG');
+  final jpy = c.contains('JPY'), aud = c.contains('AUD'), nzd = c.contains('NZD');
+  final asia = jpy || aud || nzd;
+  final eur = c.contains('EUR'), gbp = c.contains('GBP'), chf = c.contains('CHF'), cad = c.contains('CAD');
+  final usd = c.contains('USD');
+  SessFit f(int l, String w) => SessFit(l, w);
+
+  switch (s.name) {
+    case 'Rollover':
+      return f(0, 'Rollover: spread melebar, hindari semua entry.');
+    case 'London + New York':
+      if (eur && usd || gbp && usd || gold || c == 'GBPJPY' || c == 'USDJPY') return f(3, 'Overlap London+NY: likuiditas dan volatilitas tertinggi.');
+      if (silver || cad || chf || c == 'EURGBP' || c == 'EURJPY') return f(2, 'Aktif karena dua pusat pasar buka.');
+      return f(1, 'Kurang utama di overlap; AUD/NZD lebih sepi.');
+    case 'London':
+      if ((eur || gbp || chf) || gold || c == 'GBPJPY') return f(3, 'Sesi utama mata uang Eropa; arah hari terbentuk.');
+      if (silver || usd && jpy || cad) return f(2, 'Cukup aktif saat London.');
+      return f(1, 'AUD/NZD/IDR cenderung sepi di London.');
+    case 'New York':
+      final late = s.quality == 'Sedang';
+      var l = cad || gold ? 3 : (usd && !(aud || nzd) || silver ? 2 : 1);
+      if (late && l > 1) l--;
+      return f(l, late ? 'New York menjelang tutup: volume menurun.' : (cad ? 'Data AS & Kanada, harga minyak.' : (gold || usd ? 'Bereaksi pada data AS.' : 'Kurang utama di New York.')));
+    default: // Tokyo / Sydney
+      if (jpy && (usd || aud || nzd) || aud && usd || nzd && usd) return f(3, 'Sesi Asia-Pasifik: mata uangnya sedang aktif.');
+      if (jpy) return f(2, 'Yen aktif, pasangan silang lebih tenang.');
+      if (c == 'USDIDR') return f(2, 'Rupiah aktif jam kerja Asia (spread lebar).');
+      if (c == 'EURGBP') return f(0, 'EURGBP nyaris mati di Asia.');
+      if (gold || silver) return f(1, 'Emas cenderung sempit di Asia (kecuali berita Tiongkok/Jepang).');
+      return f(1, 'Eropa & AS belum buka: sepi, rawan sapuan palsu.');
+  }
+}

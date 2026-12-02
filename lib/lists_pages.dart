@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'data.dart';
 import 'service.dart';
+import 'session_tab.dart';
 import 'forward_page.dart';
 import 'journal.dart';
 import 'signals_page.dart';
@@ -314,9 +315,12 @@ class _ScreenerPageState extends State<ScreenerPage> {
   @override
   Widget build(BuildContext context) {
     final list = results.where((q) => !onlyZone || q.reco.inZone).toList();
-    return Scaffold(
-      appBar: AppBar(title: const Text('Screener')),
-      body: SafeArea(
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+      appBar: AppBar(title: const Text('Screener'), bottom: const TabBar(tabs: [Tab(text: 'Umum'), Tab(text: 'Sesi sekarang')])),
+      body: TabBarView(children: [
+        SafeArea(
         child: Column(children: [
           Padding(
             padding: const EdgeInsets.all(12),
@@ -360,6 +364,8 @@ class _ScreenerPageState extends State<ScreenerPage> {
           ),
         ]),
       ),
-    );
+        SessionTab(onOpen: widget.onOpen),
+      ]),
+    ));
   }
 }
