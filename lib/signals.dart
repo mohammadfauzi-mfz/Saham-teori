@@ -102,6 +102,7 @@ class Signals {
     final p = await SharedPreferences.getInstance();
     final state = Map<String, dynamic>.from(jsonDecode(p.getString('sg_state') ?? '{}') as Map);
     final indOn = p.getBool('sg_ind') ?? true;
+    final smcOn = p.getBool('ns_on') ?? true; // saklar "Notifikasi setup SMC baru" juga mengatur SIAP per instrumen
     final lim = await NearGate.lim();
     var id = 2000;
     for (final r in rs) {
@@ -119,7 +120,7 @@ class Signals {
               '${(cur == 'BUY' ? x.buyPlan : x.sellPlan).isEmpty ? 'Entry: tidak ada rekomendasi' : (cur == 'BUY' ? x.buyPlan : x.sellPlan)} • ${cur == 'BUY' ? x.bull : x.total - x.bull}/${x.total} teori (${(cur == 'BUY' ? x.bull : x.total - x.bull) / x.total >= 0.6 ? 'Kuat' : 'Netral'}) • sebelumnya $prev');
         }
         if (!defer) state[r.key] = cur;
-        if (r.smc) {
+        if (r.smc && smcOn) {
           final sk = 'smc:${r.key}';
           final prevS = state[sk] as String? ?? '';
           if (x.smcKey.isNotEmpty && x.smcKey != prevS && state.containsKey(sk)) {
