@@ -42,12 +42,27 @@ Future<SigResult> evalSignal(String code, String iv, {bool smc = false}) async {
   final s = analyze(d, ind, Fund(), forex: fx);
   var buyPlan = '', sellPlan = '';
   var bIdeal = 0.0, sIdeal = 0.0;
+  var planAtr = ind.atr.isEmpty || ind.atr.last.isNaN ? 0.0 : ind.atr.last;
   try {
-    final lr = recommend(d, ind, s);
+    // metode zona "TF zona gaya": rencana entry dihitung dari TF zona (sama dengan kartu), bukan TF analisis.
+    // Bila TF zona gagal diambil, rencana dikosongkan (tidak dicampur dengan TF lain).
+    var zd = d;
+    var zi = ind;
+    var zs = s;
+    if (zoneIvFor(iv) != null) {
+      final zc = await zoneCandles(code, iv);
+      if (zc == null) throw Exception('zona TF besar belum terambil');
+      zd = zc;
+      zi = Indicators(zd);
+      swingOverride = (fx || isIntraday(iv)) ? autoSwing(zd) : 0;
+      zs = analyze(zd, zi, Fund(), forex: fx);
+      planAtr = zi.atr.isEmpty || zi.atr.last.isNaN ? planAtr : zi.atr.last;
+    }
+    final lr = recommend(zd, zi, zs);
     bIdeal = lr.ideal;
     buyPlan = 'Entry ${f0(lr.ideal)} • SL ${f0(lr.stop)} • TP1 ${f0(lr.t1)}';
     if (fx) {
-      final sr = recommendShort(d, ind, s);
+      final sr = recommendShort(zd, zi, zs);
       sIdeal = sr.ideal;
       sellPlan = 'Entry ${f0(sr.ideal)} • SL ${f0(sr.stop)} • TP1 ${f0(sr.t1)}';
     }
@@ -67,7 +82,7 @@ Future<SigResult> evalSignal(String code, String iv, {bool smc = false}) async {
     }
   }
   return SigResult(v, bull, s.length, d.last.c, key, txt, buyPlan: buyPlan, sellPlan: sellPlan,
-      atr: ind.atr.isEmpty || ind.atr.last.isNaN ? 0 : ind.atr.last, buyIdeal: bIdeal, sellIdeal: sIdeal);
+      atr: planAtr, buyIdeal: bIdeal, sellIdeal: sIdeal);
 }
 
 final FlutterLocalNotificationsPlugin _np = FlutterLocalNotificationsPlugin();

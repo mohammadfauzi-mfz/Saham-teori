@@ -43,6 +43,9 @@ class Settings {
 
   static Future<void> load() async {
     final p = await SharedPreferences.getInstance();
+    try {
+      await p.reload(); // isolate latar belakang menyimpan salinan lama; pastikan pengaturan terbaru terbaca
+    } catch (_) {}
     swing = p.getDouble('s_swing') ?? swing;
     stopAtr = p.getDouble('s_stop') ?? stopAtr;
     zoneAtr = p.getDouble('s_zone') ?? zoneAtr;

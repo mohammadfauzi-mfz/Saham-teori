@@ -32,6 +32,9 @@ Decision decide(SetupEval? e, SmcSetup? su, {FxSession? session, String? dayLimi
       if (session != null && session.penalty > 0) {
         return Decision('TUNGGU', 'Setup $side siap, tetapi sesi ${session.name} (${session.quality}) kurang andal. Tunggu sesi lebih ramai.', 1, c);
       }
+      if (su.rr < 1.0) {
+        return Decision('TUNGGU', 'Setup $side siap tetapi RR ke TP1 hanya 1:${su.rr.toStringAsFixed(1)} (target lebih dekat dari batas rugi).', 1, c);
+      }
       if ((e.score ?? 0) < 55) {
         return Decision('TUNGGU', 'Setup $side siap tetapi skor ${e.score}/100 rendah.', 1, c);
       }
