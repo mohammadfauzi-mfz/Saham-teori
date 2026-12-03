@@ -347,6 +347,11 @@ class _FxOverlayState extends State<FxOverlay> {
       try {
         zc = await zoneCandles(c0, i0);
       } catch (_) {}
+      if (zc == null && zoneIvFor(i0) != null) {
+        // TF zona gagal diambil: tetap pakai zona TF besar yang terakhir, jangan berganti diam-diam ke TF analisis
+        zc = zd;
+        if (zc == null) warn = 'Zona TF ${tfLabel(zoneIvFor(i0)!)} belum terambil (batas data Deriv), zona sementara dari TF analisis';
+      }
       zd = zc;
       final sn = fxSnapshot(nd, hold: hold, zd: zc);
       snap = sn;

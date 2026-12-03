@@ -54,17 +54,23 @@ String? zoneIvFor(String iv) {
 
 final _zcd = <String, List<Object>>{};
 
-/// Candle TF zona (cache 60 dtk); null bila metode TF analisis, atau data tidak cukup.
+/// Candle TF zona (cache 3 mnt: candle TF besar berubah pelan dan Deriv membatasi permintaan berat).
+/// Bila pengambilan gagal, data lama dipakai agar zona tidak tiba-tiba berganti ke TF lain. null = metode TF analisis.
 Future<List<Candle>?> zoneCandles(String code, String iv) async {
   final zv = zoneIvFor(iv);
   if (zv == null) return null;
   final k = '$code|$zv';
   final c = _zcd[k];
-  if (c != null && DateTime.now().difference(c[0] as DateTime).inSeconds < 60) return c[1] as List<Candle>;
-  final d = await fetchCandles(code, range: rangeFor(zv), interval: zv);
-  if (d.length < 80) return null;
-  _zcd[k] = [DateTime.now(), d];
-  return d;
+  if (c != null && DateTime.now().difference(c[0] as DateTime).inSeconds < 180) return c[1] as List<Candle>;
+  try {
+    final d = await fetchCandles(code, range: rangeFor(zv), interval: zv);
+    if (d.length < 80) return c == null ? null : c[1] as List<Candle>;
+    _zcd[k] = [DateTime.now(), d];
+    return d;
+  } catch (_) {
+    if (c != null) return c[1] as List<Candle>;
+    rethrow;
+  }
 }
 
 class HtfTrend {

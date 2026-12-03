@@ -302,10 +302,16 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   }
 
   /// Metode zona "TF zona gaya": kartu Rekomendasi & zona dihitung dari TF zona (mis. Intraday: H1), bukan TF analisis.
+  bool zoneOk = false; // true bila rekomendasi di kartu benar-benar dihitung dari TF zona
+
   Future<void> _zoneReco(String c, String iv, bool isFx, Fund f) async {
     try {
       final zd = await zoneCandles(c, iv);
-      if (zd == null || !mounted || c != code || iv != interval) return;
+      if (!mounted || c != code || iv != interval) return;
+      if (zd == null) {
+        if (zoneIvFor(iv) != null) setState(() => zoneOk = false);
+        return;
+      }
       final zi = Indicators(zd);
       final keep = swingOverride;
       swingOverride = isFx ? autoSwing(zd) : 0;
@@ -316,8 +322,11 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       setState(() {
         reco = r1;
         recoS = r2;
+        zoneOk = true;
       });
-    } catch (_) {}
+    } catch (_) {
+      if (mounted && zoneIvFor(iv) != null) setState(() => zoneOk = false);
+    }
   }
 
   Future<void> load() async {
@@ -1772,7 +1781,8 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(sh ? 'Rekomendasi Harga Jual (Short)' : 'Rekomendasi Harga Beli', style: const TextStyle(fontWeight: FontWeight.bold)),
           if (zoneIvFor(interval) != null)
-            Text('Zona dihitung dari TF ${tfLabel(zoneIvFor(interval)!)} (metode TF zona gaya)', style: const TextStyle(color: kMuted, fontSize: 11.5)),
+            Text(zoneOk ? 'Zona dihitung dari TF ${tfLabel(zoneIvFor(interval)!)} (metode TF zona gaya)' : 'Zona TF ${tfLabel(zoneIvFor(interval)!)} belum terambil (batas data Deriv): sementara dari TF analisis',
+                style: TextStyle(color: zoneOk ? kMuted : Colors.amber, fontSize: 11.5)),
           const SizedBox(height: 6),
           Text(r.verdict, style: TextStyle(color: col, fontWeight: FontWeight.w600)),
           const SizedBox(height: 6),
