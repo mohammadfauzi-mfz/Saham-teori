@@ -1771,6 +1771,8 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         padding: const EdgeInsets.all(2),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(sh ? 'Rekomendasi Harga Jual (Short)' : 'Rekomendasi Harga Beli', style: const TextStyle(fontWeight: FontWeight.bold)),
+          if (zoneIvFor(interval) != null)
+            Text('Zona dihitung dari TF ${tfLabel(zoneIvFor(interval)!)} (metode TF zona gaya)', style: const TextStyle(color: kMuted, fontSize: 11.5)),
           const SizedBox(height: 6),
           Text(r.verdict, style: TextStyle(color: col, fontWeight: FontWeight.w600)),
           const SizedBox(height: 6),

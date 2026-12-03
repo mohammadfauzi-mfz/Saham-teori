@@ -94,9 +94,12 @@ class ZoneAlert {
     final c = _zc[key];
     if (c != null && DateTime.now().difference(c[0] as DateTime).inSeconds < 60) return c[1] as List<ZoneInfo>;
     final out = <ZoneInfo>[];
+    final keepSw = swingOverride;
     try {
       final fx = isForex(code);
       final ind = Indicators(d);
+      // sama dengan kartu Rekomendasi & zona: target (swing low/high) bergantung pada swing otomatis
+      swingOverride = (fx || isIntraday(iv)) ? autoSwing(d) : 0;
       final sg = analyze(d, ind, Fund(), forex: fx);
       final px = d.last.c;
       var lo3 = d.last.l, hi3 = d.last.h;
@@ -115,7 +118,10 @@ class ZoneAlert {
       }
       add(true, recommend(d, ind, sg));
       if (fx) add(false, recommendShort(d, ind, sg));
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      swingOverride = keepSw;
+    }
     _zc[key] = [DateTime.now(), out];
     return out;
   }
