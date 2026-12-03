@@ -11,6 +11,8 @@ import 'smc.dart';
 import 'store.dart';
 import 'mtf.dart';
 import 'theories.dart';
+import 'position.dart';
+import 'zonectx.dart';
 
 /// Zona beli/jual dari kartu "Rekomendasi & zona" (konfluensi MA, Bollinger, Fibonacci, swing).
 class ZoneInfo {
@@ -147,7 +149,7 @@ class ZoneAlert {
 
   /// Beri notifikasi bila harga menyentuh zona (sekali per 3 jam per zona). [live] = dari jendela melayang (disertai getar).
   static Future<void> check(String code, String iv0, List<Candle> d0, {bool live = false}) async {
-    if (!await on()) return;
+    final notifyOn = await on(); // pencatatan Uji maju tetap jalan walau notifikasi zona dimatikan
     if (await News.near(code) != null) return; // ±30 mnt sebelum / 15 mnt sesudah berita besar: tahan notifikasi zona
     if (live) {
       // Indikator melayang hanya memberi notifikasi zona untuk instrumen di daftar sinyal atau watchlist.
@@ -176,7 +178,31 @@ class ZoneAlert {
       final a = Indicators(d).atr;
       atr = a.isEmpty || a.last.isNaN ? 0 : a.last;
     } catch (_) {}
-    final zs = zones(code, d, iv).where((z) => (z.touched || (lim > 0 && atr > 0 && z.dist <= lim * atr)) && levelOf(z) >= lv).toList();
+    final cand = zones(code, d, iv).where((z) => z.touched || (lim > 0 && atr > 0 && z.dist <= lim * atr)).toList();
+    if (cand.isEmpty) return;
+    // konteks tiap zona: searah TF besar, konfirmasi TF kecil, bertumpuk SMC, segar, gugur
+    final cx = <ZoneInfo, ZoneCtx>{};
+    for (final z in cand) {
+      try {
+        cx[z] = await zoneContext(code, iv0, z, d, d0);
+      } catch (_) {}
+    }
+    // Uji maju: catat zona yang benar-benar tersentuh (Netral ke atas, belum gugur)
+    for (final z in cand) {
+      final c = cx[z];
+      if (c == null || c.dead || !z.touched || levelOf(z) < 1) continue;
+      try {
+        await Positions.autoLog(code, iv0, zoneSetup(z), null, c.feats(z, iv != iv0), true);
+      } catch (_) {}
+    }
+    if (!notifyOn) return;
+    // zona gugur tidak diberitahukan; zona melawan TF besar diturunkan satu level
+    final zs = cand.where((z) {
+      final c = cx[z];
+      if (c != null && c.dead) return false;
+      final eff = levelOf(z) - (c?.htfOk == false ? 1 : 0);
+      return eff >= lv;
+    }).toList();
     if (zs.isEmpty) return;
     final p = await SharedPreferences.getInstance();
     final seen = <String, dynamic>{};
@@ -187,7 +213,8 @@ class ZoneAlert {
     seen.removeWhere((k, v) => v is! num || now - v > 3 * 3600 * 1000);
     var fired = false;
     for (final z in zs) {
-      final k = '$code|$iv|${z.buy ? 'B' : 'S'}';
+      final c = cx[z];
+      final k = '$code|$iv|${z.buy ? 'B' : 'S'}${c?.conf == true ? '|C' : ''}'; // konfirmasi baru memicu notifikasi kedua
       if (seen.containsKey(k)) continue;
       seen[k] = now;
       fired = true;
@@ -197,8 +224,8 @@ class ZoneAlert {
         await _np.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
         await _np.show(
             7000 + (k.hashCode & 0xfff),
-            '📍 ZONA ${z.buy ? 'BELI' : 'JUAL'} ${z.label.toUpperCase()} ${z.buy ? '🟢' : '🔴'} $code ${tfLabel(iv)}${z.touched ? '' : ' • mendekati'}',
-            'Zona ${f(z.lo)}–${f(z.hi)} • Ideal ${f(z.ideal)} • SL ${f(z.stop)} • TP1 ${f(z.t1)} • TP2 ${f(z.t2)} • ${z.score}/${z.total}',
+            '📍 ZONA ${z.buy ? 'BELI' : 'JUAL'} ${z.label.toUpperCase()} ${z.buy ? '🟢' : '🔴'} $code ${tfLabel(iv)}${c?.conf == true ? ' • TERKONFIRMASI' : (z.touched ? '' : ' • mendekati')}',
+            'Zona ${f(z.lo)}–${f(z.hi)} • Ideal ${f(z.ideal)} • SL ${f(z.stop)} • TP1 ${f(z.t1)} • TP2 ${f(z.t2)} • ${z.score}/${z.total}${c == null || c.tags.isEmpty ? '' : ' • ${c.tags}'}',
             const NotificationDetails(
                 android: AndroidNotificationDetails('zone_touch', 'Zona beli/jual tersentuh',
                     channelDescription: 'Harga menyentuh zona beli/jual dari Rekomendasi & zona',

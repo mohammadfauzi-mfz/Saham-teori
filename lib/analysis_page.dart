@@ -10,6 +10,7 @@ import 'boomcrash.dart';
 import 'charts.dart';
 import 'astro.dart';
 import 'zonealert.dart';
+import 'zonectx.dart';
 import 'fundauto.dart';
 import 'help_page.dart';
 import 'fxlive.dart';
@@ -184,6 +185,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         autoErr = null;
       });
       _zoneReco(c, iv, true, Fund());
+      _ctx();
       runEval(); // murah: data timeframe lain di-cache 60 detik
       syncPos();
     } catch (_) {
@@ -302,6 +304,32 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   }
 
   /// Metode zona "TF zona gaya": kartu Rekomendasi & zona dihitung dari TF zona (mis. Intraday: H1), bukan TF analisis.
+  ZoneCtx? zcB, zcS; // konteks zona beli/jual: searah TF besar, konfirmasi, bertumpuk SMC, segar
+
+  Future<void> _ctx() async {
+    try {
+      final c = code, iv = interval;
+      if (data.isEmpty) return;
+      final ed = data;
+      final zd = await zoneCandles(c, iv);
+      final zs = ZoneAlert.zones(c, zd ?? ed, zoneIvFor(iv) ?? iv);
+      ZoneCtx? b, sl;
+      for (final z in zs) {
+        final x = await zoneContext(c, iv, z, zd ?? ed, ed);
+        if (z.buy) {
+          b = x;
+        } else {
+          sl = x;
+        }
+      }
+      if (!mounted || c != code || iv != interval) return;
+      setState(() {
+        zcB = b;
+        zcS = sl;
+      });
+    } catch (_) {}
+  }
+
   bool zoneOk = false; // true bila rekomendasi di kartu benar-benar dihitung dari TF zona
 
   Future<void> _zoneReco(String c, String iv, bool isFx, Fund f) async {
@@ -375,6 +403,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         autoErr = null;
       });
       _zoneReco(code, interval, isFx, f);
+      _ctx();
     } catch (e) {
       setState(() => err = 'Gagal memuat: $e');
     }
@@ -1783,6 +1812,13 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
           if (zoneIvFor(interval) != null)
             Text(zoneOk ? 'Zona dihitung dari TF ${tfLabel(zoneIvFor(interval)!)} (metode TF zona gaya)' : 'Zona TF ${tfLabel(zoneIvFor(interval)!)} belum terambil (batas data Deriv): sementara dari TF analisis',
                 style: TextStyle(color: zoneOk ? kMuted : Colors.amber, fontSize: 11.5)),
+          if ((sh ? zcS : zcB) != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text('Konteks zona: ${(sh ? zcS : zcB)!.text}',
+                  style: TextStyle(
+                      color: (sh ? zcS : zcB)!.dead || (sh ? zcS : zcB)!.htfOk == false ? Colors.amber : kMuted, fontSize: 11.5)),
+            ),
           const SizedBox(height: 6),
           Text(r.verdict, style: TextStyle(color: col, fontWeight: FontWeight.w600)),
           const SizedBox(height: 6),

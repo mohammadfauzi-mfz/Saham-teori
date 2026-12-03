@@ -73,6 +73,39 @@ Future<List<Candle>?> zoneCandles(String code, String iv) async {
   }
 }
 
+/// TF penentu arah (bias) untuk TF analisis [iv]: ikut gaya trading bila dipilih, selain itu TF besar paling atas pemetaan bawaan.
+String? biasIvFor(String iv) {
+  final l = _htfFor(iv);
+  return l.isEmpty ? null : l.last;
+}
+
+/// Arah struktur + EMA50/200 pada TF [h] (cache 60 dtk, dipakai bersama evaluateSetup). null bila data gagal diambil.
+Future<HtfTrend?> htfTrendFor(String code, String h) async {
+  final hk = '$code|$h';
+  if (_fresh(_htfC[hk])) return _htfC[hk]![1] as HtfTrend;
+  try {
+    final c = await fetchCandles(code, range: rangeFor(h), interval: h);
+    var ema = 0;
+    var rg = false;
+    if (c.length >= 210) {
+      final cl = [for (final x in c) x.c];
+      final e50 = _ema(cl, 50), e200 = _ema(cl, 200);
+      var a = 0.0;
+      for (var i = c.length - 14; i < c.length; i++) {
+        a += c[i].h - c[i].l;
+      }
+      a /= 14;
+      ema = e50 > e200 ? 1 : -1;
+      rg = (e50 - e200).abs() < 0.5 * a;
+    }
+    final ht = HtfTrend(h, analyzeSmc(c)?.trend ?? 0, ema, rg);
+    _htfC[hk] = [DateTime.now(), ht];
+    return ht;
+  } catch (_) {
+    return null;
+  }
+}
+
 class HtfTrend {
   final String iv;
   final int trend, ema; // ema: 1 = EMA50 > EMA200, -1 = di bawah, 0 = data kurang

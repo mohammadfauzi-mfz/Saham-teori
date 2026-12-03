@@ -110,9 +110,73 @@ class _ForwardPageState extends State<ForwardPage> {
     return out;
   }
 
+  Widget _evRow(_Band b) {
+    if (b.n == 0) return ListTile(dense: true, contentPadding: EdgeInsets.zero, title: Text(b.name, style: const TextStyle(fontSize: 13)), trailing: const Text('-'));
+    final z = b.z;
+    String ic;
+    Color col;
+    if (b.n < 30) {
+      ic = '⏳';
+      col = Colors.white54;
+    } else if (z >= 2) {
+      ic = '✅';
+      col = Colors.greenAccent;
+    } else if (z <= -2) {
+      ic = '❌';
+      col = Colors.redAccent;
+    } else {
+      ic = '➖';
+      col = Colors.white70;
+    }
+    return ListTile(
+        dense: true,
+        contentPadding: EdgeInsets.zero,
+        title: Text('$ic ${b.name}', style: TextStyle(fontSize: 13, color: col)),
+        subtitle: Text(
+            '${b.n} kasus • TP1 lebih dulu ${(b.w / b.n * 100).toStringAsFixed(0)}% (acak ${(b.sumP / b.n * 100).toStringAsFixed(0)}%) • ${(b.sumR / b.n).toStringAsFixed(2)}R rata-rata',
+            style: const TextStyle(fontSize: 11)),
+        trailing: Text('z ${z.toStringAsFixed(1)}', style: TextStyle(fontSize: 12, color: col)));
+  }
+
+  /// Perbandingan SMC vs zona Rekomendasi, dan faktor-faktor zona.
+  List<Widget> _zoneSection(List<LockedPos> zf, _Band smcAll) {
+    final zdone = zf.where((p) => p.status == 'TP1' || p.status == 'SL').toList();
+    final zopen = zf.where((p) => p.active).length;
+    const defs = [
+      ['z_all', 'Semua zona tersentuh (Netral ke atas)'],
+      ['z_kuat', 'Zona level Kuat'],
+      ['z_tf', 'Zona dari TF analisis'],
+      ['z_htf', 'Zona dari TF zona gaya'],
+      ['z_trend', 'Searah TF besar'],
+      ['z_anti', 'Melawan TF besar'],
+      ['z_conf', 'Ada konfirmasi MSS TF kecil'],
+      ['z_smc', 'Bertumpuk zona SMC'],
+      ['z_fresh', 'Zona segar (diuji ≤1×)'],
+    ];
+    final out = <Widget>[
+      const Text('Zona Rekomendasi vs SMC', style: TextStyle(fontWeight: FontWeight.bold)),
+      const Text(
+          'Setiap zona kuat/netral yang benar-benar tersentuh dicatat otomatis (entry di titik ideal), lalu dinilai TP1 atau SL lebih dulu. '
+          'Pembandingan ini yang menjawab mana yang lebih baik di instrumen kamu. Anggap petunjuk sampai 100+ kasus.',
+          style: TextStyle(fontSize: 11, color: Colors.white54)),
+      Text('Selesai: ${zdone.length} • Masih berjalan: $zopen', style: const TextStyle(fontSize: 12, color: Colors.white70)),
+      _evRow(smcAll),
+    ];
+    for (final e in defs) {
+      final b = _Band(e[1]);
+      for (final p in zdone) {
+        if (p.feats.contains(e[0])) b.add(p);
+      }
+      out.add(_evRow(b));
+    }
+    return out;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final fl = all.where((p) => filter == 'all' || (filter == 'deriv') == isDeriv(p.code)).toList();
+    final fl0 = all.where((p) => filter == 'all' || (filter == 'deriv') == isDeriv(p.code)).toList();
+    final fl = fl0.where((p) => !p.feats.contains('z_all')).toList(); // setup SMC
+    final zf = fl0.where((p) => p.feats.contains('z_all')).toList(); // zona Rekomendasi
     final done = fl.where((p) => p.status == 'TP1' || p.status == 'SL').toList();
     final open = fl.where((p) => p.active).length;
     final expired = fl.where((p) => p.status == 'BATAL').length;
@@ -164,6 +228,8 @@ class _ForwardPageState extends State<ForwardPage> {
                   style: const TextStyle(fontSize: 12, color: Colors.white70)),
               const SizedBox(height: 6),
               band(tot),
+              const Divider(),
+              ..._zoneSection(zf, _Band('Setup SMC (semua)')..n = tot.n..w = tot.w..sumR = tot.sumR..sumP = tot.sumP..sumV = tot.sumV),
               const Divider(),
               const Text('Menurut skor (apakah skor tinggi benar lebih sering menang?)',
                   style: TextStyle(fontSize: 12, color: Colors.white70)),

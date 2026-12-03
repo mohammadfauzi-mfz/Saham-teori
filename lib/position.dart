@@ -127,11 +127,12 @@ class Positions {
   }
 
   /// Uji maju: setiap setup berstatus SIAP dicatat otomatis (sekali) supaya hasil nyatanya bisa diukur.
-  static Future<void> autoLog(String code, String iv, SmcSetup u, int? score, [List<String> feats = const []]) async {
+  static Future<void> autoLog(String code, String iv, SmcSetup u, int? score, [List<String> feats = const [], bool zone = false]) async {
     final l = await all();
     final risk = (u.entry - u.sl).abs();
     final now = DateTime.now().millisecondsSinceEpoch;
     final dup = l.any((e) =>
+        e.feats.contains('z_all') == zone &&
         e.code == code &&
         e.iv == iv &&
         e.buy == u.buy &&
