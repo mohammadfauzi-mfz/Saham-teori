@@ -93,7 +93,7 @@ FxSession fxSession(String code, DateTime nowUtc) {
   final cands = <String, DateTime>{
     'Killzone London': at(lo),
     'London + New York': at(no),
-    'New York': at(lc),
+    'New York saja (London tutup)': at(lc),
     'Rollover': at(roll),
   };
   final nx = cands.entries.reduce((a, b) => a.value.isBefore(b.value) ? a : b);
