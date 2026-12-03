@@ -496,8 +496,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     if (sigs.isEmpty) return null;
     final t = sigs.where((s) => !s.fund).toList();
     if (t.isEmpty) return null;
-    final ratio = t.where((s) => s.ok).length / t.length;
-    return ratio >= 0.6 ? 'BUY' : (ratio <= 0.4 ? 'SELL' : 'NETRAL');
+    return verdictOf(t, fx);
   }
 
   Future<void> runEval() async {
@@ -2080,7 +2079,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     final pct = prev == 0 ? 0.0 : chg / prev * 100;
     final col = chg >= 0 ? kUp : kDown;
     final ratio = sigs.isEmpty ? null : sigs.where((s) => s.ok).length / sigs.length;
-    final verdict = ratio == null ? null : (ratio >= 0.6 ? 'BUY' : (ratio <= 0.4 ? 'SELL' : 'NETRAL'));
+    final verdict = ratio == null ? null : verdictOf(sigs, fx);
     final vCol = verdict == 'BUY' ? kUp : (verdict == 'SELL' ? kDown : kMuted);
     const tab = TextStyle(fontFeatures: [FontFeature.tabularFigures()]);
     final src = dataSrc[loadedCode];

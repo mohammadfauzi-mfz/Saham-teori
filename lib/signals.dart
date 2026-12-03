@@ -27,8 +27,9 @@ class SigResult {
   final String smcKey, smcText;
   final String buyPlan, sellPlan; // 'Entry … • SL … • TP1 …' dari rekomendasi
   final double atr, buyIdeal, sellIdeal; // untuk menilai kedekatan harga ke entry
+  final int bearN; // jumlah teori yang aktif bearish (forex)
   SigResult(this.verdict, this.bull, this.total, this.price, this.smcKey, this.smcText,
-      {this.buyPlan = '', this.sellPlan = '', this.atr = 0, this.buyIdeal = 0, this.sellIdeal = 0});
+      {this.buyPlan = '', this.sellPlan = '', this.atr = 0, this.buyIdeal = 0, this.sellIdeal = 0, this.bearN = 0});
 }
 
 /// Hitung sinyal terkini untuk satu kode & timeframe (BUY jika >=60% teori hijau, SELL jika <=40%).
@@ -69,8 +70,8 @@ Future<SigResult> evalSignal(String code, String iv, {bool smc = false}) async {
   } catch (_) {}
   swingOverride = 0;
   final bull = s.where((e) => e.ok).length;
-  final r = s.isEmpty ? 0.5 : bull / s.length;
-  final v = r >= 0.6 ? 'BUY' : (r <= 0.4 ? 'SELL' : 'NETRAL');
+  final bearN = fx ? s.where((e) => e.bear).length : s.where((e) => !e.ok).length;
+  final v = verdictOf(s, fx);
   var key = '', txt = '';
   final sm = smc ? analyzeSmc(d) : null;
   final u = sm?.setup;
@@ -82,7 +83,7 @@ Future<SigResult> evalSignal(String code, String iv, {bool smc = false}) async {
     }
   }
   return SigResult(v, bull, s.length, d.last.c, key, txt, buyPlan: buyPlan, sellPlan: sellPlan,
-      atr: planAtr, buyIdeal: bIdeal, sellIdeal: sIdeal);
+      atr: planAtr, buyIdeal: bIdeal, sellIdeal: sIdeal, bearN: bearN);
 }
 
 final FlutterLocalNotificationsPlugin _np = FlutterLocalNotificationsPlugin();
@@ -132,7 +133,7 @@ class Signals {
         final defer = prev != null && cur != prev && cur != 'NETRAL' && !isNear;
         if (prev != null && cur != prev && cur != 'NETRAL' && isNear) {
           if (indOn) await _show(id++, r, '🔔 SINYAL INDIKATOR ${cur == 'BUY' ? '🟢' : '🔴'} $cur ${r.code} ${tfLabel(r.iv)}',
-              '${(cur == 'BUY' ? x.buyPlan : x.sellPlan).isEmpty ? 'Entry: tidak ada rekomendasi' : (cur == 'BUY' ? x.buyPlan : x.sellPlan)} • ${cur == 'BUY' ? x.bull : x.total - x.bull}/${x.total} teori (${(cur == 'BUY' ? x.bull : x.total - x.bull) / x.total >= 0.6 ? 'Kuat' : 'Netral'}) • sebelumnya $prev');
+              '${(cur == 'BUY' ? x.buyPlan : x.sellPlan).isEmpty ? 'Entry: tidak ada rekomendasi' : (cur == 'BUY' ? x.buyPlan : x.sellPlan)} • ${cur == 'BUY' ? x.bull : x.bearN}/${x.total} teori (${(cur == 'BUY' ? x.bull : x.bearN) / x.total >= 0.6 ? 'Kuat' : 'Netral'}) • sebelumnya $prev');
         }
         if (!defer) state[r.key] = cur;
         if (r.smc && smcOn) {

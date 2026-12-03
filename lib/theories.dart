@@ -8,7 +8,138 @@ class Signal {
   final bool ok;
   final String note;
   final bool fund;
+  /// Aktif bearish (cermin dari ok). Hanya diisi untuk forex; "tidak bullish" TIDAK sama dengan bearish.
+  bool bear = false;
   Signal(this.name, this.ok, this.note, [this.fund = false]);
+}
+
+/// Rasio dukungan BUY: teori yang hijau dibanding semua teori.
+double bullRatio(List<Signal> s) => s.isEmpty ? 0.5 : s.where((e) => e.ok).length / s.length;
+
+/// Rasio dukungan SELL. Forex: hanya teori yang benar-benar bearish (bukan sekadar tidak bullish, karena
+/// banyak pola bullish bernilai "tidak" di pasar biasa dan akan menggelembungkan skor jual). Saham: tidak hijau.
+double bearRatio(List<Signal> s, bool forex) =>
+    s.isEmpty ? 0.5 : (forex ? s.where((e) => e.bear).length : s.where((e) => !e.ok).length) / s.length;
+
+/// BUY bila ≥60% teori hijau, SELL bila ≥60% teori bearish, selain itu NETRAL.
+String verdictOf(List<Signal> s, bool forex) {
+  if (s.isEmpty) return 'NETRAL';
+  if (bullRatio(s) >= 0.6) return 'BUY';
+  if (bearRatio(s, forex) >= 0.6) return 'SELL';
+  return 'NETRAL';
+}
+
+/// Tandai teori yang aktif bearish (cermin kondisi bullish masing-masing). Pola khusus bullish punya padanan bearish-nya.
+void _markBear(List<Signal> sigs, List<Candle> d, Indicators x, List<Pivot> p) {
+  final n = x.c.length;
+  final price = x.c.last;
+  final hs = p.where((e) => e.high).toList();
+  final ls = p.where((e) => !e.high).toList();
+  final m = <String, bool Function()>{
+    'Dow Theory': () => hs.length >= 2 && ls.length >= 2 && hs.last.p < hs[hs.length - 2].p && ls.last.p < ls[ls.length - 2].p,
+    'Elliott Wave': () {
+      var ps = p;
+      if (ps.isNotEmpty && !ps.last.high) ps = ps.sublist(0, ps.length - 1);
+      if (ps.length < 5) return false;
+      final w = ps.sublist(ps.length - 5);
+      if (!w[0].high) return false;
+      return w[2].p < w[0].p && w[3].p < w[1].p && w[4].p < w[1].p && (w[2].p - w[3].p) > (w[0].p - w[1].p);
+    },
+    'Fibonacci Retracement': () {
+      for (var k = p.length - 1; k >= 1; k--) {
+        if (!p[k].high && p[k - 1].high) {
+          final hi = p[k - 1].p, lo = p[k].p;
+          final r = (price - lo) / (hi - lo);
+          return r >= 0.382 && r <= 0.618 && price < x.c[n - 2];
+        }
+      }
+      return false;
+    },
+    'Candlestick Bullish': () {
+      final a = d[d.length - 2], b = d[d.length - 1];
+      final engulf = a.c > a.o && b.c < b.o && b.o >= a.c && b.c <= a.o;
+      final body = (b.c - b.o).abs(), rng = b.h - b.l;
+      final lowSh = math.min(b.o, b.c) - b.l, upSh = b.h - math.max(b.o, b.c);
+      final up = !x.ma20[n - 1].isNaN && b.c > x.ma20[n - 1];
+      final star = rng > 0 && upSh >= 2 * body && lowSh <= body && upSh >= rng * 0.5 && up;
+      var evening = false, crows = false;
+      if (d.length >= 3) {
+        final z = d[d.length - 3];
+        final zr = z.h - z.l, bb = (a.c - a.o).abs(), ar = a.h - a.l;
+        evening = zr > 0 && (z.c - z.o) > 0.5 * zr && ar > 0 && bb < 0.3 * ar && b.c < b.o && b.c < (z.o + z.c) / 2;
+        crows = z.c < z.o && a.c < a.o && b.c < b.o && a.c < z.c && b.c < a.c && a.o < z.o && b.o < a.o && a.o > z.c && b.o > a.c;
+      }
+      return engulf || star || evening || crows;
+    },
+    'Double Bottom': () {
+      if (hs.length < 2) return false;
+      final a = hs[hs.length - 2], b = hs.last;
+      if ((a.p - b.p).abs() / a.p >= 0.03) return false;
+      final mid = p.where((e) => !e.high && e.i > a.i && e.i < b.i).toList();
+      if (mid.isEmpty) return false;
+      return price < mid.map((e) => e.p).reduce(math.min);
+    },
+    'Inverse Head & Shoulders': () {
+      if (hs.length < 3) return false;
+      final a = hs[hs.length - 3], hd = hs[hs.length - 2], b = hs.last;
+      if (!(hd.p > a.p && hd.p > b.p) || (a.p - b.p).abs() / a.p > 0.06) return false;
+      final mid = p.where((e) => !e.high && e.i > a.i && e.i < b.i).toList();
+      if (mid.length < 2) return false;
+      return price < mid.map((e) => e.p).reduce((u, v) => u + v) / mid.length;
+    },
+    'Golden Cross': () => !x.ma50.last.isNaN && !x.ma200.last.isNaN && x.ma50.last < x.ma200.last,
+    'Ichimoku Cloud': () {
+      final cl = x.cloud(n - 1);
+      return cl != null && price < math.min(cl[0], cl[1]);
+    },
+    'RSI': () {
+      final r = x.rsi[n - 1], pr = x.rsi[n - 2];
+      return !r.isNaN && !pr.isNaN && ((r < 50 && r > 30) || (pr > 70 && r < pr));
+    },
+    'MACD': () {
+      final mm = x.macd[n - 1], s = x.macdSig[n - 1];
+      return !mm.isNaN && !s.isNaN && mm < s && x.macdHist[n - 1] < x.macdHist[n - 2];
+    },
+    'Stochastic': () {
+      final k = x.stochK[n - 1], dd = x.stochD[n - 1];
+      return !k.isNaN && !dd.isNaN && k < dd && k > 20;
+    },
+    'Bollinger Bands': () {
+      final mid = x.bbMid[n - 1], lo = x.bbLow[n - 1];
+      return !mid.isNaN && !lo.isNaN && price < mid && price > lo;
+    },
+    'ADX / DI': () {
+      final a = x.adx[n - 1];
+      return !a.isNaN && a > 20 && x.mdi[n - 1] > x.pdi[n - 1];
+    },
+    'Breakout Resistance': () {
+      if (n < 22) return false;
+      var lo = double.infinity;
+      for (var i = n - 21; i < n - 1; i++) {
+        lo = math.min(lo, x.l[i]);
+      }
+      return price < lo;
+    },
+    'Parabolic SAR': () => !x.psar.last.isNaN && price < x.psar.last,
+    'CCI': () {
+      final v = x.cci[n - 1], pv = x.cci[n - 2];
+      return !v.isNaN && !pv.isNaN && ((v < 0 && v < pv && v > -200) || (pv > 100 && v < pv));
+    },
+    'Ascending Triangle': () {
+      if (hs.length < 2 || ls.length < 2) return false;
+      final l1 = ls[ls.length - 2].p, l2 = ls.last.p;
+      final flat = (l1 - l2).abs() / l1 < 0.015;
+      final falling = hs.last.p < hs[hs.length - 2].p;
+      return flat && falling && price <= math.min(l1, l2) * 1.03;
+    },
+  };
+  for (final s in sigs) {
+    try {
+      s.bear = m[s.name]?.call() ?? false;
+    } catch (_) {
+      s.bear = false;
+    }
+  }
 }
 
 class Pivot {
@@ -121,7 +252,9 @@ List<Signal> analyze(List<Candle> d, Indicators x, Fund f, {List<Candle>? idx, b
   if (!forex) return all;
   // Forex tidak punya volume asli & fundamental saham: teori terkait dinonaktifkan.
   const skip = {'Wyckoff (Akumulasi)', 'Konfirmasi Volume', 'MFI (Money Flow)', 'Relative Strength vs IHSG'};
-  return all.where((s) => !skip.contains(s.name)).toList();
+  final out = all.where((s) => !skip.contains(s.name)).toList();
+  _markBear(out, d, x, piv);
+  return out;
 }
 
 List<Signal> fundSignals(Fund f) {
@@ -552,7 +685,7 @@ Reco recommendShort(List<Candle> d, Indicators x, List<Signal> sigs) {
   final t1 = lows.isNotEmpty ? lows.first : ideal - 2 * r;
   final nextL = lows.where((p) => p < t1 - 0.5 * r).toList();
   final t2 = math.max(nextL.isNotEmpty ? nextL.first : math.min(ideal - 3 * r, t1 - r), 0.0);
-  final red = sigs.where((s) => !s.ok).length;
+  final red = sigs.where((s) => s.bear).length; // teori yang benar-benar bearish, bukan sekadar tidak bullish
   final tech = sigs.where((s) => !s.fund).toList();
   final ratio = sigs.isEmpty ? 0.0 : red / sigs.length;
   final verdict = ratio >= 0.6
@@ -571,7 +704,7 @@ Reco recommendShort(List<Candle> d, Indicators x, List<Signal> sigs) {
       rr: (ideal - t1) / r,
       score: red,
       total: sigs.length,
-      techScore: tech.where((s) => !s.ok).length,
+      techScore: tech.where((s) => s.bear).length,
       techTotal: tech.length,
       fundScore: 0,
       fundTotal: 0,

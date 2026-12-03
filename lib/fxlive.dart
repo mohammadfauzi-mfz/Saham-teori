@@ -121,8 +121,9 @@ class FxSnap {
       this.bear, this.total, this.at,
       {this.smcLine = '', this.smcSetup = '', this.sm, this.buyT1 = 0, this.sellT1 = 0});
   double get ratio => total == 0 ? 0 : bull / total;
-  String get verdict => ratio >= 0.6 ? 'BUY' : (ratio <= 0.4 ? 'SELL' : 'NETRAL');
-  Color get color => ratio >= 0.6 ? Colors.greenAccent : (ratio <= 0.4 ? Colors.redAccent : Colors.amber);
+  double get bearRatio => total == 0 ? 0 : bear / total;
+  String get verdict => ratio >= 0.6 ? 'BUY' : (bearRatio >= 0.6 ? 'SELL' : 'NETRAL');
+  Color get color => verdict == 'BUY' ? Colors.greenAccent : (verdict == 'SELL' ? Colors.redAccent : Colors.amber);
 }
 
 FxSnap fxSnapshot(List<Candle> d, {SmcHold? hold, List<Candle>? zd}) {
@@ -150,7 +151,7 @@ FxSnap fxSnapshot(List<Candle> d, {SmcHold? hold, List<Candle>? zd}) {
     }
   }
   return FxSnap(d.last.c, prev == 0 ? 0 : (d.last.c - prev) / prev * 100, lr.ideal, lr.stop, sr.ideal, sr.stop,
-      bull, s.length - bull, s.length, DateTime.now(),
+      bull, s.where((e) => e.bear).length, s.length, DateTime.now(),
       smcLine: line, smcSetup: setup, sm: sm, buyT1: lr.t1, sellT1: sr.t1);
 }
 
