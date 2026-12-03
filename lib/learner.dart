@@ -38,6 +38,7 @@ class Learner {
     'invnew': 'IFVG baru terbentuk searah (pemicu)',
     'last': 'Zona setup = zona terbaru searah',
     'algo': 'Algo sign: tolak di 25–50% zona',
+    'hrlr': 'Jalur ke TP1 penuh zona lawan (HRLR)',
   };
   static const minTotal = 40;
   static Map<String, LStat>? _c;

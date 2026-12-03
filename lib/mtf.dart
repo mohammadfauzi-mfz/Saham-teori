@@ -321,10 +321,17 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
     for (final c in d.sublist(math.max(0, d.length - 3))) {
       final depth = u.buy ? (u.hi - c.l) / zh : (c.h - u.lo) / zh; // seberapa dalam wick masuk zona
       final cl = u.buy ? (u.hi - c.c) / zh : (c.c - u.lo) / zh; // seberapa dalam penutupan
-      if (depth >= 0.25 && cl < 0.5 && cl > -0.5) algo = true;
+      // wick berhenti di sekitar 25-55% zona (tidak menembus CE) dan penutupan rapi di bawah/atas 50%
+      if (depth >= 0.2 && depth <= 0.55 && cl < 0.5 && cl > 0) algo = true;
     }
   }
   if (algo) feats.add('algo');
+  // HRLR ala ICT: jalur ke TP1 dipenuhi zona lawan (SIBI untuk buy / BISI untuk sell) -> jalur "berat".
+  // Hanya buy/sell setelah inversion yang masuk akal di jalur seperti ini.
+  final lo1 = math.min(u.entry, u.tp1), hi1 = math.max(u.entry, u.tp1);
+  final blockers = [...sm.fvgs, ...sm.obs].where((z) => z.kind != 'IFVG' && z.bull != u.buy && z.lo >= lo1 && z.hi <= hi1).length;
+  final hrlr = blockers >= 2;
+  if (hrlr && !invNew && u.ref != 'IFVG') feats.add('hrlr');
   final same = [...sm.obs, ...sm.fvgs].where((z) => z.bull == u.buy).toList();
   if (same.isNotEmpty && same.reduce((a, b) => a.from >= b.from ? a : b).lo == u.lo) feats.add('last');
   final la = await Learner.adjust(feats);
@@ -358,7 +365,8 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
   }
   final notes = [...mc.notes];
   if (invNew) notes.insert(0, 'IFVG baru terbentuk searah setup (inversion di ≤3 candle terakhir): pemicu entry ala ICT. Tetap pakai SL dan cek checklist.');
-  if (algo) notes.insert(0, 'Algo sign (ala video ICT): dalam 3 candle terakhir wick masuk ≥25% zona setup tetapi penutupan tidak melewati 50% zona (CE) = penolakan. Heuristik, belum terbukti; dicatat di Uji maju sebagai faktor "algo".');
+  if (hrlr && !invNew && u.ref != 'IFVG') notes.insert(0, 'HRLR: ada $blockers zona lawan di jalur menuju TP1. Menurut video ICT, setup searah jalur seperti ini sebaiknya menunggu inversion dulu (IFVG searah). Heuristik, dicatat di Uji maju sebagai faktor "hrlr".');
+  if (algo) notes.insert(0, 'Algo sign (ala video ICT): dalam 3 candle terakhir harga berhenti di sekitar 25–50% zona setup dan penutupan rapi tidak melewati 50% (CE). Heuristik, belum terbukti; dicatat di Uji maju sebagai faktor "algo".');
   if (nw != null) {
     final m = nw.t.difference(DateTime.now().toUtc()).inMinutes;
     notes.insert(0, 'Berita besar ${nw.cur} "${nw.title}" ${m >= 0 ? 'rilis $m menit lagi' : 'baru rilis ${-m} menit lalu'}: harga bisa meloncat liar, sebaiknya jangan entry dulu.');
