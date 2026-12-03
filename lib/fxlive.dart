@@ -313,6 +313,9 @@ class _FxOverlayState extends State<FxOverlay> {
         Settings.tradeApp = ta;
         if (mounted) setState(() {});
       }
+      // ikuti gaya trading dan metode zona dari aplikasi utama
+      Settings.style = sp.getString('s_style') ?? Settings.style;
+      Settings.zoneMode = sp.getString('s_zmode') ?? Settings.zoneMode;
     } catch (_) {}
     try {
       List<Candle> nd;
