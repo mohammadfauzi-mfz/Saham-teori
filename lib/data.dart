@@ -146,7 +146,8 @@ Future<List<Candle>> _fetchCandles0(String code, {String range = '2y', String in
     dataSrc[code] = 'Deriv';
     return fetchDeriv(code, range: range, interval: interval);
   }
-  final st = strict || bgStrict;
+  // Forex/emas yang tersedia di Deriv: tidak pernah jatuh ke Yahoo (data Yahoo telat/berbeda -> analisis salah). Lebih baik gagal.
+  final st = strict || bgStrict || (Settings.fxSource == 'deriv' && _frxOk.contains(code));
   if (Settings.fxSource == 'deriv' &&
       _frxOk.contains(code) &&
       (st || _frxDownUntil == null || DateTime.now().isAfter(_frxDownUntil!))) {
@@ -162,6 +163,7 @@ Future<List<Candle>> _fetchCandles0(String code, {String range = '2y', String in
         dataSrc[code] = 'Deriv';
         return r;
       }
+      if (st) throw Exception('Data Deriv terlalu sedikit');
     } catch (e) {
       derivLastErr = '$e'.replaceFirst('Exception: ', '');
       _frxDownUntil = DateTime.now().add(const Duration(seconds: 45)); // jangan menunggu timeout terus-menerus; coba lagi sebentar lagi
