@@ -30,6 +30,17 @@ class ZoneCtx {
     return p.join(' • ');
   }
 
+  /// Ringkas untuk indikator melayang: ✓/✗ searah TF besar, konfirmasi, bertumpuk SMC, berapa kali diuji.
+  String get short {
+    if (dead) return '⚠ zona gugur (lewat SL)';
+    final p = <String>[];
+    if (biasIv != null) p.add(htfOk == null ? '–TF ${tfLabel(biasIv!)}' : '${htfOk! ? '✓' : '✗'}TF ${tfLabel(biasIv!)}');
+    p.add('konf ${conf == null ? '–' : (conf! ? '✓' : '✗')}');
+    p.add('${smc ? '✓' : '✗'}SMC');
+    p.add('diuji $visits×');
+    return p.join(' · ');
+  }
+
   /// Penanda singkat untuk isi notifikasi.
   String get tags {
     final p = <String>[];

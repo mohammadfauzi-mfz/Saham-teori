@@ -18,6 +18,7 @@ import 'smc.dart';
 import 'store.dart';
 import 'widget_sync.dart';
 import 'zonealert.dart';
+import 'zonectx.dart';
 import 'theories.dart';
 
 /// Ambil candle terbaru saja lalu gabungkan ke data lama (hemat data untuk auto-refresh).
@@ -173,6 +174,7 @@ class _FxOverlayState extends State<FxOverlay> {
   List<Candle> d = [];
   List<Candle>? zd; // candle TF zona (metode zona), null = pakai d
   FxSnap? snap;
+  Map<bool, ZoneCtx> zctx = {}; // konteks zona beli (true) / jual (false)
   String? err;
   Timer? timer;
   bool busy = false;
@@ -356,6 +358,14 @@ class _FxOverlayState extends State<FxOverlay> {
       zd = zc;
       final sn = fxSnapshot(nd, hold: hold, zd: zc);
       snap = sn;
+      try {
+        final zz = ZoneAlert.zones(c0, zc ?? nd, zc == null ? i0 : (zoneIvFor(i0) ?? i0));
+        final m = <bool, ZoneCtx>{};
+        for (final z in zz) {
+          m[z.buy] = await zoneContext(c0, i0, z, zc ?? nd, nd);
+        }
+        zctx = m;
+      } catch (_) {}
       err = warn;
       WidgetSync.push(c0, i0, nd, ev: ev, verdict: sn.verdict, su: sn.sm?.setup); // widget layar utama ikut segar selama indikator aktif
       final o = OvOpts.cur;
@@ -489,6 +499,11 @@ class _FxOverlayState extends State<FxOverlay> {
                       ]),
                   ])),
               1.2);
+          for (final z in zs) {
+            final cx = zctx[z.buy];
+            if (cx == null) continue;
+            add(t('${z.buy ? 'Beli' : 'Jual'}: ${cx.short}', cx.dead || cx.htfOk == false ? Colors.amber : Colors.white54), 1.0);
+          }
         }
       }
       if (o.contains('smc') && s.smcLine.isNotEmpty) add(t(s.smcLine, Colors.lightBlueAccent, bold: true), 1.5);
