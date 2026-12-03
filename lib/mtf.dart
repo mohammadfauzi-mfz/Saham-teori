@@ -314,6 +314,17 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
   // inversion baru: FVG searah setup baru saja ditembus penutupan candle (pemicu entry di video ICT: "SIBI ke-invers = buy")
   final invNew = sm.fvgs.any((z) => z.kind == 'IFVG' && z.bull == u.buy && z.brk >= d.length - 4);
   if (invNew) feats.add('invnew');
+  // "algo sign" ala video: harga masuk zona >=25% tetapi penutupan tidak melewati 50% (CE) -> penolakan
+  var algo = false;
+  final zh = u.hi - u.lo;
+  if (zh > 0) {
+    for (final c in d.sublist(math.max(0, d.length - 3))) {
+      final depth = u.buy ? (u.hi - c.l) / zh : (c.h - u.lo) / zh; // seberapa dalam wick masuk zona
+      final cl = u.buy ? (u.hi - c.c) / zh : (c.c - u.lo) / zh; // seberapa dalam penutupan
+      if (depth >= 0.25 && cl < 0.5 && cl > -0.5) algo = true;
+    }
+  }
+  if (algo) feats.add('algo');
   final same = [...sm.obs, ...sm.fvgs].where((z) => z.bull == u.buy).toList();
   if (same.isNotEmpty && same.reduce((a, b) => a.from >= b.from ? a : b).lo == u.lo) feats.add('last');
   final la = await Learner.adjust(feats);
@@ -347,6 +358,7 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
   }
   final notes = [...mc.notes];
   if (invNew) notes.insert(0, 'IFVG baru terbentuk searah setup (inversion di ≤3 candle terakhir): pemicu entry ala ICT. Tetap pakai SL dan cek checklist.');
+  if (algo) notes.insert(0, 'Algo sign (ala video ICT): dalam 3 candle terakhir wick masuk ≥25% zona setup tetapi penutupan tidak melewati 50% zona (CE) = penolakan. Heuristik, belum terbukti; dicatat di Uji maju sebagai faktor "algo".');
   if (nw != null) {
     final m = nw.t.difference(DateTime.now().toUtc()).inMinutes;
     notes.insert(0, 'Berita besar ${nw.cur} "${nw.title}" ${m >= 0 ? 'rilis $m menit lagi' : 'baru rilis ${-m} menit lalu'}: harga bisa meloncat liar, sebaiknya jangan entry dulu.');

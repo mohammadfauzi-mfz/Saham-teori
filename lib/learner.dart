@@ -37,6 +37,7 @@ class Learner {
     'ifvg': 'Zona setup adalah IFVG',
     'invnew': 'IFVG baru terbentuk searah (pemicu)',
     'last': 'Zona setup = zona terbaru searah',
+    'algo': 'Algo sign: tolak di 25–50% zona',
   };
   static const minTotal = 40;
   static Map<String, LStat>? _c;
