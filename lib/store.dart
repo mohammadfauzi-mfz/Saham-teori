@@ -34,6 +34,7 @@ class Alert {
 }
 
 class Settings {
+  static String zoneMode = 'tf'; // metode zona: 'tf' = TF analisis, 'htf' = TF zona sesuai gaya trading
   static String style = ''; // gaya trading: '' bebas, 'swing', 'intraday', 'scalp'
   static String tradeApp = ''; // nama paket aplikasi trading untuk pintasan di indikator melayang
   static int ovStep = 3; // ukuran jendela melayang (indeks ovWidths)
@@ -55,6 +56,7 @@ class Settings {
     fxSource = p.getString('s_fxsrc') ?? fxSource;
     tradeApp = p.getString('s_tapp') ?? tradeApp;
     style = p.getString('s_style') ?? style;
+    zoneMode = p.getString('s_zmode') ?? zoneMode;
     try {
       pxOff = {for (final e in (jsonDecode(p.getString('px_off') ?? '{}') as Map).entries) e.key as String: (e.value as num).toDouble()};
     } catch (_) {}
@@ -86,6 +88,7 @@ class Settings {
     await p.setString('s_fxsrc', fxSource);
     await p.setString('s_tapp', tradeApp);
     await p.setString('s_style', style);
+    await p.setString('s_zmode', zoneMode);
   }
 }
 

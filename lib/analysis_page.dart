@@ -183,6 +183,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         lastUp = DateTime.now();
         autoErr = null;
       });
+      _zoneReco(c, iv, true, Fund());
       runEval(); // murah: data timeframe lain di-cache 60 detik
       syncPos();
     } catch (_) {
@@ -300,6 +301,25 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     await load();
   }
 
+  /// Metode zona "TF zona gaya": kartu Rekomendasi & zona dihitung dari TF zona (mis. Intraday: H1), bukan TF analisis.
+  Future<void> _zoneReco(String c, String iv, bool isFx, Fund f) async {
+    try {
+      final zd = await zoneCandles(c, iv);
+      if (zd == null || !mounted || c != code || iv != interval) return;
+      final zi = Indicators(zd);
+      final keep = swingOverride;
+      swingOverride = isFx ? autoSwing(zd) : 0;
+      final zs = analyze(zd, zi, f, forex: isFx);
+      final r1 = recommend(zd, zi, zs);
+      final r2 = isFx ? recommendShort(zd, zi, zs) : null;
+      swingOverride = keep;
+      setState(() {
+        reco = r1;
+        recoS = r2;
+      });
+    } catch (_) {}
+  }
+
   Future<void> load() async {
     setState(() {
       loading = true;
@@ -345,6 +365,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         lastUp = DateTime.now();
         autoErr = null;
       });
+      _zoneReco(code, interval, isFx, f);
     } catch (e) {
       setState(() => err = 'Gagal memuat: $e');
     }
@@ -2256,6 +2277,26 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
               child: Text('Gaya ${tradeStyles[Settings.style]![4]} (TF besar dan konfirmasi mengikuti gaya ini)',
                   style: const TextStyle(color: kMuted, fontSize: 11.5)),
             ),
+          if (tradeStyles[Settings.style] != null)
+            Wrap(spacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
+              const Text('Metode zona:', style: TextStyle(color: kMuted, fontSize: 12)),
+              ChoiceChip(
+                  label: const Text('TF analisis'),
+                  selected: Settings.zoneMode != 'htf',
+                  onSelected: (_) async {
+                    Settings.zoneMode = 'tf';
+                    await Settings.save();
+                    load();
+                  }),
+              ChoiceChip(
+                  label: Text('TF zona gaya (${tfLabel((tradeStyles[Settings.style]![2] as List<String>).first)})'),
+                  selected: Settings.zoneMode == 'htf',
+                  onSelected: (_) async {
+                    Settings.zoneMode = 'htf';
+                    await Settings.save();
+                    load();
+                  }),
+            ]),
           const SizedBox(height: 6),
           SizedBox(
             height: 38,

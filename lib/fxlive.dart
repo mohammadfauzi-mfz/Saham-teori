@@ -125,12 +125,16 @@ class FxSnap {
   Color get color => ratio >= 0.6 ? Colors.greenAccent : (ratio <= 0.4 ? Colors.redAccent : Colors.amber);
 }
 
-FxSnap fxSnapshot(List<Candle> d, {SmcHold? hold}) {
+FxSnap fxSnapshot(List<Candle> d, {SmcHold? hold, List<Candle>? zd}) {
   final x = Indicators(d);
   swingOverride = autoSwing(d);
   final s = analyze(d, x, Fund(), forex: true);
-  final lr = recommend(d, x, s);
-  final sr = recommendShort(d, x, s);
+  // zona (rekomendasi) dari TF zona bila metode itu dipilih; indikator tetap dari TF analisis
+  final zx = zd == null ? x : Indicators(zd);
+  final zdd = zd ?? d;
+  final zs = zd == null ? s : (() { swingOverride = autoSwing(zdd); return analyze(zdd, zx, Fund(), forex: true); })();
+  final lr = recommend(zdd, zx, zs);
+  final sr = recommendShort(zdd, zx, zs);
   final bull = s.where((e) => e.ok).length;
   final n = d.length;
   final prev = d[n - 2].c;
@@ -166,6 +170,7 @@ class _FxOverlayState extends State<FxOverlay> {
   String? dSrc; // sumber data deret candle saat ini
   int sec = 10;
   List<Candle> d = [];
+  List<Candle>? zd; // candle TF zona (metode zona), null = pakai d
   FxSnap? snap;
   String? err;
   Timer? timer;
@@ -335,7 +340,12 @@ class _FxOverlayState extends State<FxOverlay> {
       if (nd.length > 1500) nd = nd.sublist(nd.length - 1500);
       if (nd.length < 80) throw Exception('data kurang');
       d = nd;
-      final sn = fxSnapshot(nd, hold: hold);
+      List<Candle>? zc;
+      try {
+        zc = await zoneCandles(c0, i0);
+      } catch (_) {}
+      zd = zc;
+      final sn = fxSnapshot(nd, hold: hold, zd: zc);
       snap = sn;
       err = warn;
       WidgetSync.push(c0, i0, nd, ev: ev, verdict: sn.verdict, su: sn.sm?.setup); // widget layar utama ikut segar selama indikator aktif
@@ -442,7 +452,7 @@ class _FxOverlayState extends State<FxOverlay> {
       }
       if (o.contains('reco') && d.isNotEmpty) {
         Color rc(bool buy, String lb) => lb == 'Kuat' ? (buy ? Colors.greenAccent : Colors.redAccent) : (lb == 'Netral' ? Colors.amber : Colors.white54);
-        final zs = ZoneAlert.zones(code, d, iv);
+        final zs = ZoneAlert.zones(code, zd ?? d, zd == null ? iv : (zoneIvFor(iv) ?? iv));
         if (zs.isNotEmpty) {
           add(
               Padding(

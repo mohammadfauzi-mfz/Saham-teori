@@ -9,6 +9,7 @@ import 'data.dart';
 import 'indicators.dart';
 import 'smc.dart';
 import 'store.dart';
+import 'mtf.dart';
 import 'theories.dart';
 
 /// Zona beli/jual dari kartu "Rekomendasi & zona" (konfluensi MA, Bollinger, Fibonacci, swing).
@@ -139,16 +140,28 @@ class ZoneAlert {
   }
 
   /// Beri notifikasi bila harga menyentuh zona (sekali per 3 jam per zona). [live] = dari jendela melayang (disertai getar).
-  static Future<void> check(String code, String iv, List<Candle> d, {bool live = false}) async {
+  static Future<void> check(String code, String iv0, List<Candle> d0, {bool live = false}) async {
     if (!await on()) return;
     if (await News.near(code) != null) return; // ±30 mnt sebelum / 15 mnt sesudah berita besar: tahan notifikasi zona
     if (live) {
       // Indikator melayang hanya memberi notifikasi zona untuk instrumen di daftar sinyal atau watchlist.
       var ok = false;
       try {
-        ok = (await Signals.rules()).any((r) => r.code == code && r.iv == iv) || (await Store.watch()).contains(code);
+        ok = (await Signals.rules()).any((r) => r.code == code && r.iv == iv0) || (await Store.watch()).contains(code);
       } catch (_) {}
       if (!ok) return;
+    }
+    // metode zona: dari TF zona gaya trading (bila dipilih), bukan TF analisis
+    var iv = iv0;
+    var d = d0;
+    if (zoneIvFor(iv0) != null) {
+      List<Candle>? zc;
+      try {
+        zc = await zoneCandles(code, iv0);
+      } catch (_) {}
+      if (zc == null) return;
+      d = zc;
+      iv = zoneIvFor(iv0)!;
     }
     final lv = await minLevel();
     final lim = await NearGate.lim();

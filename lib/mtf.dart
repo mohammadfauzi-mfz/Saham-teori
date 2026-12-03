@@ -44,6 +44,29 @@ String? _ltfFor(String iv) {
   return _ltfOf[iv];
 }
 
+/// TF zona menurut metode terpilih (null = pakai TF analisis). Hanya berlaku bila gaya dipilih dan TF analisis = TF entry gaya itu.
+String? zoneIvFor(String iv) {
+  if (Settings.zoneMode != 'htf') return null;
+  final st = tradeStyles[Settings.style];
+  if (st == null || st[1] != iv) return null;
+  return (st[2] as List<String>).first;
+}
+
+final _zcd = <String, List<Object>>{};
+
+/// Candle TF zona (cache 60 dtk); null bila metode TF analisis, atau data tidak cukup.
+Future<List<Candle>?> zoneCandles(String code, String iv) async {
+  final zv = zoneIvFor(iv);
+  if (zv == null) return null;
+  final k = '$code|$zv';
+  final c = _zcd[k];
+  if (c != null && DateTime.now().difference(c[0] as DateTime).inSeconds < 60) return c[1] as List<Candle>;
+  final d = await fetchCandles(code, range: rangeFor(zv), interval: zv);
+  if (d.length < 80) return null;
+  _zcd[k] = [DateTime.now(), d];
+  return d;
+}
+
 class HtfTrend {
   final String iv;
   final int trend, ema; // ema: 1 = EMA50 > EMA200, -1 = di bawah, 0 = data kurang
