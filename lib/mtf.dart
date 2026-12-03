@@ -24,6 +24,26 @@ const _htfOf = <String, List<String>>{
 };
 const _ltfOf = <String, String>{'5m': '1m', '15m': '5m', '30m': '5m', '60m': '15m', '4h': '60m', '1d': '60m'};
 
+/// Gaya trading: [nama, TF analisis/entry, TF besar (bias, zona), TF kecil (konfirmasi), keterangan].
+const tradeStyles = <String, List<Object>>{
+  'swing': ['Swing', '60m', ['4h', '1d'], '15m', 'Bias D1 · zona H4 · entry H1'],
+  'intraday': ['Intraday', '15m', ['60m', '4h'], '5m', 'Bias H4 · zona H1 · entry M15'],
+  'scalp': ['Scalping', '5m', ['15m', '60m'], '1m', 'Bias H1 · zona M15 · entry M5'],
+};
+
+/// Pemetaan TF besar/kecil: mengikuti gaya terpilih bila TF analisis = TF entry gaya itu, selain itu bawaan.
+List<String> _htfFor(String iv) {
+  final st = tradeStyles[Settings.style];
+  if (st != null && st[1] == iv) return st[2] as List<String>;
+  return _htfOf[iv] ?? const <String>[];
+}
+
+String? _ltfFor(String iv) {
+  final st = tradeStyles[Settings.style];
+  if (st != null && st[1] == iv) return st[3] as String;
+  return _ltfOf[iv];
+}
+
 class HtfTrend {
   final String iv;
   final int trend, ema; // ema: 1 = EMA50 > EMA200, -1 = di bawah, 0 = data kurang
@@ -152,7 +172,7 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
   final u = sm.setup;
   final mc = marketContext(code, d, iv);
   final htf = <HtfTrend>[];
-  for (final h in _htfOf[iv] ?? const <String>[]) {
+  for (final h in _htfFor(iv)) {
     final hk = '$code|$h';
     if (_fresh(_htfC[hk])) {
       htf.add(_htfC[hk]![1] as HtfTrend);
@@ -182,7 +202,7 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
     return SetupEval(mc.closed ? 'PASAR TUTUP' : 'TIDAK ADA SETUP', null, [], mc.notes, htf, null, null);
   }
   final dir = u.buy ? 1 : -1;
-  String? ltfIv = _ltfOf[iv];
+  String? ltfIv = _ltfFor(iv);
   bool? ltf;
   if (ltfIv != null) {
     try {

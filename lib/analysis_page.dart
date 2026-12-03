@@ -2223,6 +2223,43 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
           SizedBox(
             height: 38,
             child: ListView(scrollDirection: Axis.horizontal, children: [
+              Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                      label: const Text('Bebas'),
+                      selected: Settings.style.isEmpty,
+                      onSelected: (_) async {
+                        Settings.style = '';
+                        await Settings.save();
+                        load();
+                      })),
+              for (final e in tradeStyles.entries)
+                Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Tooltip(
+                      message: e.value[4] as String,
+                      child: ChoiceChip(
+                          label: Text(e.value[0] as String),
+                          selected: Settings.style == e.key,
+                          onSelected: (_) async {
+                            Settings.style = e.key;
+                            interval = e.value[1] as String;
+                            await Settings.save();
+                            load();
+                          }),
+                    )),
+            ]),
+          ),
+          if (tradeStyles[Settings.style] != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text('Gaya ${tradeStyles[Settings.style]![4]} (TF besar dan konfirmasi mengikuti gaya ini)',
+                  style: const TextStyle(color: kMuted, fontSize: 11.5)),
+            ),
+          const SizedBox(height: 6),
+          SizedBox(
+            height: 38,
+            child: ListView(scrollDirection: Axis.horizontal, children: [
               for (final t in tfList)
                 Padding(
                     padding: const EdgeInsets.only(right: 6),

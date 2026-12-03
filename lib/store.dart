@@ -34,6 +34,7 @@ class Alert {
 }
 
 class Settings {
+  static String style = ''; // gaya trading: '' bebas, 'swing', 'intraday', 'scalp'
   static String tradeApp = ''; // nama paket aplikasi trading untuk pintasan di indikator melayang
   static int ovStep = 3; // ukuran jendela melayang (indeks ovWidths)
   static String fxSource = 'deriv'; // 'deriv' (spot, mirip MT5) | 'yahoo' (futures, tertunda)
@@ -53,6 +54,7 @@ class Settings {
     spread = p.getDouble('s_spread') ?? spread;
     fxSource = p.getString('s_fxsrc') ?? fxSource;
     tradeApp = p.getString('s_tapp') ?? tradeApp;
+    style = p.getString('s_style') ?? style;
     try {
       pxOff = {for (final e in (jsonDecode(p.getString('px_off') ?? '{}') as Map).entries) e.key as String: (e.value as num).toDouble()};
     } catch (_) {}
@@ -83,6 +85,7 @@ class Settings {
     await p.setDouble('s_spread', spread);
     await p.setString('s_fxsrc', fxSource);
     await p.setString('s_tapp', tradeApp);
+    await p.setString('s_style', style);
   }
 }
 
