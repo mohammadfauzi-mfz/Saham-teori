@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'data.dart';
+import 'harmonic.dart';
 import 'news.dart';
 import 'near.dart';
 import 'mtf.dart';
@@ -84,6 +85,7 @@ class AutoScan {
         final d = await fetchCandles(code, range: rangeFor(iv), interval: iv);
         if (d.length < 100) continue;
         await ZoneAlert.check(code, iv, d);
+        await Bfly.check(code, iv, d);
         final sm = analyzeSmc(d, idx: !isForex(code));
         final u = sm?.setup;
         if (sm == null || u == null) continue;
@@ -104,7 +106,7 @@ class AutoScan {
           await _show(id, '⏳ SETUP BARU $dot $side $code ${tfLabel(iv)} (skor ${e.score})', '$plan • ${u.buy ? 'Buy Limit' : 'Sell Limit'} • ${e.status}');
           seen[key] = ['new', nowMs];
         }
-        if (e.status == 'SIAP' && isNear && st != 'siap' && !smcRules.contains('$code|$iv')) {
+        if (e.status == 'SIAP' && (e.score ?? 0) >= minSc && isNear && st != 'siap' && !smcRules.contains('$code|$iv')) {
           await _show(id + 5000, '✅ SIAP $dot $side $code ${tfLabel(iv)}', plan);
           seen[key] = ['siap', nowMs];
         }

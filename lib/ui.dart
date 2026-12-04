@@ -85,18 +85,20 @@ ThemeData appTheme() {
 
 /// Pengaturan tampilan halaman Analisis: bagian mana yang tampil, terbuka, dan urutannya.
 class Ui {
-  static final order = <String>['smc', 'reco', 'teori', 'live'];
-  static final on = <String, bool>{'smc': true, 'reco': true, 'teori': true, 'live': true};
-  static final open = <String, bool>{'smc': true, 'reco': true, 'teori': false, 'live': false};
+  static final order = <String>['smc', 'reco', 'bfly', 'teori', 'live'];
+  static final on = <String, bool>{'smc': true, 'reco': true, 'bfly': true, 'teori': true, 'live': true};
+  static final open = <String, bool>{'smc': true, 'reco': true, 'bfly': false, 'teori': false, 'live': false};
   static const names = {
     'smc': 'Smart Money (SMC)',
     'reco': 'Rekomendasi & zona',
+    'bfly': 'Pola Butterfly (harmonic)',
     'teori': 'Teori & sinyal',
     'live': 'Kontrol live & indikator melayang',
   };
   static const icons = {
     'smc': Icons.account_balance_outlined,
     'reco': Icons.flag_outlined,
+    'bfly': Icons.flutter_dash,
     'teori': Icons.fact_check_outlined,
     'live': Icons.bolt_outlined,
   };

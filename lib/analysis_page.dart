@@ -24,6 +24,7 @@ import 'news.dart';
 import 'data.dart';
 import 'deriv.dart';
 import 'journal.dart';
+import 'harmonic.dart';
 import 'mtf.dart';
 import 'notifier.dart';
 import 'position.dart';
@@ -64,6 +65,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   bool pinching = false;
   bool oMA = true, oBB = true, oSR = true, oSMC = true, oFib = false, oMoon = false;
   Smc? smc;
+  Butterfly? bfly;
   SetupEval? evalSmc;
   Smc? smcAlt; // setup alternatif searah timeframe besar (bila setup utama BENTROK HTF)
   SetupEval? evalAlt;
@@ -393,6 +395,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         flipNote = null;
         short = false;
         loadedCode = code;
+        bfly = null;
         priceDec = decFor(code);
         sr = srLevels(i);
         count = math.min(120, d.length);
@@ -404,6 +407,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       });
       _zoneReco(code, interval, isFx, f);
       _ctx();
+      _loadBfly(code, interval, d);
     } catch (e) {
       setState(() => err = 'Gagal memuat: $e');
     }
@@ -1357,6 +1361,41 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     ]);
   }
 
+  void _loadBfly(String code, String iv, List<Candle> d) {
+    Bfly.find(code, iv, d).then((b) {
+      if (!mounted || loadedCode != code) return;
+      setState(() => bfly = b);
+    }).catchError((_) {});
+  }
+
+  Widget bflyCard() {
+    final b = bfly;
+    String f(double x) => x.toStringAsFixed(priceDec);
+    if (b == null) {
+      return const Padding(
+          padding: EdgeInsets.all(8),
+          child: Text(
+              'Belum ada pola Butterfly yang valid saat ini. Syarat: AB ≈ 78,6% dari XA, BC 38,2–88,6% dari AB, D di 127,2–161,8% XA. '
+              'Pola ini heuristik, belum terbukti; hasilnya dicatat otomatis di Uji maju.',
+              style: TextStyle(fontSize: 12, color: Colors.white70)));
+    }
+    final col = b.bull ? kUp : Colors.redAccent;
+    return Padding(
+        padding: const EdgeInsets.all(8),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text('${b.name} • ${b.state}${b.confirmed ? ' • konfirmasi ✔' : ' • belum ada konfirmasi'}',
+              style: TextStyle(fontWeight: FontWeight.bold, color: col)),
+          Text('X ${f(b.x)} → A ${f(b.a)} → B ${f(b.b)} → C ${f(b.c)}', style: const TextStyle(fontSize: 12)),
+          Text('AB/XA ${(b.abR * 100).toStringAsFixed(1)}% • BC/AB ${(b.bcR * 100).toStringAsFixed(1)}%', style: const TextStyle(fontSize: 12)),
+          Text('PRZ (area D): ${f(b.przLo)} – ${f(b.przHi)}${b.converge ? ' • XD & CD bertemu' : ' • hanya proyeksi XD'}', style: const TextStyle(fontSize: 12)),
+          Text('${b.confirmed ? 'Entry' : 'Entry (perkiraan, tengah PRZ)'} ${f(b.entry)} • SL ${f(b.sl)} • TP1 ${f(b.tp1)} • TP2 ${f(b.tp2)} • RR 1:${b.rr.toStringAsFixed(1)}',
+              style: const TextStyle(fontSize: 12)),
+          const SizedBox(height: 4),
+          const Text('Jangan masuk hanya karena harga menyentuh PRZ: tunggu candle pembalikan. Heuristik belum terbukti; lihat Uji maju.',
+              style: TextStyle(fontSize: 11, color: Colors.white54)),
+        ]));
+  }
+
   Widget smcCard(Smc s) {
     final n = data.length;
     final price = s.price;
@@ -2226,6 +2265,8 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       case 'reco':
         if (r == null) return null;
         return wrap(recoCard(r));
+      case 'bfly':
+        return wrap(bflyCard(), badge: bfly == null ? null : Pill(bfly!.inPrz ? 'DI PRZ' : 'MENUJU', bfly!.bull ? kUp : Colors.redAccent));
       case 'teori':
         if (sigs.isEmpty) return null;
         return wrap(teoriBody(tech, fu, green), badge: Pill('$green/${sigs.length}', kAccent));

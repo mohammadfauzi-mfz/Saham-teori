@@ -77,7 +77,10 @@ Future<SigResult> evalSignal(String code, String iv, {bool smc = false}) async {
   final u = sm?.setup;
   if (sm != null && u != null) {
     final e = await evaluateSetup(code, iv, d, sm);
-    if (e.status == 'SIAP') {
+    final sp = await SharedPreferences.getInstance();
+    await sp.reload();
+    final minSc = sp.getInt('ns_min') ?? 60;
+    if (e.status == 'SIAP' && (e.score ?? 0) >= minSc) {
       key = '${u.buy ? 'B' : 'S'}${u.lo.toStringAsFixed(priceDec)}';
       txt = 'Entry ${f0(u.entry)} • SL ${f0(u.sl)} • TP1 ${f0(u.tp1)} • TP2 ${f0(u.tp2)} • skor ${e.score}';
     }

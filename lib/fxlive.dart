@@ -400,7 +400,10 @@ class _FxOverlayState extends State<FxOverlay> {
         lastStatus = e.status;
         if (d.isNotEmpty && snap != null) WidgetSync.push(c0, i0, d, ev: e, verdict: snap!.verdict, su: snap!.sm?.setup);
         if (e.status == 'SIAP' && was != null && was != 'SIAP') _alertSiap(c0, i0, e);
-        if (d.isNotEmpty) ZoneAlert.check(c0, i0, d, live: true);
+        if (d.isNotEmpty) {
+          ZoneAlert.check(c0, i0, d, live: true);
+          Bfly.check(c0, i0, d);
+        }
       }
     } catch (_) {}
     evBusy = false;
