@@ -1390,6 +1390,8 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
           Text('PRZ (area D): ${f(b.przLo)} – ${f(b.przHi)}${b.converge ? ' • XD & CD bertemu' : ' • hanya proyeksi XD'}', style: const TextStyle(fontSize: 12)),
           Text('${b.confirmed ? 'Entry' : 'Entry (perkiraan, tengah PRZ)'} ${f(b.entry)} • SL ${f(b.sl)} • TP1 ${f(b.tp1)} • TP2 ${f(b.tp2)} • RR 1:${b.rr.toStringAsFixed(1)}',
               style: const TextStyle(fontSize: 12)),
+          if (!b.rrOk)
+            Text('RR 1:${b.rr.toStringAsFixed(1)} di bawah batas ${Butterfly.minRr()} — tidak dinotifikasi/dicatat.', style: const TextStyle(fontSize: 11, color: Colors.amber)),
           const SizedBox(height: 4),
           const Text('Jangan masuk hanya karena harga menyentuh PRZ: tunggu candle pembalikan. Heuristik belum terbukti; lihat Uji maju.',
               style: TextStyle(fontSize: 11, color: Colors.white54)),

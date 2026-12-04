@@ -56,6 +56,10 @@ class Butterfly {
   Butterfly(this.bull, this.x, this.a, this.b, this.c, this.abR, this.bcR, this.przLo, this.przHi, this.converge, this.state,
       this.confirmed, this.entry, this.sl, this.tp1, this.tp2, this.rr, this.cIdx);
 
+  /// RR minimum ke TP1: 1,2 untuk scalping, 1,5 untuk gaya lain.
+  static double minRr() => Settings.style == 'scalp' ? 1.2 : 1.5;
+  bool get rrOk => rr >= minRr();
+
   String get name => bull ? 'Bullish Butterfly' : 'Bearish Butterfly';
   bool get inPrz => state == 'DI PRZ';
 
@@ -127,9 +131,15 @@ Butterfly? detectButterfly(List<Candle> d, List<Candle> ed) {
   final mid = (lo + hi) / 2;
   final entryV = conf ? v(ed.last.c) : mid;
   final slV = lo - 0.5 * atr; // sedikit di luar PRZ
-  final cdLeg = c - entryV;
-  final tp1V = entryV + 0.382 * cdLeg;
-  final tp2V = entryV + 0.618 * cdLeg;
+  // TP standar harmonik: retracement 38,2% / 61,8% dari titik D aktual (ekstrem terdalam sejak C) ke C
+  var dV = entryV;
+  for (final k in d.sublist(q[3].i + 1)) {
+    final lowV = bull ? k.l : -k.h;
+    if (lowV < dV) dV = lowV;
+  }
+  final cdLeg = c - dV;
+  final tp1V = dV + 0.382 * cdLeg;
+  final tp2V = dV + 0.618 * cdLeg;
   final risk = entryV - slV;
   if (risk <= 0 || cdLeg <= 0) return null;
   final rr = (tp1V - entryV) / risk;
@@ -175,6 +185,7 @@ class Bfly {
       if (await News.near(code) != null) return;
       final b = await find(code, iv0, ed);
       if (b == null || !b.inPrz || !b.confirmed) return; // hanya saat di PRZ dan sudah ada konfirmasi
+      if (b.rr < Butterfly.minRr()) return; // RR ke TP1 terlalu kecil: bukan setup sehat
       final dec = decFor(code);
       String f(double x) => x.toStringAsFixed(dec);
       // catat ke Uji maju
