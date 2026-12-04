@@ -6,6 +6,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'data.dart';
 import 'deriv.dart';
+import 'harmonic.dart';
 import 'session.dart';
 import 'decision.dart';
 import 'package:shared_preferences/shared_preferences.dart';
