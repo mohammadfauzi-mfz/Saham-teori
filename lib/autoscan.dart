@@ -110,7 +110,7 @@ class AutoScan {
           seen[key] = ['new', nowMs];
         }
         // SIAP hanya dikirim bila lolos keputusan akhir (decide): sesi berpenalti, RR di bawah batas, atau skor < 55 = TUNGGU
-        final go = decide(e, u, session: isForex(code) && !isDeriv(code) ? fxSession(code, DateTime.now()) : null).level == 2;
+        final go = decide(e, u, session: hasFxSessions(code) ? fxSession(code, DateTime.now()) : null).level == 2;
         if (e.status == 'SIAP' && go && (e.score ?? 0) >= minSc && isNear && st != 'siap' && !smcRules.contains('$code|$iv')) {
           await _show(id + 5000, '✅ SIAP $dot $side $code ${tfLabel(iv)}', plan);
           seen[key] = ['siap', nowMs];

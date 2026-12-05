@@ -50,7 +50,13 @@ const _ccy = {'USD', 'EUR', 'GBP', 'JPY', 'AUD', 'NZD', 'CAD', 'CHF', 'IDR', 'SG
 bool _isPair(String c) => c.length == 6 && _ccy.contains(c.substring(0, 3)) && _ccy.contains(c.substring(3));
 
 /// Pair mata uang atau emas/perak (bukan saham IDX).
-bool isForex(String c) => isDeriv(c) || c == 'XAUUSD' || c == 'XAGUSD' || c.endsWith('=X') || _isPair(c);
+bool isForex(String c) => isDeriv(c) || isCrypto(c) || c == 'XAUUSD' || c == 'XAGUSD' || c.endsWith('=X') || _isPair(c);
+
+/// Kripto dari Deriv (BTCUSD = simbol Deriv cryBTCUSD). Dianalisis seperti forex tetapi pasar buka 24/7.
+bool isCrypto(String c) => c == 'BTCUSD';
+
+/// Forex/emas yang punya sesi (London/NY/Tokyo), akhir pekan tutup, rollover. Bukan Deriv sintetis dan bukan kripto.
+bool hasFxSessions(String c) => isForex(c) && !isDeriv(c) && !isCrypto(c);
 
 String yahooSym(String code) {
   if (code.startsWith('^') || code.contains('=') || code == 'DX-Y.NYB') return code;
@@ -65,19 +71,19 @@ int decFor(String code) {
   if (!isForex(code)) return 0;
   if (isDeriv(code)) return derivDec[code] ?? 3;
   if (code.contains('JPY')) return 3;
-  if (code.startsWith('XAU') || code.startsWith('XAG') || code.contains('IDR')) return 2;
+  if (code.startsWith('XAU') || code.startsWith('XAG') || code.contains('IDR') || isCrypto(code)) return 2;
   return 5;
 }
 
-double pipSize(String code) => isDeriv(code)
+double pipSize(String code) => isDeriv(code) || isCrypto(code)
     ? 1.0
     : code.contains('JPY') ? 0.01 : (code.startsWith('XAU') ? 0.1 : (code.contains('IDR') ? 1.0 : 0.0001));
 
-double contractSize(String code) => code.startsWith('XAU') ? 100 : 100000;
+double contractSize(String code) => isCrypto(code) ? 1 : (code.startsWith('XAU') ? 100 : 100000); // BTC: 1 lot = 1 BTC (cek di broker)
 
 /// Nilai 1 unit mata uang kuotasi dalam USD (untuk konversi nilai pip). null jika gagal.
 Future<double?> usdPerQuote(String code, double price) async {
-  if (isDeriv(code) || code.startsWith('XAU') || code.startsWith('XAG')) return 1;
+  if (isDeriv(code) || isCrypto(code) || code.startsWith('XAU') || code.startsWith('XAG')) return 1;
   final s = code.replaceAll('=X', '');
   if (s.length < 6) return null;
   final base = s.substring(0, 3), quote = s.substring(3, 6);
@@ -122,8 +128,11 @@ final dataSrc = <String, String>{};
 const _frxOk = {
   'EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCAD', 'USDCHF', 'NZDUSD', 'EURJPY', 'GBPJPY', 'EURGBP', 'AUDJPY',
   'EURAUD', 'EURCAD', 'EURCHF', 'GBPAUD', 'GBPCAD', 'GBPCHF', 'AUDCAD', 'AUDCHF', 'AUDNZD', 'CADJPY', 'CHFJPY',
-  'NZDJPY', 'XAUUSD', 'XAGUSD',
+  'NZDJPY', 'XAUUSD', 'XAGUSD', 'BTCUSD',
 };
+
+/// Simbol Deriv: forex/emas = frx<KODE>, kripto = cry<KODE>.
+String derivSymFor(String code) => isCrypto(code) ? 'cry$code' : 'frx$code';
 DateTime? _frxDownUntil;
 
 /// True di isolate latar belakang (notifikasi): forex/emas TIDAK boleh jatuh ke Yahoo (futures ±30 poin dari spot), lebih baik tidak ada notifikasi daripada angka salah.
@@ -147,16 +156,18 @@ Future<List<Candle>> _fetchCandles0(String code, {String range = '2y', String in
     return fetchDeriv(code, range: range, interval: interval);
   }
   // Forex/emas yang tersedia di Deriv: tidak pernah jatuh ke Yahoo (data Yahoo telat/berbeda -> analisis salah). Lebih baik gagal.
-  final st = strict || bgStrict || (Settings.fxSource == 'deriv' && _frxOk.contains(code));
-  if (Settings.fxSource == 'deriv' &&
+  // Kripto: hanya dari Deriv (tidak ada cadangan Yahoo), apa pun pilihan sumber data.
+  final st = strict || bgStrict || isCrypto(code) || (Settings.fxSource == 'deriv' && _frxOk.contains(code));
+  if ((Settings.fxSource == 'deriv' || isCrypto(code)) &&
       _frxOk.contains(code) &&
       (st || _frxDownUntil == null || DateTime.now().isAfter(_frxDownUntil!))) {
     try {
-      final sym = 'frx$code';
+      final sym = derivSymFor(code);
       // muat penuh bila ini pemuatan utama (range = bawaan timeframe), ringkas bila hanya menyegarkan candle terbaru
       final big = range == rangeFor(interval);
       final cnt = interval == '1wk' ? 1500 : (big ? (interval == '1d' ? 1000 : 1500) : 120);
-      final r = interval == '4h'
+      // H4 forex disusun dari H1 (batas MT5, +2 jam); kripto memakai H4 asli Deriv (batas UTC)
+      final r = interval == '4h' && !isCrypto(code)
           ? aggregate4h(await fetchDeriv(sym, range: range, interval: '60m', count: cnt))
           : await fetchDeriv(sym, range: range, interval: interval, count: cnt);
       if (r.length >= 2) {

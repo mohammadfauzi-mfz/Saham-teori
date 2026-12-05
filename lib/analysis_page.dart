@@ -1220,7 +1220,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   if (t.kind == 1) tpW++;
                 }
                 final z = varS > 0 ? (tpW - expW) / math.sqrt(varS) : 0.0;
-                final kzOn = isForex(loadedCode) && !isDeriv(loadedCode) && isIntraday(interval);
+                final kzOn = hasFxSessions(loadedCode) && isIntraday(interval);
                 final sIn = BtStat(), sOut = BtStat();
                 for (final t in b.trades) {
                   ((t.hour >= 7 && t.hour < 10) || (t.hour >= 12 && t.hour < 15) ? sIn : sOut).add(t.net);
@@ -1281,6 +1281,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       ['Forex mayor', ['EURUSD', 'GBPUSD', 'USDJPY', 'AUDUSD', 'USDCAD', 'USDCHF', 'NZDUSD']],
       ['Forex silang & lainnya', ['EURJPY', 'GBPJPY', 'EURGBP', 'AUDJPY', 'USDIDR']],
       ['Emas & perak', ['XAUUSD', 'XAGUSD']],
+      ['Kripto (Deriv)', ['BTCUSD']],
       ['Deriv Volatility', [for (final e in derivSymbols) if (e[0].startsWith('R_') || e[0].startsWith('1HZ')) e[0]]],
       ['Deriv Boom', [for (final e in derivSymbols) if (e[0].startsWith('BOOM')) e[0]]],
       ['Deriv Crash', [for (final e in derivSymbols) if (e[0].startsWith('CRASH')) e[0]]],
@@ -1496,7 +1497,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
           if (su != null && (!isDeriv(loadedCode))) lotBlock(su),
           if (fx && !isDeriv(loadedCode)) newsBlock(),
           if (fx && !isDeriv(loadedCode)) macroBlock(),
-          if (fx && !isDeriv(loadedCode)) sessionBlock(),
+          if (hasFxSessions(loadedCode)) sessionBlock(),
           if (fx && !isDeriv(loadedCode))
             Align(
                 alignment: Alignment.centerLeft,
@@ -1547,7 +1548,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
 
   Widget decisionBanner(SmcSetup? su) {
     if (su == null || evalSmc == null) return const SizedBox.shrink();
-    final fs = fx && !isDeriv(loadedCode) ? fxSession(loadedCode, DateTime.now()) : null;
+    final fs = hasFxSessions(loadedCode) ? fxSession(loadedCode, DateTime.now()) : null;
     final th = su.buy ? reco?.ratio : recoS?.ratio;
     final d0 = decide(evalSmc, su, session: fs, dayLimit: dayLimit, theory: th);
     final cor = correlatedPos(loadedCode, su.buy, otherPos);
@@ -1618,7 +1619,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
               Text(
                   lot == null
                       ? 'Lot belum bisa dihitung otomatis untuk instrumen ini (pasangan silang butuh kurs lain). Hitung manual: lot = risiko ÷ (jarak SL × nilai per poin).'
-                      : 'Lot maksimal sesuai risiko: ${lot.toStringAsFixed(2)} (dibulatkan ke bawah, 1 lot = ${loadedCode.startsWith('XAU') ? '100 oz' : (loadedCode.startsWith('XAG') ? '5000 oz' : '100.000 unit')}).',
+                      : 'Lot maksimal sesuai risiko: ${lot.toStringAsFixed(2)} (dibulatkan ke bawah, 1 lot = ${isCrypto(loadedCode) ? '1 BTC' : (loadedCode.startsWith('XAU') ? '100 oz' : (loadedCode.startsWith('XAG') ? '5000 oz' : '100.000 unit'))}).',
                   style: st),
               const Text(
                   'Perkiraan akun USD tanpa spread/komisi/slippage; cek nilai kontrak di broker Anda. Risiko umum yang dianjurkan 0,5–1% per trade.',
@@ -2320,7 +2321,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                 controller: ctl,
                 textCapitalization: TextCapitalization.characters,
                 decoration: const InputDecoration(
-                    hintText: 'Kode: BBCA, EURUSD, XAUUSD, R_10',
+                    hintText: 'Kode: BBCA, EURUSD, XAUUSD, BTCUSD, R_10',
                     prefixIcon: Icon(Icons.search, size: 20)),
                 onSubmitted: (_) => load(),
               ),

@@ -149,7 +149,7 @@ MarketCtx marketContext(String code, List<Candle> d, String iv) {
   var pen = 0;
   var closed = false, news = false;
   final now = DateTime.now().toUtc();
-  if (isForex(code) && !isDeriv(code)) {
+  if (hasFxSessions(code)) {
     final wd = now.weekday, h = now.hour;
     if (wd == 6 || (wd == 5 && h >= 22) || (wd == 7 && h < 22)) {
       closed = true;

@@ -5,6 +5,7 @@ double? usdPerUnit(String code, double price) {
   final c = code.toUpperCase();
   if (c.startsWith('XAU')) return 100; // 1 lot = 100 oz
   if (c.startsWith('XAG')) return 5000; // 1 lot = 5000 oz
+  if (c == 'BTCUSD') return 1; // 1 lot = 1 BTC (cek ukuran kontrak di broker)
   if (c.length != 6) return null;
   final base = c.substring(0, 3), quote = c.substring(3);
   if (quote == 'USD') return 100000;

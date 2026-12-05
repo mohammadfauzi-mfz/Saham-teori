@@ -519,7 +519,7 @@ class _FxOverlayState extends State<FxOverlay> {
           final c = e.status == 'SIAP' ? Colors.greenAccent : (e.status == 'BENTROK HTF' || e.status == 'PASAR TUTUP' ? Colors.redAccent : Colors.amber);
           add(t('Status: ${e.status}', c, bold: true, size: 12));
           final dd = decide(e, s.sm?.setup,
-              session: isForex(code) && !isDeriv(code) ? fxSession(code, DateTime.now()) : null, dayLimit: limit);
+              session: hasFxSessions(code) ? fxSession(code, DateTime.now()) : null, dayLimit: limit);
           add(t('➜ KEPUTUSAN: ${dd.label}', dd.color, bold: true, size: 12));
         }
       }
@@ -555,7 +555,7 @@ class _FxOverlayState extends State<FxOverlay> {
           add(t('⚠ $n', Colors.amber, size: 10), 2.5);
         }
       }
-      if (o.contains('sesi') && isForex(code) && !isDeriv(code)) {
+      if (o.contains('sesi') && hasFxSessions(code)) {
         final fs = fxSession(code, DateTime.now());
         add(t('🕒 ${fs.short}', fs.penalty > 0 ? Colors.amber : Colors.lightGreenAccent, size: 10), 2.5);
         add(t(fs.next, Colors.white54, size: 9), 1);
