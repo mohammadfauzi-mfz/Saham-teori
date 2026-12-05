@@ -52,7 +52,7 @@ class Butterfly {
   final String state; // 'MENUJU PRZ', 'DI PRZ'
   final bool confirmed; // konfirmasi candle di PRZ
   final double entry, sl, tp1, tp2, rr;
-  final int cIdx;
+  final int cIdx; // waktu (ms) candle C, bukan indeks
   Butterfly(this.bull, this.x, this.a, this.b, this.c, this.abR, this.bcR, this.przLo, this.przHi, this.converge, this.state,
       this.confirmed, this.entry, this.sl, this.tp1, this.tp2, this.rr, this.cIdx);
 
@@ -148,7 +148,7 @@ Butterfly? detectButterfly(List<Candle> d, List<Candle> ed) {
   double u(double p) => bull ? p : -p;
   final przA = u(lo), przB = u(hi);
   return Butterfly(bull, u(x), u(a), u(b), u(c), abR, bcR, math.min(przA, przB), math.max(przA, przB), converge, state, conf, u(entryV),
-      u(slV), u(tp1V), u(tp2V), rr, q[3].i);
+      u(slV), u(tp1V), u(tp2V), rr, d[q[3].i].t.millisecondsSinceEpoch); // kunci pola = waktu candle C (indeks bergeser saat data bergulir)
 }
 
 double _atr(List<Candle> d) {
@@ -212,7 +212,7 @@ class Bfly {
         await _np.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
       } catch (_) {}
       await _np.show(
-          7000 + (k.hashCode & 0xfff),
+          12000 + (k.hashCode & 0xfff), // rentang id terpisah dari notifikasi zona (7000+)
           '🦋 BUTTERFLY ${b.bull ? '🟢 BUY' : '🔴 SELL'} $code ${tfLabel(iv0)}',
           'PRZ ${f(b.przLo)}–${f(b.przHi)} • Entry ${f(b.entry)} • SL ${f(b.sl)} • TP1 ${f(b.tp1)} • TP2 ${f(b.tp2)} • RR 1:${b.rr.toStringAsFixed(1)} • konfirmasi ✔',
           const NotificationDetails(

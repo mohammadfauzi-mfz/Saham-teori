@@ -12,7 +12,7 @@ class LStat {
 
   /// Penyesuaian skor (poin). Hanya bila kedua sisi punya ≥20 sampel; makin banyak data makin besar pengaruhnya.
   double get adj {
-    if (n1 < minPerFeature || n0 < minPerFeature) return 0;
+    if (n1 < Learner.minPerFeature || n0 < Learner.minPerFeature) return 0;
     final n = (n1 < n0 ? n1 : n0).toDouble();
     final v = (m1 - m0) * 20 * n / (n + 40);
     return v.clamp(-8.0, 8.0).toDouble();
