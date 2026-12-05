@@ -109,8 +109,8 @@ class WidgetSync {
       String zt = '', rc = '';
       try {
         final oo = await opts();
-        if (oo.contains('zone')) zt = ZoneAlert.widgetText(code, d, iv);
-        if (oo.contains('reco')) rc = ZoneAlert.condText(code, d, iv);
+        if (oo.contains('zone')) zt = ZoneAlert.widgetText(code, closedOnly(d, iv, code), iv, d);
+        if (oo.contains('reco')) rc = ZoneAlert.condText(code, closedOnly(d, iv, code), iv, d);
       } catch (_) {}
       await sp.setString('wg_zone', zt);
       await sp.setString('wg_reco', rc);
@@ -127,18 +127,20 @@ class WidgetSync {
     final code = p.getString('wg_code'), iv = p.getString('wg_iv');
     if (code == null || iv == null) return;
     await Settings.load();
-    final d = await fetchCandles(code, range: rangeFor(iv), interval: iv);
+    final all = await fetchCandles(code, range: rangeFor(iv), interval: iv);
+    final d = closedOnly(all, iv, code);
     if (d.length < 80) return;
+    final live = all.last.c;
     SetupEval? ev;
     try {
-      final sm = analyzeSmc(d, idx: !isForex(code));
+      final sm = analyzeSmc(d, idx: !isForex(code), live: live);
       if (sm != null && !isDeriv0(code)) ev = await evaluateSetup(code, iv, d, sm);
     } catch (_) {}
     SmcSetup? su;
     try {
-      su = analyzeSmc(d, idx: !isForex(code))?.setup;
+      su = analyzeSmc(d, idx: !isForex(code), live: live)?.setup;
     } catch (_) {}
-    await push(code, iv, d, ev: ev, su: su);
+    await push(code, iv, all, ev: ev, su: su);
   }
 
   static bool isDeriv0(String c) => RegExp(r'^(R_|1HZ|BOOM|CRASH)').hasMatch(c);

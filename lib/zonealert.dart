@@ -90,9 +90,12 @@ class ZoneAlert {
     return (30 / m).ceil().clamp(1, 30).toInt();
   }
 
-  static List<ZoneInfo> zones(String code, List<Candle> d, [String iv = '15m']) {
+  /// [recent]: candle TF analisis TERMASUK yang masih berjalan; dipakai hanya untuk harga live dan sentuhan zona
+  /// (30 menit terakhir). Level zona/SL/TP tetap dari [d] (candle close).
+  static List<ZoneInfo> zones(String code, List<Candle> d, [String iv = '15m', List<Candle>? recent]) {
     if (d.length < 60) return [];
-    final key = '$code|$iv|${d.length}|${d.last.t.millisecondsSinceEpoch}';
+    final rc = recent != null && recent.isNotEmpty ? recent : null;
+    final key = '$code|$iv|${d.length}|${d.last.t.millisecondsSinceEpoch}|${rc?.last.c}|${rc?.last.h}|${rc?.last.l}';
     final c = _zc[key];
     if (c != null && DateTime.now().difference(c[0] as DateTime).inSeconds < 60) return c[1] as List<ZoneInfo>;
     final out = <ZoneInfo>[];
@@ -103,12 +106,20 @@ class ZoneAlert {
       // sama dengan kartu Rekomendasi & zona: target (swing low/high) bergantung pada swing otomatis
       swingOverride = (fx || isIntraday(iv)) ? autoSwing(d) : 0;
       final sg = analyze(d, ind, Fund(), forex: fx);
-      final px = d.last.c;
-      var lo3 = d.last.l, hi3 = d.last.h;
-      for (var i = d.length - _win(iv); i < d.length; i++) {
-        if (i < 0) continue;
-        if (d[i].l < lo3) lo3 = d[i].l;
-        if (d[i].h > hi3) hi3 = d[i].h;
+      final px = rc != null ? rc.last.c : d.last.c;
+      var lo3 = rc != null ? rc.last.l : d.last.l, hi3 = rc != null ? rc.last.h : d.last.h;
+      if (rc != null) {
+        final t0 = rc.last.t.subtract(const Duration(minutes: 30));
+        for (var i = rc.length - 1; i >= 0 && !rc[i].t.isBefore(t0); i--) {
+          if (rc[i].l < lo3) lo3 = rc[i].l;
+          if (rc[i].h > hi3) hi3 = rc[i].h;
+        }
+      } else {
+        for (var i = d.length - _win(iv); i < d.length; i++) {
+          if (i < 0) continue;
+          if (d[i].l < lo3) lo3 = d[i].l;
+          if (d[i].h > hi3) hi3 = d[i].h;
+        }
       }
       void add(bool buy, Reco r) {
         // buyHigh/buyLow pada Reco terpotong oleh harga; pulihkan batas penuh zona dari titik ideal
@@ -129,15 +140,15 @@ class ZoneAlert {
   }
 
   /// Ringkasan kondisi rekomendasi, mis. "Beli: Lemah 6/17 • Jual: Kuat 14/17" (saham: beli saja).
-  static String condText(String code, List<Candle> d, [String iv = '15m']) {
-    final z = zones(code, d, iv);
+  static String condText(String code, List<Candle> d, [String iv = '15m', List<Candle>? recent]) {
+    final z = zones(code, d, iv, recent);
     if (z.isEmpty) return '';
     return z.map((x) => '${x.buy ? 'Beli' : 'Jual'}: ${x.label} ${x.score}/${x.total}').join(' • ');
   }
 
   /// Zona terdekat dengan harga untuk ditampilkan di widget.
-  static String widgetText(String code, List<Candle> d, [String iv = '15m']) {
-    final z = zones(code, d, iv);
+  static String widgetText(String code, List<Candle> d, [String iv = '15m', List<Candle>? recent]) {
+    final z = zones(code, d, iv, recent);
     if (z.isEmpty) return '';
     z.sort((a, b) => a.dist.compareTo(b.dist));
     final x = z.first;
@@ -148,7 +159,7 @@ class ZoneAlert {
   }
 
   /// Beri notifikasi bila harga menyentuh zona (sekali per 3 jam per zona). [live] = dari jendela melayang (disertai getar).
-  static Future<void> check(String code, String iv0, List<Candle> d0, {bool live = false}) async {
+  static Future<void> check(String code, String iv0, List<Candle> d0, {bool live = false, List<Candle>? recent}) async {
     final notifyOn = await on(); // pencatatan Uji maju tetap jalan walau notifikasi zona dimatikan
     if (await News.near(code) != null) return; // ±30 mnt sebelum / 15 mnt sesudah berita besar: tahan notifikasi zona
     if (live) {
@@ -178,7 +189,7 @@ class ZoneAlert {
       final a = Indicators(d).atr;
       atr = a.isEmpty || a.last.isNaN ? 0 : a.last;
     } catch (_) {}
-    final cand = zones(code, d, iv).where((z) => z.touched || (lim > 0 && atr > 0 && z.dist <= lim * atr)).toList();
+    final cand = zones(code, d, iv, recent ?? d0).where((z) => z.touched || (lim > 0 && atr > 0 && z.dist <= lim * atr)).toList();
     if (cand.isEmpty) return;
     // konteks tiap zona: searah TF besar, konfirmasi TF kecil, bertumpuk SMC, segar, gugur
     final cx = <ZoneInfo, ZoneCtx>{};

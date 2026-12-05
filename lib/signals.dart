@@ -37,7 +37,9 @@ class SigResult {
 
 /// Hitung sinyal terkini untuk satu kode & timeframe (BUY jika >=60% teori hijau, SELL jika <=40%).
 Future<SigResult> evalSignal(String code, String iv, {bool smc = false}) async {
-  final d = await fetchCandles(code, range: rangeFor(iv), interval: iv);
+  final all = await fetchCandles(code, range: rangeFor(iv), interval: iv);
+  final d = closedOnly(all, iv, code); // analisis dari candle close; harga live hanya untuk kedekatan/zona
+  final live = all.last.c;
   if (d.length < 60) throw Exception('Data $code terlalu sedikit');
   final fx = isForex(code);
   priceDec = decFor(code);
@@ -76,7 +78,7 @@ Future<SigResult> evalSignal(String code, String iv, {bool smc = false}) async {
   final bearN = s.where((e) => e.bear).length;
   final v = verdictOf(s, fx);
   var key = '', txt = '';
-  final sm = smc ? analyzeSmc(d) : null;
+  final sm = smc ? analyzeSmc(d, live: live) : null;
   final u = sm?.setup;
   if (sm != null && u != null) {
     final e = await evaluateSetup(code, iv, d, sm);
@@ -89,7 +91,7 @@ Future<SigResult> evalSignal(String code, String iv, {bool smc = false}) async {
       txt = 'Entry ${f0(u.entry)} • SL ${f0(u.sl)} • TP1 ${f0(u.tp1)} • TP2 ${f0(u.tp2)} • skor ${e.score}';
     }
   }
-  return SigResult(v, bull, s.length, d.last.c, key, txt, buyPlan: buyPlan, sellPlan: sellPlan,
+  return SigResult(v, bull, s.length, live, key, txt, buyPlan: buyPlan, sellPlan: sellPlan,
       atr: planAtr, buyIdeal: bIdeal, sellIdeal: sIdeal, bearN: bearN);
 }
 

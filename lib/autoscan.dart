@@ -90,12 +90,14 @@ class AutoScan {
       if (n++ >= 8) break;
       try {
         final code = t[0], iv = t[1];
-        final d = await fetchCandles(code, range: rangeFor(iv), interval: iv);
+        final all = await fetchCandles(code, range: rangeFor(iv), interval: iv);
+        final d = closedOnly(all, iv, code); // fondasi analisis = candle close
         if (d.length < 100) continue;
-        await ZoneAlert.check(code, iv, d);
+        final live = all.last.c; // harga real-time hanya untuk kedekatan/zona
+        await ZoneAlert.check(code, iv, d, recent: all);
         await Bfly.check(code, iv, d);
-        await Bband.check(code, iv, d);
-        final sm = analyzeSmc(d, idx: !isForex(code));
+        await Bband.check(code, iv, all);
+        final sm = analyzeSmc(d, idx: !isForex(code), live: live);
         final u = sm?.setup;
         if (sm == null || u == null) continue;
         if (!u.inZone && !notifyNew) continue;
@@ -110,7 +112,7 @@ class AutoScan {
         final dot = u.buy ? '🟢' : '🔴';
         final plan = 'Entry ${f(u.entry)} • SL ${f(u.sl)} • TP1 ${f(u.tp1)} • TP2 ${f(u.tp2)} • RR 1:${u.rr.toStringAsFixed(1)}';
         final id = 4000 + (key.hashCode & 0xfff);
-        final isNear = NearGate.near(d.last.c, u.lo, u.hi, sm.atr, lim);
+        final isNear = NearGate.near(live, u.lo, u.hi, sm.atr, lim);
         if (st == null && isNear && (e.score ?? 0) >= minSc && e.status != 'PASAR TUTUP' && e.status != 'BENTROK HTF' && e.status != 'TAHAN: BERITA') {
           await _show(id, '⏳ SETUP BARU $dot $side $code ${tfLabel(iv)} (skor ${e.score})', '$plan • ${u.buy ? 'Buy Limit' : 'Sell Limit'} • ${e.status}');
           seen[key] = ['new', nowMs];

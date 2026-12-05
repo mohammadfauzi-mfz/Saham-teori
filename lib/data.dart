@@ -9,6 +9,39 @@ class Candle {
   Candle(this.t, this.o, this.h, this.l, this.c, this.v);
 }
 
+/// Durasi satu candle untuk interval [iv].
+Duration ivDur(String iv) {
+  switch (iv) {
+    case '1m':
+      return const Duration(minutes: 1);
+    case '5m':
+      return const Duration(minutes: 5);
+    case '15m':
+      return const Duration(minutes: 15);
+    case '30m':
+      return const Duration(minutes: 30);
+    case '60m':
+    case '1h':
+      return const Duration(hours: 1);
+    case '4h':
+      return const Duration(hours: 4);
+    case '1wk':
+      return const Duration(days: 7);
+    default:
+      return const Duration(days: 1);
+  }
+}
+
+/// Buang candle terakhir bila MASIH BERJALAN (belum close). Fondasi analisis (indikator, swing, struktur, zona, skor)
+/// memakai candle close saja; harga live hanya untuk kedekatan/zona/SL-TP. Saham IDX 1d/1wk: dibiarkan (data harian dianggap final).
+List<Candle> closedOnly(List<Candle> d, String iv, String code) {
+  if (d.length < 2) return d;
+  if ((iv == '1d' || iv == '1wk') && !isForex(code)) return d;
+  final last = d.last;
+  if (last.t.add(ivDur(iv)).isAfter(DateTime.now())) return d.sublist(0, d.length - 1);
+  return d;
+}
+
 /// true saat timeframe intraday aktif: tanggal ditampilkan beserta jam (diatur oleh halaman Analisis).
 bool intradayFmt = false;
 

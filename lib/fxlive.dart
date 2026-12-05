@@ -129,7 +129,9 @@ class FxSnap {
   Color get color => verdict == 'BUY' ? Colors.greenAccent : (verdict == 'SELL' ? Colors.redAccent : Colors.amber);
 }
 
-FxSnap fxSnapshot(List<Candle> d, {SmcHold? hold, List<Candle>? zd}) {
+FxSnap fxSnapshot(List<Candle> all, {SmcHold? hold, List<Candle>? zd, String? iv, String? code}) {
+  // analisis dari candle close; harga live (candle berjalan) hanya untuk harga & posisi terhadap zona
+  final d = (iv != null && code != null) ? closedOnly(all, iv, code) : all;
   final x = Indicators(d);
   swingOverride = autoSwing(d);
   final s = analyze(d, x, Fund(), forex: true);
@@ -140,9 +142,9 @@ FxSnap fxSnapshot(List<Candle> d, {SmcHold? hold, List<Candle>? zd}) {
   final lr = recommend(zdd, zx, zs);
   final sr = recommendShort(zdd, zx, zs);
   final bull = s.where((e) => e.ok).length;
-  final n = d.length;
-  final prev = d[n - 2].c;
-  final sm0 = analyzeSmc(d);
+  final n = all.length;
+  final prev = all[n - 2].c;
+  final sm0 = analyzeSmc(d, live: all.last.c);
   final sm = hold == null ? sm0 : hold.apply(sm0);
   var line = '', setup = '';
   if (sm != null) {
@@ -153,7 +155,7 @@ FxSnap fxSnapshot(List<Candle> d, {SmcHold? hold, List<Candle>? zd}) {
       setup = 'SMC ${u.buy ? 'Buy' : 'Sell'} ${f0(u.entry)}  SL ${f0(u.sl)}  TP ${f0(u.tp1)}${u.inZone ? '  (di zona)' : ''}';
     }
   }
-  return FxSnap(d.last.c, prev == 0 ? 0 : (d.last.c - prev) / prev * 100, lr.ideal, lr.stop, sr.ideal, sr.stop,
+  return FxSnap(all.last.c, prev == 0 ? 0 : (all.last.c - prev) / prev * 100, lr.ideal, lr.stop, sr.ideal, sr.stop,
       bull, s.where((e) => e.bear).length, s.length, DateTime.now(),
       smcLine: line, smcSetup: setup, sm: sm, buyT1: lr.t1, sellT1: sr.t1);
 }
@@ -358,13 +360,14 @@ class _FxOverlayState extends State<FxOverlay> {
         if (zc == null) warn = 'Zona TF ${tfLabel(zoneIvFor(i0)!)} belum terambil (batas data Deriv), zona sementara dari TF analisis';
       }
       zd = zc;
-      final sn = fxSnapshot(nd, hold: hold, zd: zc);
+      final sn = fxSnapshot(nd, hold: hold, zd: zc, iv: i0, code: c0);
       snap = sn;
       try {
-        final zz = ZoneAlert.zones(c0, zc ?? nd, zc == null ? i0 : (zoneIvFor(i0) ?? i0));
+        final ndc = closedOnly(nd, i0, c0);
+        final zz = ZoneAlert.zones(c0, zc ?? ndc, zc == null ? i0 : (zoneIvFor(i0) ?? i0), nd);
         final m = <bool, ZoneCtx>{};
         for (final z in zz) {
-          m[z.buy] = await zoneContext(c0, i0, z, zc ?? nd, nd);
+          m[z.buy] = await zoneContext(c0, i0, z, zc ?? ndc, ndc);
         }
         zctx = m;
       } catch (_) {}
@@ -382,7 +385,7 @@ class _FxOverlayState extends State<FxOverlay> {
       final needEval = ['status', 'score', 'htf', 'checks', 'notes'].any(o.contains);
       if (needEval && sn.sm != null && !evBusy && (evAt == null || DateTime.now().difference(evAt!).inSeconds >= 3)) {
         evBusy = true;
-        _runEval(c0, i0, nd, sn.sm!);
+        _runEval(c0, i0, closedOnly(nd, i0, c0), sn.sm!);
       }
     } catch (_) {
       err = 'Gagal ambil data';
@@ -403,8 +406,8 @@ class _FxOverlayState extends State<FxOverlay> {
         if (d.isNotEmpty && snap != null) WidgetSync.push(c0, i0, d, ev: e, verdict: snap!.verdict, su: snap!.sm?.setup);
         if (e.status == 'SIAP' && was != null && was != 'SIAP') _alertSiap(c0, i0, e);
         if (d.isNotEmpty) {
-          ZoneAlert.check(c0, i0, d, live: true);
-          Bfly.check(c0, i0, d, live: true);
+          ZoneAlert.check(c0, i0, closedOnly(d, i0, c0), live: true, recent: d);
+          Bfly.check(c0, i0, closedOnly(d, i0, c0), live: true);
           Bband.check(c0, i0, d, live: true);
         }
       }
@@ -477,7 +480,7 @@ class _FxOverlayState extends State<FxOverlay> {
       }
       if (o.contains('reco') && d.isNotEmpty) {
         Color rc(bool buy, String lb) => lb == 'Kuat' ? (buy ? Colors.greenAccent : Colors.redAccent) : (lb == 'Netral' ? Colors.amber : Colors.white54);
-        final zs = ZoneAlert.zones(code, zd ?? d, zd == null ? iv : (zoneIvFor(iv) ?? iv));
+        final zs = ZoneAlert.zones(code, zd ?? closedOnly(d, iv, code), zd == null ? iv : (zoneIvFor(iv) ?? iv), d);
         if (zs.isNotEmpty) {
           add(
               Padding(

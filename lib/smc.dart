@@ -104,11 +104,12 @@ class SmcHold {
 }
 
 /// [force]: paksa arah setup (1 = buy, -1 = sell) untuk setup alternatif yang berlawanan dengan struktur internal.
-Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false, int? force}) {
+/// [live]: harga real-time; struktur tetap dari candle di [d] (close), tetapi posisi harga/zona/entry memakai [live].
+Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false, int? force, double? live}) {
   final n = d.length;
   if (n < 60) return null;
   final s0 = math.max(0, n - 600);
-  final price = d.last.c;
+  final price = live ?? d.last.c;
 
   // ATR(14) dan rata-rata rentang candle
   var tr = 0.0, trN = 0;

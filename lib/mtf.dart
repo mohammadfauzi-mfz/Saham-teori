@@ -63,7 +63,7 @@ Future<List<Candle>?> zoneCandles(String code, String iv) async {
   final c = _zcd[k];
   if (c != null && DateTime.now().difference(c[0] as DateTime).inSeconds < 180) return c[1] as List<Candle>;
   try {
-    final d = await fetchCandles(code, range: rangeFor(zv), interval: zv);
+    final d = closedOnly(await fetchCandles(code, range: rangeFor(zv), interval: zv), zv, code);
     if (d.length < 80) return c == null ? null : c[1] as List<Candle>;
     _zcd[k] = [DateTime.now(), d];
     return d;
@@ -84,7 +84,7 @@ Future<HtfTrend?> htfTrendFor(String code, String h) async {
   final hk = '$code|$h';
   if (_fresh(_htfC[hk])) return _htfC[hk]![1] as HtfTrend;
   try {
-    final c = await fetchCandles(code, range: rangeFor(h), interval: h);
+    final c = closedOnly(await fetchCandles(code, range: rangeFor(h), interval: h), h, code);
     var ema = 0;
     var rg = false;
     if (c.length >= 210) {
@@ -244,7 +244,7 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
       continue;
     }
     try {
-      final c = await fetchCandles(code, range: rangeFor(h), interval: h);
+      final c = closedOnly(await fetchCandles(code, range: rangeFor(h), interval: h), h, code);
       var ema = 0;
       var rg = false;
       if (c.length >= 210) {
@@ -280,7 +280,7 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
         cl = _ltfC[lk]![2] as int;
         lc = _ltfC[lk]![3] as List<Candle>;
       } else {
-        lc = await fetchCandles(code, range: rangeFor(ltfIv), interval: ltfIv);
+        lc = closedOnly(await fetchCandles(code, range: rangeFor(ltfIv), interval: ltfIv), ltfIv, code);
         s = analyzeSmc(lc, k: 2);
         cl = lc.length;
         _ltfC[lk] = [DateTime.now(), s, cl, lc];

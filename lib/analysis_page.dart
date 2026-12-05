@@ -170,10 +170,12 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         return;
       }
       if (!mounted || c != loadedCode || iv != interval || nd.length < 80) return;
-      final i = Indicators(nd);
+      final i = Indicators(nd); // grafik: termasuk candle berjalan
+      final ndc = closedOnly(nd, iv, c); // analisis: candle close saja
+      final ic = Indicators(ndc);
       swingOverride = loadedSwing;
-      final s = analyze(nd, i, Fund(), forex: true);
-      final ns = hold.apply(analyzeSmc(nd)); // hanya forex (pembaruan langsung)
+      final s = analyze(ndc, ic, Fund(), forex: true);
+      final ns = hold.apply(analyzeSmc(ndc, live: nd.last.c)); // hanya forex (pembaruan langsung)
       flipNote = hold.note;
       final added = nd.length - data.length;
       setState(() {
@@ -181,10 +183,10 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         data = nd;
         ind = i;
         sigs = s;
-        reco = recommend(nd, i, s);
-        recoS = recommendShort(nd, i, s);
+        reco = recommend(ndc, ic, s);
+        recoS = recommendShort(ndc, ic, s);
         smc = ns;
-        sr = srLevels(i);
+        sr = srLevels(ic);
         lastUp = DateTime.now();
         autoErr = null;
       });
@@ -314,9 +316,9 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     try {
       final c = code, iv = interval;
       if (data.isEmpty) return;
-      final ed = data;
+      final ed = closedOnly(data, iv, c);
       final zd = await zoneCandles(c, iv);
-      final zs = ZoneAlert.zones(c, zd ?? ed, zoneIvFor(iv) ?? iv);
+      final zs = ZoneAlert.zones(c, zd ?? ed, zoneIvFor(iv) ?? iv, data);
       ZoneCtx? b, sl;
       for (final z in zs) {
         final x = await zoneContext(c, iv, z, zd ?? ed, ed);
@@ -373,19 +375,21 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       final isFx = isForex(code);
       final f = isFx ? Fund() : await Store.fund(code);
       final w = await Store.watch();
-      final i = Indicators(d);
+      final i = Indicators(d); // grafik: termasuk candle berjalan
+      final dc = closedOnly(d, interval, code); // analisis: candle close saja
+      final ic = Indicators(dc);
       final idxc = isFx ? null : await indexCandles(interval);
-      loadedSwing = (isFx || isIntraday(interval)) ? autoSwing(d) : 0;
+      loadedSwing = (isFx || isIntraday(interval)) ? autoSwing(dc) : 0;
       swingOverride = loadedSwing;
-      final s = analyze(d, i, f, idx: idxc, forex: isFx);
+      final s = analyze(dc, ic, f, idx: idxc, forex: isFx);
       setState(() {
         data = d;
         ind = i;
         fund = f;
         sigs = s;
-        reco = recommend(d, i, s);
-        recoS = isFx ? recommendShort(d, i, s) : null;
-        smc = analyzeSmc(d, idx: !isFx);
+        reco = recommend(dc, ic, s);
+        recoS = isFx ? recommendShort(dc, ic, s) : null;
+        smc = analyzeSmc(dc, idx: !isFx, live: d.last.c);
         smcAlt = null;
         evalAlt = null;
         hold
@@ -400,7 +404,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         bfly = null;
         bbr = null;
         priceDec = decFor(code);
-        sr = srLevels(i);
+        sr = srLevels(ic);
         count = math.min(120, d.length);
         off = -(count * 0.15);
         cross = null;
@@ -410,7 +414,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       });
       _zoneReco(code, interval, isFx, f);
       _ctx();
-      _loadBfly(code, interval, d);
+      _loadBfly(code, interval, dc, d);
     } catch (e) {
       setState(() => err = 'Gagal memuat: $e');
     }
@@ -514,14 +518,15 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     if (mounted) setState(() {});
     try {
       dayLimit = await Journal.dailyLimit();
-      final e = await evaluateSetup(c, iv, data, sm);
+      final dcl = closedOnly(data, iv, c);
+      final e = await evaluateSetup(c, iv, dcl, sm);
       if (e.status == 'SIAP' && sm.setup != null) await Positions.autoLog(c, iv, sm.setup!, e.score, e.feats);
       Smc? sa;
       SetupEval? ea;
       if (e.status == 'BENTROK HTF' && sm.trend != 0 && sm.setup != null) {
-        sa = analyzeSmc(data, idx: !fx, force: -sm.trend);
+        sa = analyzeSmc(dcl, idx: !fx, force: -sm.trend, live: data.last.c);
         if (sa?.setup != null && sa!.setup!.buy != sm.setup!.buy) {
-          ea = await evaluateSetup(c, iv, data, sa);
+          ea = await evaluateSetup(c, iv, dcl, sa);
           if (ea.status == 'BENTROK HTF' || ea.status == 'TIDAK ADA SETUP') ea = null;
         }
         if (ea == null) sa = null;
@@ -1365,9 +1370,9 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     ]);
   }
 
-  void _loadBfly(String code, String iv, List<Candle> d) {
+  void _loadBfly(String code, String iv, List<Candle> d, List<Candle> full) {
     try {
-      final r = detectBb(d);
+      final r = detectBb(full); // Bollinger menilai sendiri candle berjalan vs close
       Future.microtask(() {
         if (mounted && loadedCode == code) setState(() => bbr = r);
       });
