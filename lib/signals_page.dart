@@ -284,7 +284,7 @@ class _SignalsPageState extends State<SignalsPage> {
           ]),
           const SizedBox(height: 4),
           Wrap(spacing: 6, children: [
-            for (final p in [...forexPairs.take(4), 'XAUUSD', ...derivSymbols.take(2).map((e) => e[0])])
+            for (final p in [...forexPairs.take(4), 'XAUUSD', 'BTCUSD', ...derivSymbols.take(2).map((e) => e[0])])
               ActionChip(visualDensity: VisualDensity.compact, label: Text(p, style: const TextStyle(fontSize: 12)), onPressed: () => code.text = p),
           ]),
           const Divider(height: 24),
