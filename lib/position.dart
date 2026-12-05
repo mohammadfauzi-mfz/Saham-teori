@@ -143,6 +143,9 @@ class Positions {
     if (dup) return;
     final p = LockedPos.fromSetup(code, iv, u);
     p.auto = true;
+    // Zona Rekomendasi: entry harus benar-benar tercapai dulu (MENUNGGU → AKTIF) sebelum dinilai TP1/SL.
+    // Zona yang hanya menyentuh tepi luar tanpa mencapai entry berakhir BATAL dan tidak masuk statistik.
+    if (feats.contains('z_all')) p.status = p.notified = 'MENUNGGU';
     p.score = score;
     p.feats = List<String>.from(feats);
     l.add(p);

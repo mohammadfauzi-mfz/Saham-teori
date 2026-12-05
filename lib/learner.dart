@@ -10,9 +10,9 @@ class LStat {
   double get wr1 => n1 == 0 ? 0 : w1 / n1 * 100;
   double get wr0 => n0 == 0 ? 0 : w0 / n0 * 100;
 
-  /// Penyesuaian skor (poin). Hanya bila kedua sisi punya ≥15 sampel; makin banyak data makin besar pengaruhnya.
+  /// Penyesuaian skor (poin). Hanya bila kedua sisi punya ≥20 sampel; makin banyak data makin besar pengaruhnya.
   double get adj {
-    if (n1 < 15 || n0 < 15) return 0;
+    if (n1 < minPerFeature || n0 < minPerFeature) return 0;
     final n = (n1 < n0 ? n1 : n0).toDouble();
     final v = (m1 - m0) * 20 * n / (n + 40);
     return v.clamp(-8.0, 8.0).toDouble();
@@ -40,7 +40,8 @@ class Learner {
     'algo': 'Algo sign: tolak di 25–50% zona',
     'hrlr': 'Jalur ke TP1 penuh zona lawan (HRLR)',
   };
-  static const minTotal = 40;
+  static const minTotal = 100; // total setup selesai sebelum penyesuaian skor aktif
+  static const minPerFeature = 20; // sampel minimum di kedua sisi sebelum bobot sebuah faktor diubah
   static Map<String, LStat>? _c;
   static int total = 0;
   static DateTime? _at;

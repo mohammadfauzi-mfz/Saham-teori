@@ -150,7 +150,6 @@ class _ForwardPageState extends State<ForwardPage> {
       ['bf_all', 'Semua Butterfly terkonfirmasi'],
       ['bf_bull', 'Bullish (BUY)'],
       ['bf_bear', 'Bearish (SELL)'],
-      ['bf_conv', 'XD & CD bertemu'],
       ['bf_htf', 'Dari TF zona gaya'],
     ];
     for (final e in defs) {
@@ -302,7 +301,7 @@ class _ForwardPageState extends State<ForwardPage> {
                               color: ls[e.key]!.adj > 0 ? Colors.greenAccent : (ls[e.key]!.adj < 0 ? Colors.redAccent : Colors.white54)))),
               const Text(
                   'Ini bukan AI rahasia, hanya statistik: aplikasi membandingkan hasil setup yang punya faktor itu dengan yang tidak. '
-                  'Penyesuaian hanya berlaku bila kedua kelompok punya ≥15 data, diperhalus dan dibatasi agar tidak ikut-ikutan kebetulan. '
+                  'Penyesuaian hanya berlaku bila kedua kelompok punya ≥20 data, diperhalus dan dibatasi agar tidak ikut-ikutan kebetulan. '
                   'Masa depan tidak dijamin sama dengan masa lalu.',
                   style: TextStyle(fontSize: 11, color: Colors.white54)),
               const Divider(),

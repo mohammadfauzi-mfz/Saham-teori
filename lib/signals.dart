@@ -2,6 +2,9 @@ import 'dart:convert';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'data.dart';
+import 'decision.dart';
+import 'deriv.dart';
+import 'session.dart';
 import 'indicators.dart';
 import 'mtf.dart';
 import 'near.dart';
@@ -70,7 +73,7 @@ Future<SigResult> evalSignal(String code, String iv, {bool smc = false}) async {
   } catch (_) {}
   swingOverride = 0;
   final bull = s.where((e) => e.ok).length;
-  final bearN = fx ? s.where((e) => e.bear).length : s.where((e) => !e.ok).length;
+  final bearN = s.where((e) => e.bear).length;
   final v = verdictOf(s, fx);
   var key = '', txt = '';
   final sm = smc ? analyzeSmc(d) : null;
@@ -80,7 +83,8 @@ Future<SigResult> evalSignal(String code, String iv, {bool smc = false}) async {
     final sp = await SharedPreferences.getInstance();
     await sp.reload();
     final minSc = sp.getInt('ns_min') ?? 60;
-    if (e.status == 'SIAP' && (e.score ?? 0) >= minSc) {
+    final go = decide(e, u, session: fx && !isDeriv(code) ? fxSession(code, DateTime.now()) : null).level == 2;
+    if (e.status == 'SIAP' && go && (e.score ?? 0) >= minSc) {
       key = '${u.buy ? 'B' : 'S'}${u.lo.toStringAsFixed(priceDec)}';
       txt = 'Entry ${f0(u.entry)} • SL ${f0(u.sl)} • TP1 ${f0(u.tp1)} • TP2 ${f0(u.tp2)} • skor ${e.score}';
     }

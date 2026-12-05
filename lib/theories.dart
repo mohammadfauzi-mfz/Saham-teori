@@ -16,12 +16,15 @@ class Signal {
 /// Rasio dukungan BUY: teori yang hijau dibanding semua teori.
 double bullRatio(List<Signal> s) => s.isEmpty ? 0.5 : s.where((e) => e.ok).length / s.length;
 
-/// Rasio dukungan SELL. Forex: hanya teori yang benar-benar bearish (bukan sekadar tidak bullish, karena
-/// banyak pola bullish bernilai "tidak" di pasar biasa dan akan menggelembungkan skor jual). Saham: tidak hijau.
-double bearRatio(List<Signal> s, bool forex) =>
-    s.isEmpty ? 0.5 : (forex ? s.where((e) => e.bear).length : s.where((e) => !e.ok).length) / s.length;
+/// Rasio dukungan SELL: hanya teori yang benar-benar bearish (bukan sekadar tidak bullish, karena banyak pola
+/// bullish bernilai "tidak" di pasar biasa dan akan menggelembungkan skor jual). Berlaku untuk forex dan saham;
+/// pembagi hanya teori teknikal (fundamental tidak punya sisi bearish sehingga tidak boleh menurunkan rasio).
+double bearRatio(List<Signal> s, bool forex) {
+  final pool = s.where((e) => !e.fund).toList();
+  return pool.isEmpty ? 0.5 : pool.where((e) => e.bear).length / pool.length;
+}
 
-/// BUY bila ≥60% teori hijau, SELL bila ≥60% teori bearish, selain itu NETRAL.
+/// BUY bila ≥60% teori hijau, SELL bila ≥60% teori teknikal benar-benar bearish, selain itu NETRAL.
 String verdictOf(List<Signal> s, bool forex) {
   if (s.isEmpty) return 'NETRAL';
   if (bullRatio(s) >= 0.6) return 'BUY';
@@ -249,7 +252,10 @@ List<Signal> analyze(List<Candle> d, Indicators x, Fund f, {List<Candle>? idx, b
     _rs(x, idx),
     ...(forex ? <Signal>[] : fundSignals(f)),
   ];
-  if (!forex) return all;
+  if (!forex) {
+    _markBear(all, d, x, piv); // saham: SELL butuh sinyal bearish nyata, bukan sekadar "tidak hijau"
+    return all;
+  }
   // Forex tidak punya volume asli & fundamental saham: teori terkait dinonaktifkan.
   const skip = {'Wyckoff (Akumulasi)', 'Konfirmasi Volume', 'MFI (Money Flow)', 'Relative Strength vs IHSG'};
   final out = all.where((s) => !skip.contains(s.name)).toList();

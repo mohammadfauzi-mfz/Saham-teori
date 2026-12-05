@@ -1387,7 +1387,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
               style: TextStyle(fontWeight: FontWeight.bold, color: col)),
           Text('X ${f(b.x)} → A ${f(b.a)} → B ${f(b.b)} → C ${f(b.c)}', style: const TextStyle(fontSize: 12)),
           Text('AB/XA ${(b.abR * 100).toStringAsFixed(1)}% • BC/AB ${(b.bcR * 100).toStringAsFixed(1)}%', style: const TextStyle(fontSize: 12)),
-          Text('PRZ (area D): ${f(b.przLo)} – ${f(b.przHi)}${b.converge ? ' • XD & CD bertemu' : ' • hanya proyeksi XD'}', style: const TextStyle(fontSize: 12)),
+          Text('PRZ (area D): ${f(b.przLo)} – ${f(b.przHi)} • XD & CD bertemu', style: const TextStyle(fontSize: 12)),
           Text('${b.confirmed ? 'Entry' : 'Entry (perkiraan, tengah PRZ)'} ${f(b.entry)} • SL ${f(b.sl)} • TP1 ${f(b.tp1)} • TP2 ${f(b.tp2)} • RR 1:${b.rr.toStringAsFixed(1)}',
               style: const TextStyle(fontSize: 12)),
           if (!b.rrOk)

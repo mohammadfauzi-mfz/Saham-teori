@@ -229,6 +229,9 @@ class SetupEval {
   String get label => score == null ? '' : (score! >= 70 ? 'Kuat' : (score! >= 45 ? 'Sedang' : 'Lemah'));
 }
 
+/// Jumlah maksimum teoritis bobot komponen skor: 15+10+5+15+10+25+5+10+15.
+const _scoreMaxRaw = 110.0;
+
 /// Menilai setup SMC: arah timeframe besar, konfirmasi MSS di timeframe kecil, skor kualitas, konteks pasar.
 Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) async {
   final u = sm.setup;
@@ -375,6 +378,10 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
     sc += 8;
     parts.add('Di zona (tanpa timeframe kecil) +8');
   }
+  // Normalisasi: bobot komponen bila semuanya terpenuhi berjumlah 110, jadi dipetakan ke skala 0..100.
+  // Penalti pasar, berita, dan penyesuaian belajar dalam poin skala 0..100 dan dihitung SETELAH normalisasi.
+  sc = sc * 100 / _scoreMaxRaw;
+  parts.add('Skala 0–100 (jumlah komponen × ${(100 / _scoreMaxRaw).toStringAsFixed(2)})');
   if (mc.penalty > 0) {
     sc -= mc.penalty;
     parts.add('Kondisi pasar -${mc.penalty}');

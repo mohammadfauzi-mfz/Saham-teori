@@ -48,7 +48,7 @@ class Butterfly {
   final double x, a, b, c;
   final double abR, bcR; // rasio aktual AB/XA dan BC/AB
   final double przLo, przHi;
-  final bool converge; // XD dan CD bertemu (konfluensi) di PRZ
+  final bool converge; // selalu true: pola tanpa irisan XD∩CD ditolak
   final String state; // 'MENUJU PRZ', 'DI PRZ'
   final bool confirmed; // konfirmasi candle di PRZ
   final double entry, sl, tp1, tp2, rr;
@@ -91,8 +91,10 @@ Butterfly? detectButterfly(List<Candle> d, List<Candle> ed) {
   final bc = c - b;
   final cdLo = c - 2.618 * bc, cdHi = c - 1.618 * bc;
   final lo0 = math.max(xdLo, cdLo), hi0 = math.min(xdHi, cdHi);
-  final converge = lo0 <= hi0;
-  final lo = converge ? lo0 : xdLo, hi = converge ? hi0 : xdHi; // ruang bullish
+  // XD dan CD harus bertemu (konfluensi). Tanpa irisan = bukan Butterfly yang valid, bukan "XD saja".
+  if (lo0 > hi0) return null;
+  const converge = true;
+  final lo = lo0, hi = hi0; // ruang bullish
   final last = d.last;
   final px = v(last.c);
   final atr = _atr(d);
@@ -191,7 +193,7 @@ class Bfly {
       // catat ke Uji maju
       try {
         final u = SmcSetup(b.bull, 'BFLY', b.przLo, b.przHi, b.entry, b.sl, b.tp1, b.tp2, b.rr, true, 'Butterfly');
-        await Positions.autoLog(code, iv0, u, null, ['bf_all', b.bull ? 'bf_bull' : 'bf_bear', if (b.converge) 'bf_conv', if (zoneIvFor(iv0) != null) 'bf_htf']);
+        await Positions.autoLog(code, iv0, u, null, ['bf_all', b.bull ? 'bf_bull' : 'bf_bear', if (zoneIvFor(iv0) != null) 'bf_htf']);
       } catch (_) {}
       if (!notifyOn) return;
       final p = await SharedPreferences.getInstance();
