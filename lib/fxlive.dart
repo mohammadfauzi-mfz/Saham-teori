@@ -403,7 +403,7 @@ class _FxOverlayState extends State<FxOverlay> {
         if (e.status == 'SIAP' && was != null && was != 'SIAP') _alertSiap(c0, i0, e);
         if (d.isNotEmpty) {
           ZoneAlert.check(c0, i0, d, live: true);
-          Bfly.check(c0, i0, d);
+          Bfly.check(c0, i0, d, live: true);
         }
       }
     } catch (_) {}

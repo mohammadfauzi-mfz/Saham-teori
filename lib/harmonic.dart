@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'data.dart';
 import 'mtf.dart';
 import 'news.dart';
+import 'signals.dart';
 import 'position.dart';
 import 'smc.dart';
 import 'store.dart';
@@ -181,30 +182,49 @@ class Bfly {
     return detectButterfly(zc ?? ed, ed);
   }
 
-  static Future<void> check(String code, String iv0, List<Candle> ed) async {
+  static Future<void> check(String code, String iv0, List<Candle> ed, {bool live = false}) async {
     try {
       final notifyOn = await on();
       if (await News.near(code) != null) return;
+      if (live) {
+        // indikator melayang hanya memeriksa instrumen di daftar sinyal atau watchlist (sama dengan notifikasi zona)
+        var ok = false;
+        try {
+          ok = (await Signals.rules()).any((r) => r.code == code && r.iv == iv0) || (await Store.watch()).contains(code);
+        } catch (_) {}
+        if (!ok) return;
+      }
       final b = await find(code, iv0, ed);
       if (b == null || !b.inPrz || !b.confirmed) return; // hanya saat di PRZ dan sudah ada konfirmasi
+      if (!isForex(code) && !b.bull) return; // saham tidak bisa di-short oleh ritel (sama dengan SMC)
       if (b.rr < Butterfly.minRr()) return; // RR ke TP1 terlalu kecil: bukan setup sehat
       final dec = decFor(code);
       String f(double x) => x.toStringAsFixed(dec);
-      // catat ke Uji maju
-      try {
-        final u = SmcSetup(b.bull, 'BFLY', b.przLo, b.przHi, b.entry, b.sl, b.tp1, b.tp2, b.rr, true, 'Butterfly');
-        await Positions.autoLog(code, iv0, u, null, ['bf_all', b.bull ? 'bf_bull' : 'bf_bear', if (zoneIvFor(iv0) != null) 'bf_htf']);
-      } catch (_) {}
-      if (!notifyOn) return;
       final p = await SharedPreferences.getInstance();
       await p.reload();
+      final k = b.key(code, iv0);
+      final now = DateTime.now().millisecondsSinceEpoch;
+      // Uji maju: SATU catatan per pola. Entry (close konfirmasi) berubah tiap candle, jadi tanpa penanda ini pola yang sama
+      // tercatat berulang dan menggelembungkan jumlah sampel.
+      final logged = <String, dynamic>{};
+      try {
+        logged.addAll(Map<String, dynamic>.from(jsonDecode(p.getString('bf_logged') ?? '{}') as Map));
+      } catch (_) {}
+      logged.removeWhere((kk, v) => v is! num || now - v > 7 * 24 * 3600 * 1000);
+      if (!logged.containsKey(k)) {
+        try {
+          final u = SmcSetup(b.bull, 'BFLY', b.przLo, b.przHi, b.entry, b.sl, b.tp1, b.tp2, b.rr, true, 'Butterfly');
+          await Positions.autoLog(code, iv0, u, null, ['bf_all', b.bull ? 'bf_bull' : 'bf_bear', if (zoneIvFor(iv0) != null) 'bf_htf']);
+          logged[k] = now;
+          await p.setString('bf_logged', jsonEncode(logged));
+        } catch (_) {}
+      }
+      if (!notifyOn) return;
       final seen = <String, dynamic>{};
       try {
         seen.addAll(Map<String, dynamic>.from(jsonDecode(p.getString('bf_seen') ?? '{}') as Map));
       } catch (_) {}
-      final now = DateTime.now().millisecondsSinceEpoch;
-      seen.removeWhere((k, v) => v is! num || now - v > 24 * 3600 * 1000);
-      final k = b.key(code, iv0);
+      seen.removeWhere((kk, v) => v is! num || now - v > 24 * 3600 * 1000);
       if (seen.containsKey(k)) return;
       seen[k] = now;
       await p.setString('bf_seen', jsonEncode(seen));
