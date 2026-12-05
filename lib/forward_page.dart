@@ -138,6 +138,32 @@ class _ForwardPageState extends State<ForwardPage> {
         trailing: Text('z ${z.toStringAsFixed(1)}', style: TextStyle(fontSize: 12, color: col)));
   }
 
+  List<Widget> _bbSection(List<LockedPos> bb) {
+    final done = bb.where((p) => p.status == 'TP1' || p.status == 'SL').toList();
+    final out = <Widget>[
+      const Text('Setup Bollinger Band', style: TextStyle(fontWeight: FontWeight.bold)),
+      const Text('RR tetap 1:1 (sesuai video), jadi baru untung bila TP tercapai > 50% kasus setelah biaya. Belum terbukti; nilai setelah 100+ kasus.',
+          style: TextStyle(fontSize: 11, color: Colors.white54)),
+      Text('Selesai: ${done.length} • Masih berjalan: ${bb.where((p) => p.active).length}', style: const TextStyle(fontSize: 12, color: Colors.white70)),
+    ];
+    const defs = [
+      ['bb_all', 'Semua setup Bollinger'],
+      ['bb_s1', 'S1 Pantulan sideways'],
+      ['bb_s2', 'S2 Breakout'],
+      ['bb_s3', 'S3 Pullback ke mid BB'],
+      ['bb_buy', 'BUY'],
+      ['bb_sell', 'SELL'],
+    ];
+    for (final e in defs) {
+      final b = _Band(e[1]);
+      for (final p in done) {
+        if (p.feats.contains(e[0])) b.add(p);
+      }
+      out.add(_evRow(b));
+    }
+    return out;
+  }
+
   List<Widget> _bflySection(List<LockedPos> bf) {
     final done = bf.where((p) => p.status == 'TP1' || p.status == 'SL').toList();
     final out = <Widget>[
@@ -199,8 +225,9 @@ class _ForwardPageState extends State<ForwardPage> {
   @override
   Widget build(BuildContext context) {
     final fl0 = all.where((p) => filter == 'all' || (filter == 'deriv') == isDeriv(p.code)).toList();
-    final fl = fl0.where((p) => !p.feats.contains('z_all') && !p.feats.contains('bf_all')).toList(); // setup SMC
+    final fl = fl0.where((p) => !p.feats.contains('z_all') && !p.feats.contains('bf_all') && !p.feats.contains('bb_all')).toList(); // setup SMC
     final bf = fl0.where((p) => p.feats.contains('bf_all')).toList(); // pola Butterfly
+    final bb = fl0.where((p) => p.feats.contains('bb_all')).toList(); // setup Bollinger
     final zf = fl0.where((p) => p.feats.contains('z_all')).toList(); // zona Rekomendasi
     final done = fl.where((p) => p.status == 'TP1' || p.status == 'SL').toList();
     final open = fl.where((p) => p.active).length;
@@ -255,6 +282,8 @@ class _ForwardPageState extends State<ForwardPage> {
               band(tot),
               const Divider(),
               ..._bflySection(bf),
+              const Divider(),
+              ..._bbSection(bb),
               const Divider(),
               ..._zoneSection(zf, _Band('Setup SMC (semua)')..n = tot.n..w = tot.w..sumR = tot.sumR..sumP = tot.sumP..sumV = tot.sumV),
               const Divider(),

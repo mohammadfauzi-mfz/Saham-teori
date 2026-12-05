@@ -127,7 +127,7 @@ class Positions {
   }
 
   /// Uji maju: setiap setup berstatus SIAP dicatat otomatis (sekali) supaya hasil nyatanya bisa diukur.
-  static String _kind(List<String> f) => f.contains('z_all') ? 'z' : f.contains('bf_all') ? 'b' : 's';
+  static String _kind(List<String> f) => f.contains('z_all') ? 'z' : f.contains('bf_all') ? 'b' : f.contains('bb_all') ? 'p' : 's';
 
   static Future<void> autoLog(String code, String iv, SmcSetup u, int? score, [List<String> feats = const [], bool zone = false]) async {
     final l = await all();

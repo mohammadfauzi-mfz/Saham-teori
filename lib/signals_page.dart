@@ -8,6 +8,8 @@ import 'monitor.dart';
 import 'news.dart';
 import 'near.dart';
 import 'signals.dart';
+import 'harmonic.dart';
+import 'bollinger.dart';
 
 class SignalsPage extends StatefulWidget {
   const SignalsPage({super.key});
@@ -17,6 +19,7 @@ class SignalsPage extends StatefulWidget {
 
 class _SignalsPageState extends State<SignalsPage> {
   List<SigRule> rules = [];
+  bool bfOn = true, bbOn = true;
   bool on = false, smc = false, busy = false, nsOn = true, znOn = false, monOn = false, nwOn = false, indOn = true;
   int znLv = 0;
   double nrLim = 1.0;
@@ -37,6 +40,8 @@ class _SignalsPageState extends State<SignalsPage> {
       nsOn = await AutoScan.newOn();
       nsMin = await AutoScan.minScore();
       znOn = await ZoneAlert.on();
+      bfOn = await Bfly.on();
+      bbOn = await Bband.on();
       monOn = await Monitor.on();
       nwOn = await News.remindOn();
       indOn = await Signals.indOn();
@@ -120,6 +125,26 @@ class _SignalsPageState extends State<SignalsPage> {
               onChanged: (v) async {
                 setState(() => znOn = v);
                 await ZoneAlert.setOn(v);
+                if (v) await Notifier.requestPermission();
+              }),
+          SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Notifikasi pola Butterfly'),
+              subtitle: const Text('Saat harga di PRZ Butterfly dan ada candle konfirmasi (RR minimal 1,5). Heuristik belum terbukti.'),
+              value: bfOn,
+              onChanged: (v) async {
+                setState(() => bfOn = v);
+                await Bfly.setOn(v);
+                if (v) await Notifier.requestPermission();
+              }),
+          SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Notifikasi setup Bollinger Band'),
+              subtitle: const Text('Pantulan sideways, breakout, dan pullback ke mid BB (RR 1:1). Heuristik belum terbukti.'),
+              value: bbOn,
+              onChanged: (v) async {
+                setState(() => bbOn = v);
+                await Bband.setOn(v);
                 if (v) await Notifier.requestPermission();
               }),
           if (znOn)

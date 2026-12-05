@@ -70,7 +70,7 @@ class Learner {
     var t = 0;
     try {
       for (final p in await Positions.all()) {
-        if (!p.auto || p.feats.contains('z_all') || p.feats.contains('bf_all') || isDeriv(p.code) || p.feats.isEmpty || (p.status != 'TP1' && p.status != 'SL')) continue;
+        if (!p.auto || p.feats.contains('z_all') || p.feats.contains('bf_all') || p.feats.contains('bb_all') || isDeriv(p.code) || p.feats.isEmpty || (p.status != 'TP1' && p.status != 'SL')) continue;
         t++;
         final r = p.closeR ?? 0;
         for (final k in labels.keys) {

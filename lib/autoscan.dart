@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'bollinger.dart';
 import 'data.dart';
 import 'decision.dart';
 import 'deriv.dart';
@@ -93,6 +94,7 @@ class AutoScan {
         if (d.length < 100) continue;
         await ZoneAlert.check(code, iv, d);
         await Bfly.check(code, iv, d);
+        await Bband.check(code, iv, d);
         final sm = analyzeSmc(d, idx: !isForex(code));
         final u = sm?.setup;
         if (sm == null || u == null) continue;

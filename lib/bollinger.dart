@@ -1,0 +1,295 @@
+import 'dart:convert';
+import 'dart:math' as math;
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'data.dart';
+import 'mtf.dart';
+import 'news.dart';
+import 'position.dart';
+import 'signals.dart';
+import 'smc.dart';
+import 'store.dart';
+
+/// Metode Bollinger Band (video "Rahasia Analisa Market dengan Bollinger Band").
+/// Parameter di bawah mudah diubah; angka "datar" dan "mengembang" adalah definisi operasional kami (video tidak memberi angka).
+const bbPeriod = 20; // BB = MA20 ± 2 standar deviasi
+const bbK = 2.0;
+const bbFlatMidAtr = 0.8; // datar: kemiringan MA20 dalam 10 candle <= 0,8 ATR
+const bbFlatWidth = 0.9; // datar: lebar band <= 0,9 x rata-rata lebar 100 candle (pasar sedang menyempit/sideways)
+const bbMinFlat = 10; // minimal candle datar berturut-turut sebelum breakout (Setup 2 & 3)
+const bbExpand = 1.15; // mengembang: lebar band >= 1,15 x lebar 5 candle lalu dan masih melebar
+const bbMaxRiskAtr = 4.0; // SL lebih jauh dari 4 ATR dianggap tidak layak
+
+class BbData {
+  final List<double> mid, up, lo, w; // w = lebar relatif (up-lo)/mid
+  BbData(this.mid, this.up, this.lo, this.w);
+}
+
+BbData bbCalc(List<Candle> d) {
+  final n = d.length;
+  final mid = List<double>.filled(n, double.nan), up = List<double>.filled(n, double.nan);
+  final lo = List<double>.filled(n, double.nan), w = List<double>.filled(n, double.nan);
+  for (var i = bbPeriod - 1; i < n; i++) {
+    var s = 0.0;
+    for (var j = i - bbPeriod + 1; j <= i; j++) {
+      s += d[j].c;
+    }
+    final m = s / bbPeriod;
+    var v = 0.0;
+    for (var j = i - bbPeriod + 1; j <= i; j++) {
+      v += (d[j].c - m) * (d[j].c - m);
+    }
+    final sd = math.sqrt(v / bbPeriod);
+    mid[i] = m;
+    up[i] = m + bbK * sd;
+    lo[i] = m - bbK * sd;
+    w[i] = m == 0 ? double.nan : (up[i] - lo[i]) / m;
+  }
+  return BbData(mid, up, lo, w);
+}
+
+double _atrAt(List<Candle> d, int e) {
+  var s = 0.0;
+  var n = 0;
+  for (var i = math.max(1, e - 13); i <= e; i++) {
+    s += math.max(d[i].h - d[i].l, math.max((d[i].h - d[i - 1].c).abs(), (d[i].l - d[i - 1].c).abs()));
+    n++;
+  }
+  return n == 0 ? 0 : s / n;
+}
+
+class BbSetup {
+  final int kind; // 1 = pantulan sideways, 2 = breakout, 3 = pullback ke mid BB
+  final bool buy;
+  final double entry, sl, tp, mid;
+  final DateTime t; // waktu candle sinyal
+  BbSetup(this.kind, this.buy, this.entry, this.sl, this.tp, this.mid, this.t);
+  double get rr => (tp - entry).abs() / (entry - sl).abs();
+  String get name => const {1: 'S1 Pantulan sideways', 2: 'S2 Breakout', 3: 'S3 Pullback mid BB'}[kind]!;
+  String key(String code, String iv) => 'bb|$code|$iv|$kind|${buy ? 'B' : 'S'}|${t.millisecondsSinceEpoch}';
+}
+
+class BbResult {
+  final String state; // DATAR (sideways) | MENGEMBANG | NETRAL
+  final double widthRatio; // lebar sekarang / rata-rata 100 candle
+  final int flatLen; // jumlah candle datar berturut-turut sampai sekarang
+  final double mid, up, lo;
+  final List<BbSetup> setups;
+  BbResult(this.state, this.widthRatio, this.flatLen, this.mid, this.up, this.lo, this.setups);
+}
+
+bool _ok(double x) => !x.isNaN;
+
+double _avgW(BbData b, int i) {
+  var s = 0.0;
+  for (var j = i - 99; j <= i; j++) {
+    s += b.w[j];
+  }
+  return s / 100;
+}
+
+/// BB datar (sideways) pada candle i.
+bool _flat(BbData b, int i, double atr) {
+  if (i < bbPeriod + 99 || !_ok(b.w[i]) || !_ok(b.w[i - 5]) || !_ok(b.mid[i - 10])) return false;
+  return b.w[i] <= bbFlatWidth * _avgW(b, i) &&
+      (b.mid[i] - b.mid[i - 10]).abs() <= bbFlatMidAtr * atr &&
+      b.w[i] <= 1.1 * b.w[i - 5];
+}
+
+/// BB mengembang pada candle i: jarak top-low melebar.
+bool _expand(BbData b, int i) {
+  if (i < bbPeriod + 5 || !_ok(b.w[i]) || !_ok(b.w[i - 5])) return false;
+  return b.w[i] >= bbExpand * b.w[i - 5] && b.w[i] > b.w[i - 1];
+}
+
+int _flatRun(BbData b, int e, double atr) {
+  var c = 0;
+  for (var i = e; i >= bbPeriod + 99 && c < 80; i--) {
+    if (!_flat(b, i, atr)) break;
+    c++;
+  }
+  return c;
+}
+
+/// Deteksi tiga setup Bollinger pada candle yang SUDAH close (candle terakhir dianggap masih berjalan).
+BbResult? detectBb(List<Candle> d0) {
+  if (d0.length < 150) return null;
+  final d = d0.length > 400 ? d0.sublist(d0.length - 400) : d0;
+  final n = d.length;
+  final b = bbCalc(d);
+  final atr = _atrAt(d, n - 1);
+  if (atr <= 0 || !_ok(b.mid[n - 1])) return null;
+  final last = d[n - 1];
+  final flatNow = _flat(b, n - 1, atr);
+  final expNow = _expand(b, n - 1);
+  final run = flatNow ? _flatRun(b, n - 1, atr) : 0;
+  final out = <BbSetup>[];
+
+  for (final buy in [true, false]) {
+    bool outside(int i) => buy ? d[i].c > b.up[i] : d[i].c < b.lo[i];
+    // Setup 2 (breakout): dua candle close di luar band setelah sideways, band mengembang. Mengembalikan data pola di indeks k.
+    BbSetup? s2At(int k) {
+      if (k < bbPeriod + 110) return null;
+      if (!(outside(k) && outside(k - 1) && !outside(k - 2))) return null;
+      if (!_expand(b, k)) return null;
+      final fl = _flatRun(b, k - 2, atr);
+      if (fl < bbMinFlat) return null;
+      var ext = buy ? double.infinity : -double.infinity;
+      for (var i = k - 2 - fl + 1; i <= k - 2; i++) {
+        ext = buy ? math.min(ext, d[i].l) : math.max(ext, d[i].h);
+      }
+      final entry = d[k].c;
+      final sl = buy ? math.min(b.lo[k], ext) - 0.1 * atr : math.max(b.up[k], ext) + 0.1 * atr;
+      final risk = (entry - sl).abs();
+      if ((buy ? entry <= sl : entry >= sl) || risk > bbMaxRiskAtr * atr || risk < 0.3 * atr) return null;
+      return BbSetup(2, buy, entry, sl, buy ? entry + risk : entry - risk, b.mid[k], d[k].t);
+    }
+
+    bool fresh(BbSetup s) {
+      final risk = (s.entry - s.sl).abs();
+      if (buy ? (last.c <= s.sl || last.c >= s.tp) : (last.c >= s.sl || last.c <= s.tp)) return false; // sudah kena SL/TP
+      return (last.c - s.entry).abs() <= 0.5 * risk; // harga belum lari jauh dari entry
+    }
+
+    // Setup 1: pantulan di sideways (hanya satu candle yang keluar/menyentuh band, lalu kembali ke tengah)
+    for (final k in [n - 2, n - 3]) {
+      if (!_flat(b, k, atr) || !_ok(b.lo[k - 1])) continue;
+      final touch = buy ? d[k].l <= b.lo[k] : d[k].h >= b.up[k];
+      final prevOut = buy ? d[k - 1].c < b.lo[k - 1] : d[k - 1].c > b.up[k - 1];
+      if (!touch || prevOut) continue;
+      var bad = false; // setelah sinyal tidak boleh ada close kedua di luar band
+      for (var j = k + 1; j <= n - 2; j++) {
+        if (buy ? d[j].c < b.lo[j] : d[j].c > b.up[j]) bad = true;
+      }
+      if (bad) continue;
+      final entry = last.c;
+      final mid = b.mid[n - 1];
+      final dist = buy ? mid - entry : entry - mid;
+      if (dist < 0.5 * atr) continue; // target terlalu dekat (kalah oleh spread)
+      out.add(BbSetup(1, buy, entry, buy ? entry - dist : entry + dist, mid, mid, d[k].t));
+      break;
+    }
+    // Setup 2: entry di close candle kedua
+    for (final k in [n - 2, n - 3]) {
+      final s = s2At(k);
+      if (s != null && fresh(s)) {
+        out.add(s);
+        break;
+      }
+    }
+    // Setup 3: breakout (dalam 45 candle terakhir) lalu harga kembali menyentuh mid BB dan bertahan
+    BbSetup? s3;
+    for (var bi = n - 4; bi >= n - 45 && s3 == null; bi--) {
+      final br = s2At(bi);
+      if (br == null) continue;
+      for (final j in [n - 2, n - 3]) {
+        if (j <= bi) continue;
+        final touch = buy ? (d[j].l <= b.mid[j] && d[j].c >= b.mid[j]) : (d[j].h >= b.mid[j] && d[j].c <= b.mid[j]);
+        if (!touch) continue;
+        var held = true; // sebelum pullback harga tidak boleh kehilangan mid BB
+        for (var x = bi; x < j; x++) {
+          if (buy ? d[x].c <= b.mid[x] : d[x].c >= b.mid[x]) held = false;
+        }
+        if (!held) continue;
+        var ext = buy ? double.infinity : -double.infinity;
+        for (var x = bi - 1; x <= j; x++) {
+          ext = buy ? math.min(ext, d[x].l) : math.max(ext, d[x].h);
+        }
+        final entry = d[j].c;
+        var sl = buy ? ext - 0.1 * atr : ext + 0.1 * atr;
+        var risk = (entry - sl).abs();
+        if (risk > bbMaxRiskAtr * atr) {
+          // alternatif dari video: di luar band
+          sl = buy ? b.lo[j] - 0.1 * atr : b.up[j] + 0.1 * atr;
+          risk = (entry - sl).abs();
+        }
+        if ((buy ? entry <= sl : entry >= sl) || risk > bbMaxRiskAtr * atr || risk < 0.3 * atr) continue;
+        final s = BbSetup(3, buy, entry, sl, buy ? entry + risk : entry - risk, b.mid[j], d[j].t);
+        if (fresh(s)) {
+          s3 = s;
+          break;
+        }
+      }
+    }
+    if (s3 != null) out.add(s3);
+  }
+  final aw = _avgW(b, n - 1);
+  return BbResult(flatNow ? 'DATAR (sideways)' : (expNow ? 'MENGEMBANG (trending)' : 'NETRAL'), aw > 0 ? b.w[n - 1] / aw : 0, run, b.mid[n - 1],
+      b.up[n - 1], b.lo[n - 1], out);
+}
+
+/// Notifikasi dan pencatatan Uji maju untuk setup Bollinger.
+class Bband {
+  static final _np = FlutterLocalNotificationsPlugin();
+  static Future<bool> on() async {
+    final p = await SharedPreferences.getInstance();
+    await p.reload();
+    return p.getBool('bb_on') ?? true;
+  }
+
+  static Future<void> setOn(bool v) async => (await SharedPreferences.getInstance()).setBool('bb_on', v);
+
+  static Future<void> check(String code, String iv0, List<Candle> d, {bool live = false}) async {
+    try {
+      final notifyOn = await on();
+      if (await News.near(code) != null) return;
+      if (live) {
+        var ok = false;
+        try {
+          ok = (await Signals.rules()).any((r) => r.code == code && r.iv == iv0) || (await Store.watch()).contains(code);
+        } catch (_) {}
+        if (!ok) return;
+      }
+      final r = detectBb(d);
+      if (r == null || r.setups.isEmpty) return;
+      final p = await SharedPreferences.getInstance();
+      await p.reload();
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final logged = <String, dynamic>{}, seen = <String, dynamic>{};
+      try {
+        logged.addAll(Map<String, dynamic>.from(jsonDecode(p.getString('bb_logged') ?? '{}') as Map));
+        seen.addAll(Map<String, dynamic>.from(jsonDecode(p.getString('bb_seen') ?? '{}') as Map));
+      } catch (_) {}
+      logged.removeWhere((k, v) => v is! num || now - v > 7 * 24 * 3600 * 1000);
+      seen.removeWhere((k, v) => v is! num || now - v > 24 * 3600 * 1000);
+      final dec = decFor(code);
+      String f(double x) => x.toStringAsFixed(dec);
+      var dirty = false, init = false;
+      for (final s in r.setups) {
+        if (!isForex(code) && !s.buy) continue; // saham tidak bisa di-short
+        final k = s.key(code, iv0);
+        if (!logged.containsKey(k)) {
+          try {
+            final a = _atrAt(d, d.length - 1) * 0.05;
+            final u = SmcSetup(s.buy, 'BB', s.entry - a, s.entry + a, s.entry, s.sl, s.tp, s.tp, 1.0, true, 'Bollinger ${s.name}');
+            await Positions.autoLog(code, iv0, u, null, ['bb_all', 'bb_s${s.kind}', s.buy ? 'bb_buy' : 'bb_sell']);
+            logged[k] = now;
+            dirty = true;
+          } catch (_) {}
+        }
+        if (!notifyOn || seen.containsKey(k)) continue;
+        seen[k] = now;
+        dirty = true;
+        if (!init) {
+          init = true;
+          try {
+            await _np.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
+          } catch (_) {}
+        }
+        await _np.show(
+            14000 + (k.hashCode & 0xfff),
+            '📈 BOLLINGER ${s.name} ${s.buy ? '🟢 BUY' : '🔴 SELL'} $code ${tfLabel(iv0)}',
+            'Entry ${f(s.entry)} • SL ${f(s.sl)} • TP ${f(s.tp)}${s.kind == 1 ? ' (mid BB)' : ''} • RR 1:1 • BB ${r.state}. RR 1:1 butuh win rate > 50%; belum terbukti.',
+            const NotificationDetails(
+                android: AndroidNotificationDetails('bollinger', 'Setup Bollinger Band',
+                    channelDescription: 'Setup Bollinger Band: pantulan sideways, breakout, pullback ke mid BB',
+                    importance: Importance.high,
+                    priority: Priority.high)));
+      }
+      if (dirty) {
+        await p.setString('bb_logged', jsonEncode(logged));
+        await p.setString('bb_seen', jsonEncode(seen));
+      }
+    } catch (_) {}
+  }
+}

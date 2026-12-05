@@ -6,6 +6,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'data.dart';
 import 'deriv.dart';
+import 'bollinger.dart';
 import 'harmonic.dart';
 import 'session.dart';
 import 'decision.dart';
@@ -404,6 +405,7 @@ class _FxOverlayState extends State<FxOverlay> {
         if (d.isNotEmpty) {
           ZoneAlert.check(c0, i0, d, live: true);
           Bfly.check(c0, i0, d, live: true);
+          Bband.check(c0, i0, d, live: true);
         }
       }
     } catch (_) {}

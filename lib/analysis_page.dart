@@ -24,6 +24,7 @@ import 'news.dart';
 import 'data.dart';
 import 'deriv.dart';
 import 'journal.dart';
+import 'bollinger.dart';
 import 'harmonic.dart';
 import 'mtf.dart';
 import 'notifier.dart';
@@ -66,6 +67,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   bool oMA = true, oBB = true, oSR = true, oSMC = true, oFib = false, oMoon = false;
   Smc? smc;
   Butterfly? bfly;
+  BbResult? bbr;
   SetupEval? evalSmc;
   Smc? smcAlt; // setup alternatif searah timeframe besar (bila setup utama BENTROK HTF)
   SetupEval? evalAlt;
@@ -396,6 +398,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         short = false;
         loadedCode = code;
         bfly = null;
+        bbr = null;
         priceDec = decFor(code);
         sr = srLevels(i);
         count = math.min(120, d.length);
@@ -1363,10 +1366,48 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   }
 
   void _loadBfly(String code, String iv, List<Candle> d) {
+    try {
+      final r = detectBb(d);
+      Future.microtask(() {
+        if (mounted && loadedCode == code) setState(() => bbr = r);
+      });
+    } catch (_) {}
     Bfly.find(code, iv, d).then((b) {
       if (!mounted || loadedCode != code) return;
       setState(() => bfly = b);
     }).catchError((_) {});
+  }
+
+  Widget bbCard() {
+    final r = bbr;
+    String f(double x) => x.toStringAsFixed(priceDec);
+    if (r == null) {
+      return const Padding(
+          padding: EdgeInsets.all(8),
+          child: Text('Data belum cukup untuk Bollinger Band (butuh minimal 150 candle).', style: TextStyle(fontSize: 12, color: Colors.white70)));
+    }
+    final rows = <Widget>[
+      Text('BB ${r.state}${r.flatLen > 0 ? ' • sideways ${r.flatLen} candle' : ''}', style: const TextStyle(fontWeight: FontWeight.bold)),
+      Text('Top ${f(r.up)} • Mid ${f(r.mid)} • Low ${f(r.lo)} • lebar band ${(r.widthRatio * 100).toStringAsFixed(0)}% dari rata-rata',
+          style: const TextStyle(fontSize: 12)),
+    ];
+    if (r.setups.isEmpty) {
+      rows.add(const Padding(
+          padding: EdgeInsets.only(top: 6),
+          child: Text('Belum ada setup aktif. S1 pantulan (BB datar), S2 breakout (2 candle close di luar band, band mengembang), S3 pullback ke mid BB.',
+              style: TextStyle(fontSize: 12, color: Colors.white70))));
+    }
+    for (final s in r.setups) {
+      rows.add(Padding(
+          padding: const EdgeInsets.only(top: 6),
+          child: Text('${s.buy ? '🟢 BUY' : '🔴 SELL'} ${s.name}\nEntry ${f(s.entry)} • SL ${f(s.sl)} • TP ${f(s.tp)} • RR 1:1',
+              style: TextStyle(fontSize: 12, color: s.buy ? kUp : Colors.redAccent))));
+    }
+    rows.add(const Padding(
+        padding: EdgeInsets.only(top: 6),
+        child: Text('Metode dari video, RR 1:1 butuh win rate > 50%. Definisi "datar/mengembang" memakai angka kami. Belum terbukti; lihat Uji maju.',
+            style: TextStyle(fontSize: 11, color: Colors.white54))));
+    return Padding(padding: const EdgeInsets.all(8), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: rows));
   }
 
   Widget bflyCard() {
@@ -2270,6 +2311,8 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         return wrap(recoCard(r));
       case 'bfly':
         return wrap(bflyCard(), badge: bfly == null ? null : Pill(bfly!.inPrz ? 'DI PRZ' : 'MENUJU', bfly!.bull ? kUp : Colors.redAccent));
+      case 'bband':
+        return wrap(bbCard(), badge: (bbr == null || bbr!.setups.isEmpty) ? null : Pill('${bbr!.setups.length} setup', kUp));
       case 'teori':
         if (sigs.isEmpty) return null;
         return wrap(teoriBody(tech, fu, green), badge: Pill('$green/${sigs.length}', kAccent));
