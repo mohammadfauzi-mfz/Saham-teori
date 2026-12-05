@@ -87,7 +87,7 @@ class Movement {
       final code = e.key, th = e.value;
       if (!isForex(code) || !watch.contains(code)) continue;
       try {
-        final d = await fetchCandles(code, range: '1d', interval: '15m', strict: true) // 120 candle (~30 jam): cukup untuk acuan 24 jam;
+        final d = await fetchCandles(code, range: '1d', interval: '15m', strict: true); // 120 candle (~30 jam): cukup untuk acuan 24 jam
         final r = change24h(d);
         if (r == null) continue;
         final dir = r.chg < 0 ? 'dn' : 'up';
