@@ -4,6 +4,7 @@ import 'service.dart';
 import 'session_tab.dart';
 import 'forward_page.dart';
 import 'journal.dart';
+import 'movement.dart';
 import 'signals_page.dart';
 import 'store.dart';
 import 'theories.dart';
@@ -40,6 +41,7 @@ class WatchlistPage extends StatefulWidget {
 class WatchlistPageState extends State<WatchlistPage> {
   List<String> codes = [];
   List<Alert> alerts = [];
+  Map<String, double> moveRules = {}; // alert pergerakan % (forex saja)
   final List<String> triggered = [];
   final Map<String, Quick> res = {};
   final Map<String, String> errs = {};
@@ -56,6 +58,7 @@ class WatchlistPageState extends State<WatchlistPage> {
   Future<void> refresh() async {
     setState(() => loading = true);
     codes = await Store.watch();
+    moveRules = await Movement.rules();
     try {
       ihsg = await quick('^JKSE');
     } catch (_) {}
@@ -156,6 +159,44 @@ class WatchlistPageState extends State<WatchlistPage> {
     setState(() => alerts = al);
   }
 
+  /// Alert pergerakan ekstrem (forex, emas, BTC): ambang persen perubahan dalam 24 jam.
+  Future<void> addMove(String c) async {
+    final cur = moveRules[c];
+    final pc = TextEditingController(text: (cur ?? 10).toString().replaceAll(RegExp(r'\.0$'), ''));
+    final r = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+              title: Text('Alert pergerakan $c'),
+              content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                TextField(
+                    controller: pc,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    decoration: const InputDecoration(
+                        labelText: 'Ambang perubahan 24 jam (%)', border: OutlineInputBorder(), isDense: true)),
+                const SizedBox(height: 8),
+                const Text(
+                    'Notifikasi sekali bila harga naik ATAU turun sebesar ini dibanding 24 jam lalu (setelah akhir pekan: dibanding penutupan terakhir). '
+                    'Aktif lagi setelah pergerakan mereda. Dicek di latar belakang tiap ±15 menit.',
+                    style: TextStyle(fontSize: 11, color: Colors.white54)),
+              ]),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(ctx, null), child: const Text('Batal')),
+                if (cur != null) TextButton(onPressed: () => Navigator.pop(ctx, 'hapus'), child: const Text('Hapus')),
+                FilledButton(onPressed: () => Navigator.pop(ctx, 'ok'), child: const Text('Simpan')),
+              ],
+            ));
+    if (r == null) return;
+    if (r == 'hapus') {
+      await Movement.setRule(c, null);
+    } else {
+      final v = double.tryParse(pc.text.trim().replaceAll(',', '.'));
+      if (v == null || v <= 0 || v > 100) return;
+      await Movement.setRule(c, v);
+    }
+    final m = await Movement.rules();
+    if (mounted) setState(() => moveRules = m);
+  }
+
   Future<void> removeAlert(Alert a) async {
     final al = await Store.alerts();
     al.removeWhere((e) => e.code == a.code && e.price == a.price && e.above == a.above);
@@ -228,6 +269,11 @@ class WatchlistPageState extends State<WatchlistPage> {
                 if (res[c] != null)
                   quickTile(res[c]!, () => widget.onOpen(c),
                       trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                        if (isForex(c))
+                          IconButton(
+                              tooltip: 'Alert pergerakan %',
+                              onPressed: () => addMove(c),
+                              icon: Icon(moveRules.containsKey(c) ? Icons.speed : Icons.speed_outlined)),
                         IconButton(
                             onPressed: () => addAlert(c),
                             icon: Icon(alerts.any((a) => a.code == c)
@@ -242,6 +288,13 @@ class WatchlistPageState extends State<WatchlistPage> {
                         style: TextStyle(color: errs[c] != null ? Colors.redAccent : null, fontSize: 12)),
                     trailing: IconButton(onPressed: () => remove(c), icon: const Icon(Icons.delete_outline)),
                   ),
+              if (moveRules.isNotEmpty) ...[
+                const Padding(
+                    padding: EdgeInsets.fromLTRB(16, 16, 16, 4),
+                    child: Text('Alert pergerakan (dicek di latar belakang)', style: TextStyle(fontSize: 12, color: Colors.white54))),
+                for (final e in moveRules.entries)
+                  ListTile(dense: true, title: Text('${e.key} ±${e.value.toStringAsFixed(e.value == e.value.roundToDouble() ? 0 : 1)}% / 24 jam')),
+              ],
               if (alerts.isNotEmpty) ...[
                 const Padding(
                     padding: EdgeInsets.fromLTRB(16, 16, 16, 4),

@@ -6,6 +6,7 @@ import 'decision.dart';
 import 'deriv.dart';
 import 'harmonic.dart';
 import 'news.dart';
+import 'movement.dart';
 import 'near.dart';
 import 'mtf.dart';
 import 'position.dart';
@@ -70,6 +71,9 @@ class AutoScan {
     };
     final smcRules = <String>{for (final e in allT.entries) if (e.value[2] == '1') e.key};
     await Settings.load();
+    try {
+      await Movement.check(); // alert pergerakan ekstrem forex/emas/BTC (ambang diatur di Watchlist)
+    } catch (_) {}
     await News.remind(allT.values.map((t) => t[0]).toSet());
     try {
       await _sn.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
