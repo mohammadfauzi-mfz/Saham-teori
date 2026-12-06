@@ -85,6 +85,7 @@ class OvOpts {
     'reco': 'Kondisi rekomendasi (Kuat/Netral/Lemah)',
     'levels': 'Level PDH/PDL/Asia',
     'bb': 'Ringkasan Bollinger Band (status & setup)',
+    'harmonic': 'Pola Harmonic (Butterfly): PRZ & entry',
     'sesi': 'Sesi pasar (London/NY) & kualitasnya',
     'pos': 'Posisi terkunci (R berjalan)',
     'limit': 'Batas rugi harian',
@@ -104,6 +105,11 @@ class OvOpts {
         if (!(p.getBool('ov_bb_init') ?? false)) {
           cur.add('bb'); // pilihan baru: aktifkan sekali, bisa dimatikan lewat Isi indikator
           await p.setBool('ov_bb_init', true);
+          await p.setStringList('ov_opts', cur.toList());
+        }
+        if (!(p.getBool('ov_hm_init') ?? false)) {
+          cur.add('harmonic');
+          await p.setBool('ov_hm_init', true);
           await p.setStringList('ov_opts', cur.toList());
         }
       }
@@ -191,6 +197,7 @@ class _FxOverlayState extends State<FxOverlay> {
   List<Candle>? zd; // candle TF zona (metode zona), null = pakai d
   FxSnap? snap;
   Map<bool, ZoneCtx> zctx = {}; // konteks zona beli (true) / jual (false)
+  Butterfly? bfly; // pola harmonic aktif (null = belum ada)
   String? err;
   Timer? timer;
   bool busy = false;
@@ -383,6 +390,11 @@ class _FxOverlayState extends State<FxOverlay> {
         }
         zctx = m;
       } catch (_) {}
+      try {
+        bfly = await Bfly.find(c0, i0, closedOnly(nd, i0, c0));
+      } catch (_) {
+        bfly = null;
+      }
       err = warn;
       WidgetSync.push(c0, i0, nd, ev: ev, verdict: sn.verdict, su: sn.sm?.setup); // widget layar utama ikut segar selama indikator aktif
       final o = OvOpts.cur;
@@ -590,6 +602,16 @@ class _FxOverlayState extends State<FxOverlay> {
           for (final b in r.setups) {
             add(t('${b.buy ? '🟢 BUY' : '🔴 SELL'} ${b.name}\nEntry ${f0(b.entry)} • SL ${f0(b.sl)} • TP ${f0(b.tp)}', b.buy ? Colors.greenAccent : Colors.redAccent, size: 11), 2.6);
           }
+        }
+      }
+      if (o.contains('harmonic')) {
+        final h = bfly;
+        if (h == null) {
+          add(t('🦋 Harmonic: belum ada Butterfly valid', Colors.white38, size: 10));
+        } else {
+          final hc = h.bull ? Colors.greenAccent : Colors.redAccent;
+          add(t('🦋 ${h.name} • ${h.state}${h.confirmed ? ' ✓ terkonfirmasi' : ' (belum konfirmasi)'}', hc, bold: true, size: 11), 1.5);
+          add(t('PRZ ${f0(h.przLo)}–${f0(h.przHi)} • Entry ${f0(h.entry)} • SL ${f0(h.sl)} • TP1 ${f0(h.tp1)} • RR 1:${h.rr.toStringAsFixed(1)}${h.rrOk ? '' : ' (di bawah batas)'}', hc, size: 10), 2.4);
         }
       }
       if (o.contains('pos')) {
