@@ -1,3 +1,4 @@
+import 'confirm.dart';
 import 'notiflog.dart';
 import 'dart:convert';
 import 'package:flutter/services.dart';
@@ -213,7 +214,10 @@ class ZoneAlert {
       final c = cx[z];
       if (c != null && c.dead) return false;
       final eff = levelOf(z) - (c?.htfOk == false ? 1 : 0);
-      return eff >= lv;
+      if (eff < lv) return false;
+      // konfirmasi searah: tahan bila momentum kuat melawan arah zona; zona yang sudah tersentuh juga butuh candle close searah
+      final lp = (recent != null && recent.isNotEmpty) ? recent.last.c : d0.last.c;
+      return Confirm.gate(z.buy, d0, lp, needDir: z.touched) == null;
     }).toList();
     if (zs.isEmpty) return;
     final p = await SharedPreferences.getInstance();

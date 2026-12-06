@@ -1,3 +1,4 @@
+import 'confirm.dart';
 import 'notiflog.dart';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -227,6 +228,7 @@ class Bfly {
       } catch (_) {}
       seen.removeWhere((kk, v) => v is! num || now - v > 24 * 3600 * 1000);
       if (seen.containsKey(k)) return;
+      if (Confirm.gate(b.bull, d, d.last.c) != null) return; // belum terkonfirmasi searah: coba lagi di pindai berikutnya
       seen[k] = now;
       await p.setString('bf_seen', jsonEncode(seen));
       try {

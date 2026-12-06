@@ -1,3 +1,4 @@
+import 'confirm.dart';
 import 'notiflog.dart';
 import 'dart:convert';
 import 'dart:math' as math;
@@ -269,6 +270,7 @@ class Bband {
           } catch (_) {}
         }
         if (!notifyOn || seen.containsKey(k)) continue;
+        if (Confirm.gate(s.buy, closedOnly(d, iv0, code), d.last.c) != null) continue; // belum terkonfirmasi searah
         seen[k] = now;
         dirty = true;
         if (!init) {
