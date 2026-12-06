@@ -789,6 +789,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                           decoration: const InputDecoration(labelText: 'Sumber data forex & emas', isDense: true, border: OutlineInputBorder()),
                           items: const [
                             DropdownMenuItem(value: 'deriv', child: Text('Deriv (spot, hampir real-time) — disarankan')),
+                            DropdownMenuItem(value: 'biquote', child: Text('Biquote (feed MT5, gratis; riwayat pendek)')),
                             DropdownMenuItem(value: 'yahoo', child: Text('Yahoo (futures, tertunda)')),
                           ],
                           onChanged: (v) => set(() => pick = v ?? pick))),

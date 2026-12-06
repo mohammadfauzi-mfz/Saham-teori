@@ -33,9 +33,9 @@ Future<List<Candle>?> mergeRecent(List<Candle> d, String code, String iv, {Strin
   List<Candle> r;
   try {
     // data awal dari Deriv: tetap Deriv (tanpa jatuh ke Yahoo); gagal = data lama ditahan (hasil null)
-    r = await fetchCandles(code, range: iv == '4h' ? '5d' : rc, interval: iv, strict: src == 'Deriv');
+    r = await fetchCandles(code, range: iv == '4h' ? '5d' : rc, interval: iv, strict: src == 'Deriv' || src == 'Biquote');
   } catch (_) {
-    if (src == 'Deriv') return null;
+    if (src == 'Deriv' || src == 'Biquote') return null;
     rethrow;
   }
   if (iv == '4h' && r.length > 2) r = r.sublist(1); // bucket pertama dari jendela 5 hari bisa tidak lengkap

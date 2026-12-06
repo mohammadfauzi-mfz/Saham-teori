@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'biquote.dart';
 import 'deriv.dart';
 import 'store.dart';
 
@@ -175,7 +176,35 @@ String derivLastErr = '';
 
 /// Forex & emas: sumber utama Deriv (harga spot hampir real-time, mirip MT5). Yahoo hanya cadangan:
 /// untuk emas Yahoo memakai futures GC=F yang harganya berbeda ±30 poin dari spot dan tertunda.
+final _fcCache = <String, List<Object>>{}; // kunci -> [waktu, candle]
+final _fcInflight = <String, Future<List<Candle>>>{};
+Duration _fcTtl(String iv) => (iv == '1m' || iv == '5m') ? const Duration(seconds: 4) : (iv == '15m' || iv == '30m' ? const Duration(seconds: 8) : const Duration(seconds: 30));
+
+/// Pengambilan candle dengan cache pendek per proses (menghemat permintaan berulang dari tab/layanan yang sama),
+/// permintaan identik yang bersamaan digabung, dan bila gagal memakai data terakhir yang masih < 3 menit.
 Future<List<Candle>> fetchCandles(String code, {String range = '2y', String interval = '1d', bool strict = false}) async {
+  final key = '$code|$range|$interval|$strict|$bgStrict|${Settings.fxSource}|${Settings.pxOff[code]}';
+  final h = _fcCache[key];
+  final now = DateTime.now();
+  if (h != null && now.difference(h[0] as DateTime) < _fcTtl(interval)) return List<Candle>.of(h[1] as List<Candle>);
+  final fl = _fcInflight[key];
+  if (fl != null) return List<Candle>.of(await fl);
+  final f = _fetchCandlesRaw(code, range: range, interval: interval, strict: strict);
+  _fcInflight[key] = f;
+  try {
+    final r = await f;
+    _fcCache[key] = [DateTime.now(), r];
+    if (_fcCache.length > 60) _fcCache.remove(_fcCache.keys.first);
+    return List<Candle>.of(r);
+  } catch (e) {
+    if (h != null && now.difference(h[0] as DateTime) < const Duration(minutes: 3)) return List<Candle>.of(h[1] as List<Candle>);
+    rethrow;
+  } finally {
+    _fcInflight.remove(key);
+  }
+}
+
+Future<List<Candle>> _fetchCandlesRaw(String code, {String range = '2y', String interval = '1d', bool strict = false}) async {
   final r = await _fetchCandles0(code, range: range, interval: interval, strict: strict);
   final off = Settings.pxOff[code];
   if (off == null || off == 0 || isDeriv(code) || !isForex(code)) return r;
@@ -190,8 +219,13 @@ Future<List<Candle>> _fetchCandles0(String code, {String range = '2y', String in
   }
   // Forex/emas yang tersedia di Deriv: tidak pernah jatuh ke Yahoo (data Yahoo telat/berbeda -> analisis salah). Lebih baik gagal.
   // Kripto: hanya dari Deriv (tidak ada cadangan Yahoo), apa pun pilihan sumber data.
-  final st = strict || bgStrict || isCrypto(code) || (Settings.fxSource == 'deriv' && _frxOk.contains(code));
-  if ((Settings.fxSource == 'deriv' || isCrypto(code)) &&
+  // Biquote (pilihan pengguna): forex/emas/BTCUSD dari biquote.io tanpa cadangan ke sumber lain (agar data tidak tercampur)
+  if (Settings.fxSource == 'biquote' && _frxOk.contains(code) && biquoteSupports(interval)) {
+    dataSrc[code] = 'Biquote';
+    return fetchBiquote(code, interval: interval, big: range == rangeFor(interval));
+  }
+  final st = strict || bgStrict || isCrypto(code) || (Settings.fxSource != 'yahoo' && _frxOk.contains(code));
+  if ((Settings.fxSource != 'yahoo' || isCrypto(code)) &&
       _frxOk.contains(code) &&
       (st || _frxDownUntil == null || DateTime.now().isAfter(_frxDownUntil!))) {
     try {

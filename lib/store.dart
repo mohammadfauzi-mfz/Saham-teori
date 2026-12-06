@@ -38,7 +38,7 @@ class Settings {
   static String style = ''; // gaya trading: '' bebas, 'swing', 'intraday', 'scalp'
   static String tradeApp = ''; // nama paket aplikasi trading untuk pintasan di indikator melayang
   static int ovStep = 3; // ukuran jendela melayang (indeks ovWidths)
-  static String fxSource = 'deriv'; // 'deriv' (spot, mirip MT5) | 'yahoo' (futures, tertunda)
+  static String fxSource = 'deriv'; // 'deriv' (spot, mirip MT5) | 'biquote' (feed MT5, riwayat pendek) | 'yahoo' (futures, tertunda)
   static double swing = 0.05, stopAtr = 1.0, zoneAtr = 0.5, riskPct = 1.0, capital = 10000000, capitalUsd = 1000, spread = 0;
 
   static Future<void> load() async {
