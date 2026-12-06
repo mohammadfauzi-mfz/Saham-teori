@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'package:shared_preferences/shared_preferences.dart';
 import 'data.dart';
 import 'learner.dart';
 import 'news.dart';
@@ -92,7 +93,15 @@ Future<String?> ltfGate(String code, String iv, bool buy, double live, {bool nee
     if (s * (c[n - 1].c - c[n - 1].o) <= 0) return 'candle close $t terakhir belum searah ${buy ? 'BUY' : 'SELL'}';
     if (s * (c[n - 1].c - c[n - 2].c) <= 0) return 'close $t terakhir belum melewati close sebelumnya';
   }
+  var mssOn = true; // saklar di Notifikasi Sinyal ('ntf_mss'); bawaan aktif
   if (needMss) {
+    try {
+      final sp = await SharedPreferences.getInstance();
+      await sp.reload();
+      mssOn = sp.getBool('ntf_mss') ?? true;
+    } catch (_) {}
+  }
+  if (needMss && mssOn) {
     // MSS (CHoCH) searah di TF kecil dalam 30 candle close terakhir, dan struktur TF kecil kini searah
     final sm = analyzeSmc(c, k: 2, idx: !isForex(code));
     final ok = sm != null && sm.trend == (buy ? 1 : -1) && sm.breaks.any((b) => b.choch && b.bull == buy && b.to >= n - 30);

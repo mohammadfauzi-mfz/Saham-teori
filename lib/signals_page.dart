@@ -22,7 +22,7 @@ class SignalsPage extends StatefulWidget {
 
 class _SignalsPageState extends State<SignalsPage> {
   List<SigRule> rules = [];
-  bool bfOn = true, bbOn = true;
+  bool bfOn = true, bbOn = true, mssOn = true;
   bool on = false, smc = false, busy = false, nsOn = true, znOn = false, monOn = false, nwOn = false, indOn = true;
   int znLv = 0;
   double nrLim = 1.0;
@@ -58,6 +58,7 @@ class _SignalsPageState extends State<SignalsPage> {
       znOn = await ZoneAlert.on();
       bfOn = await Bfly.on();
       bbOn = await Bband.on();
+      mssOn = (await SharedPreferences.getInstance()).getBool('ntf_mss') ?? true;
       monOn = await Monitor.on();
       nwOn = await News.remindOn();
       indOn = await Signals.indOn();
@@ -170,6 +171,17 @@ class _SignalsPageState extends State<SignalsPage> {
                 setState(() => bbOn = v);
                 await Bband.setOn(v);
                 if (v) await Notifier.requestPermission();
+              }),
+          SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Syarat MSS di timeframe kecil'),
+              subtitle: const Text(
+                  'Sinyal indikator, Bollinger, Butterfly, dan zona tersentuh baru dikirim bila ada MSS searah di TF di bawahnya (M15 → M5). '
+                  'Matikan agar lebih cepat/banyak notifikasi, dengan risiko lebih sering salah arah. Gerbang candle searah tetap berlaku.'),
+              value: mssOn,
+              onChanged: (v) async {
+                setState(() => mssOn = v);
+                await (await SharedPreferences.getInstance()).setBool('ntf_mss', v);
               }),
           if (znOn)
             Padding(
