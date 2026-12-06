@@ -84,7 +84,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   String? loadedSrc; // sumber data pemuatan terakhir (untuk mencegah pencampuran Deriv/Yahoo)
   double chartH = 460; // tinggi grafik utama (dp), dipilih pengguna
   String? flipNote;
-  bool pVol = true, pRSI = true, pMACD = true, pStoch = false, pADX = false;
+  bool pVol = true, pRSI = true, pMACD = true, pStoch = false, pADX = false, pAO = false;
   bool inWatch = false;
   Timer? _timer;
   bool autoOn = false, refreshing = false, overlayOn = false;
@@ -2078,6 +2078,9 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         panel('Stochastic (14,3)  %K biru, %D kuning', 90,
             SubPainter([i.stochK, i.stochD], [Colors.lightBlueAccent, Colors.amber], count, offset,
                 guides: const [20, 80], fixMin: 0, fixMax: 100)),
+      if (pAO)
+        panel('Awesome Oscillator (5,34)  hijau naik, merah turun', 90,
+            SubPainter([i.ao], [Colors.transparent], count, offset, hist: i.ao, riseColor: true)),
       if (pADX)
         panel('ADX putih, +DI hijau, −DI merah', 90,
             SubPainter([i.adx, i.pdi, i.mdi], [Colors.white, Colors.greenAccent, Colors.redAccent],
@@ -2492,6 +2495,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   fc('MACD', pMACD, (v) => pMACD = v),
                   fc('Stoch', pStoch, (v) => pStoch = v),
                   fc('ADX', pADX, (v) => pADX = v),
+                  fc('AO', pAO, (v) => pAO = v),
                 ]),
                 const SizedBox(height: 6),
                 chartArea(i),

@@ -61,6 +61,7 @@ class Indicators {
   late final List<double> bbMid, bbUp, bbLow;
   late final List<double> rsi, macd, macdSig, macdHist, obv;
   late final List<double> atr, stochK, stochD, adx, pdi, mdi, psar, cci, mfi;
+  late final List<double> ao; // Awesome Oscillator: SMA5 - SMA34 dari titik tengah (H+L)/2
 
   Indicators(this.d) {
     c = d.map((e) => e.c).toList();
@@ -148,6 +149,17 @@ class Indicators {
         ax = (ax * 13 + dx[i]) / 14;
         adx[i] = ax;
       }
+    }
+
+    ao = List<double>.filled(n, nan);
+    for (var i = 33; i < n; i++) {
+      var s5 = 0.0, s34 = 0.0;
+      for (var j = i - 33; j <= i; j++) {
+        final m = (h[j] + l[j]) / 2;
+        s34 += m;
+        if (j > i - 5) s5 += m;
+      }
+      ao[i] = s5 / 5 - s34 / 34;
     }
 
     stochK = List<double>.filled(n, nan);

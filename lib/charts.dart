@@ -328,8 +328,9 @@ class SubPainter extends CustomPainter {
   final List<double>? hist;
   final List<double> guides;
   final double? fixMin, fixMax;
+  final bool riseColor; // histogram: hijau bila naik dari batang sebelumnya, merah bila turun (gaya Awesome Oscillator)
   SubPainter(this.series, this.colors, this.count, this.offset,
-      {this.hist, this.guides = const [], this.fixMin, this.fixMax});
+      {this.hist, this.guides = const [], this.fixMin, this.fixMax, this.riseColor = false});
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -366,7 +367,9 @@ class SubPainter extends CustomPainter {
         if (v.isNaN) continue;
         canvas.drawRect(
             Rect.fromLTRB(x(i) - cw * 0.35, math.min(y(0), y(v)), x(i) + cw * 0.35, math.max(y(0), y(v))),
-            Paint()..color = (v >= 0 ? Colors.greenAccent : Colors.redAccent).withOpacity(0.5));
+            Paint()
+              ..color = ((riseColor ? (i > 0 && !hist![i - 1].isNaN ? v >= hist![i - 1] : v >= 0) : v >= 0) ? Colors.greenAccent : Colors.redAccent)
+                  .withOpacity(0.5));
       }
     }
     for (var k = 0; k < series.length; k++) {
