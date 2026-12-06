@@ -49,7 +49,18 @@ class InfoPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Penjelasan Teori')),
+      appBar: AppBar(title: const Text('Penjelasan Teori'), actions: [
+        IconButton(
+            icon: const Icon(Icons.info_outline),
+            tooltip: 'Tentang aplikasi',
+            onPressed: () => showDialog(
+                context: context,
+                builder: (c) => AlertDialog(
+                      title: const Text('Tentang aplikasi'),
+                      content: const Text('Saham Teori\nDibuat oleh Mohammad Fauzi'),
+                      actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Tutup'))],
+                    ))),
+      ]),
       body: SafeArea(
         child: ListView(children: [
           ListTile(
