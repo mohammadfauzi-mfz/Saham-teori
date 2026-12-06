@@ -1,3 +1,4 @@
+import 'confirm.dart';
 import 'notiflog.dart';
 import 'dart:convert';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -32,8 +33,9 @@ class SigResult {
   final String buyPlan, sellPlan; // 'Entry … • SL … • TP1 …' dari rekomendasi
   final double atr, buyIdeal, sellIdeal; // untuk menilai kedekatan harga ke entry
   final int bearN; // jumlah teori yang aktif bearish (forex)
+  final String? vGate; // alasan konfirmasi searah GAGAL untuk arah verdict indikator (null = lolos / bukan BUY-SELL)
   SigResult(this.verdict, this.bull, this.total, this.price, this.smcKey, this.smcText,
-      {this.buyPlan = '', this.sellPlan = '', this.atr = 0, this.buyIdeal = 0, this.sellIdeal = 0, this.bearN = 0});
+      {this.buyPlan = '', this.sellPlan = '', this.atr = 0, this.buyIdeal = 0, this.sellIdeal = 0, this.bearN = 0, this.vGate});
 }
 
 /// Hitung sinyal terkini untuk satu kode & timeframe (BUY jika >=60% teori hijau, SELL jika <=40%).
@@ -87,13 +89,14 @@ Future<SigResult> evalSignal(String code, String iv, {bool smc = false}) async {
     await sp.reload();
     final minSc = sp.getInt('ns_min') ?? 60;
     final go = decide(e, u, session: hasFxSessions(code) ? fxSession(code, DateTime.now()) : null).level == 2;
-    if (e.status == 'SIAP' && go && (e.score ?? 0) >= minSc) {
+    if (e.status == 'SIAP' && go && (e.score ?? 0) >= minSc && Confirm.gate(u.buy, d, live) == null) {
       key = '${u.buy ? 'B' : 'S'}${u.lo.toStringAsFixed(priceDec)}';
       txt = 'Entry ${f0(u.entry)} • SL ${f0(u.sl)} • TP1 ${f0(u.tp1)} • TP2 ${f0(u.tp2)} • skor ${e.score}';
     }
   }
   return SigResult(v, bull, s.length, live, key, txt, buyPlan: buyPlan, sellPlan: sellPlan,
-      atr: planAtr, buyIdeal: bIdeal, sellIdeal: sIdeal, bearN: bearN);
+      atr: planAtr, buyIdeal: bIdeal, sellIdeal: sIdeal, bearN: bearN,
+      vGate: (v == 'BUY' || v == 'SELL') ? Confirm.gate(v == 'BUY', d, live) : null);
 }
 
 final FlutterLocalNotificationsPlugin _np = FlutterLocalNotificationsPlugin();
@@ -139,7 +142,7 @@ class Signals {
         final cur = x.verdict;
         final ideal = cur == 'BUY' ? x.buyIdeal : x.sellIdeal;
         // hanya beri tahu bila harga menyentuh/dekat entry; bila belum, status lama dipertahankan agar dicoba lagi
-        final isNear = ideal <= 0 || NearGate.near(x.price, ideal - 0.3 * x.atr, ideal + 0.3 * x.atr, x.atr, lim);
+        final isNear = (ideal <= 0 || NearGate.near(x.price, ideal - 0.3 * x.atr, ideal + 0.3 * x.atr, x.atr, lim)) && x.vGate == null; // + konfirmasi searah
         final defer = prev != null && cur != prev && cur != 'NETRAL' && !isNear;
         if (prev != null && cur != prev && cur != 'NETRAL' && isNear) {
           if (indOn) await _show(id++, r, '🔔 SINYAL INDIKATOR ${cur == 'BUY' ? '🟢' : '🔴'} $cur ${r.code} ${tfLabel(r.iv)}',
