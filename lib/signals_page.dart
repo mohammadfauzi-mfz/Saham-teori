@@ -10,6 +10,7 @@ import 'monitor.dart';
 import 'news.dart';
 import 'near.dart';
 import 'signals.dart';
+import 'notiflog.dart';
 import 'harmonic.dart';
 import 'bollinger.dart';
 
@@ -113,9 +114,12 @@ class _SignalsPageState extends State<SignalsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Notifikasi Sinyal')),
-      body: SafeArea(
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+      appBar: AppBar(title: const Text('Notifikasi Sinyal'), bottom: const TabBar(tabs: [Tab(text: 'Pengaturan'), Tab(text: 'Riwayat')])),
+      body: TabBarView(children: [
+      SafeArea(
         child: ListView(padding: const EdgeInsets.all(12), children: [
           SwitchListTile(
               contentPadding: EdgeInsets.zero,
@@ -357,6 +361,8 @@ class _SignalsPageState extends State<SignalsPage> {
               style: TextStyle(fontSize: 11, color: Colors.white38)),
         ]),
       ),
-    );
+      const SafeArea(child: NotifLogView()),
+      ]),
+    ));
   }
 }

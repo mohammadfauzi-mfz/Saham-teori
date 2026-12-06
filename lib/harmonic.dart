@@ -1,3 +1,4 @@
+import 'notiflog.dart';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -231,7 +232,7 @@ class Bfly {
       try {
         await _np.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
       } catch (_) {}
-      await _np.show(
+      await NotifLog.show(_np, 
           12000 + (k.hashCode & 0xfff), // rentang id terpisah dari notifikasi zona (7000+)
           '🦋 BUTTERFLY ${b.bull ? '🟢 BUY' : '🔴 SELL'} $code ${tfLabel(iv0)}',
           'PRZ ${f(b.przLo)}–${f(b.przHi)} • Entry ${f(b.entry)} • SL ${f(b.sl)} • TP1 ${f(b.tp1)} • TP2 ${f(b.tp2)} • RR 1:${b.rr.toStringAsFixed(1)} • konfirmasi ✔',

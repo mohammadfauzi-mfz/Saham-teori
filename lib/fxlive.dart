@@ -1,3 +1,4 @@
+import 'notiflog.dart';
 import 'dart:async';
 import 'package:app_launcher/app_launcher.dart';
 import 'package:flutter/material.dart';
@@ -210,7 +211,7 @@ class _FxOverlayState extends State<FxOverlay> {
     try {
       await _np.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
       final u = snap?.sm?.setup;
-      await _np.show(
+      await NotifLog.show(_np, 
           6001,
           '$c ${tfLabel(i0)}: SIAP${e.score == null ? '' : ' (skor ${e.score})'}',
           u == null

@@ -1,3 +1,4 @@
+import 'notiflog.dart';
 import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -64,7 +65,7 @@ class ZoneAlert {
   static Future<bool> test() async {
     try {
       await _np.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
-      await _np.show(
+      await NotifLog.show(_np, 
           7999,
           'Tes: harga menyentuh ZONA BELI',
           'Jika notifikasi ini muncul, saluran zona beli/jual bekerja. Notifikasi asli hanya muncul saat harga benar-benar di zona.',
@@ -233,7 +234,7 @@ class ZoneAlert {
       String f(double v) => v.toStringAsFixed(dec);
       try {
         await _np.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
-        await _np.show(
+        await NotifLog.show(_np, 
             7000 + (k.hashCode & 0xfff),
             '📍 ZONA ${z.buy ? 'BELI' : 'JUAL'} ${z.label.toUpperCase()} ${z.buy ? '🟢' : '🔴'} $code ${tfLabel(iv)}${c?.conf == true ? ' • TERKONFIRMASI' : (z.touched ? '' : ' • mendekati')}',
             'Zona ${f(z.lo)}–${f(z.hi)} • Ideal ${f(z.ideal)} • SL ${f(z.stop)} • TP1 ${f(z.t1)} • TP2 ${f(z.t2)} • ${z.score}/${z.total}${c == null || c.tags.isEmpty ? '' : ' • ${c.tags}'}',

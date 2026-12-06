@@ -1,3 +1,4 @@
+import 'notiflog.dart';
 import 'dart:convert';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
@@ -48,7 +49,7 @@ class News {
         }
         final lt = e.t.toLocal();
         final hm = '${lt.hour.toString().padLeft(2, '0')}:${lt.minute.toString().padLeft(2, '0')}';
-        await _nn.show(
+        await NotifLog.show(_nn, 
             7000 + (e.t.millisecondsSinceEpoch ~/ 60000) % 900,
             'Berita besar ${m <= 1 ? 'sebentar lagi' : '$m menit lagi'}: ${e.cur} ${e.title}',
             'Rilis $hm (jam HP). Memengaruhi ${aff.take(4).join(', ')}. Spread melebar dan harga bisa loncat; hindari entry baru dan jangan menaruh SL ketat.',

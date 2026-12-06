@@ -1,3 +1,4 @@
+import 'notiflog.dart';
 import 'dart:convert';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -171,7 +172,7 @@ class AutoScan {
     } catch (_) {}
   }
 
-  static Future<void> _show(int id, String title, String body) => _sn.show(
+  static Future<void> _show(int id, String title, String body) => NotifLog.show(_sn, 
       id,
       title,
       body,

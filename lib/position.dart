@@ -1,3 +1,4 @@
+import 'notiflog.dart';
 import 'dart:convert';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -221,7 +222,7 @@ class Positions {
           p.notified = p.status;
           changed = true;
           if (p.auto) continue;
-          await _pp.show(
+          await NotifLog.show(_pp, 
               id++,
               '📌 ${p.buy ? '🟢 BUY' : '🔴 SELL'} ${p.code} ${tfLabel(p.iv)} • ${p.status}',
               msg(p),

@@ -1,3 +1,4 @@
+import 'notiflog.dart';
 import 'dart:convert';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -158,7 +159,7 @@ class Signals {
     await p.setString('sg_state', jsonEncode(state));
   }
 
-  static Future<void> _show(int id, SigRule r, String title, String body) => _np.show(
+  static Future<void> _show(int id, SigRule r, String title, String body) => NotifLog.show(_np, 
       id,
       title,
       body,

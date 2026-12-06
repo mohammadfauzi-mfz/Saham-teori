@@ -1,3 +1,4 @@
+import 'notiflog.dart';
 import 'dart:ui';
 import 'package:android_alarm_manager_plus/android_alarm_manager_plus.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -88,7 +89,7 @@ class Notifier {
   }
 
   static Future<void> _show(double pl, double target) async {
-    await _plugin.show(
+    await NotifLog.show(_plugin, 
         1001,
         'Portofolio capai target 🎯',
         'Total untung ${pl.toStringAsFixed(2)}% (target ${target.toStringAsFixed(1)}%). Pertimbangkan ambil untung.',
