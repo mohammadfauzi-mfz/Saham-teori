@@ -133,7 +133,7 @@ class AutoScan {
           if ((e.score ?? 0) < minSc) why.add('skor ${e.score} < minimal $minSc');
           if (e.status != 'SIAP') why.add('status ${e.status}');
           if (dd.level != 2) why.add('keputusan ${dd.label}');
-          final cg = Confirm.gate(u.buy, d, live);
+          final cg = Confirm.gate(u.buy, d, live) ?? await ltfGate(code, iv, u.buy, live);
           if (cg != null) why.add('konfirmasi searah: $cg');
           if (!NearGate.near(live, u.lo, u.hi, sm.atr, lim)) why.add('harga ${sm.atr > 0 ? (dist / sm.atr).toStringAsFixed(1) : '?'} ATR dari zona (batas ${lim < 0 ? 'tanpa batas' : '$lim ATR'})');
           msg = '${u.buy ? 'BUY' : 'SELL'} zona ${u.lo.toStringAsFixed(decFor(code))}–${u.hi.toStringAsFixed(decFor(code))} • skor ${e.score} • ${e.status} • RR 1:${u.rr.toStringAsFixed(1)}'
@@ -150,7 +150,7 @@ class AutoScan {
         final plan = 'Entry ${f(u.entry)} • SL ${f(u.sl)} • TP1 ${f(u.tp1)} • TP2 ${f(u.tp2)} • RR 1:${u.rr.toStringAsFixed(1)}';
         final id = 4000 + (key.hashCode & 0xfff);
         final isNear = NearGate.near(live, u.lo, u.hi, sm.atr, lim);
-        final cfV = Confirm.gate(u.buy, d, live, needDir: false); // momentum melawan arah setup
+        final cfV = Confirm.gate(u.buy, d, live, needDir: false) ?? await ltfGate(code, iv, u.buy, live, needDir: false); // momentum melawan arah setup
         final cfD = Confirm.gate(u.buy, d, live); // + candle close searah (untuk SIAP)
         if (st == null && isNear && cfV == null && (e.score ?? 0) >= minSc && e.status != 'PASAR TUTUP' && e.status != 'BENTROK HTF' && e.status != 'TAHAN: BERITA') {
           await _show(id, '⏳ SETUP BARU $dot $side $code ${tfLabel(iv)} (skor ${e.score})', '$plan • ${u.buy ? 'Buy Limit' : 'Sell Limit'} • ${e.status}');
@@ -159,8 +159,10 @@ class AutoScan {
         // SIAP hanya dikirim bila lolos keputusan akhir (decide): sesi berpenalti, RR di bawah batas, atau skor < 55 = TUNGGU
         final go = decide(e, u, session: hasFxSessions(code) ? fxSession(code, DateTime.now()) : null).level == 2;
         if (e.status == 'SIAP' && go && cfD == null && (e.score ?? 0) >= minSc && isNear && st != 'siap' && !smcRules.contains('$code|$iv')) {
-          await _show(id + 5000, '✅ SIAP $dot $side $code ${tfLabel(iv)}', plan);
-          seen[key] = ['siap', nowMs];
+          if (await ltfGate(code, iv, u.buy, live) == null) {
+            await _show(id + 5000, '✅ SIAP $dot $side $code ${tfLabel(iv)}', plan);
+            seen[key] = ['siap', nowMs];
+          }
         }
       } catch (e) {
         msg = 'error: $e';

@@ -52,6 +52,48 @@ String? zoneIvFor(String iv) {
   return (st[2] as List<String>).first;
 }
 
+final _lgc = <String, List<Object>>{}; // cache candle close TF kecil untuk ltfGate
+
+/// Konfirmasi dari candle TERBARU di TF yang lebih kecil dari TF [iv] (M15 → M5, dst.). Null = lolos; selain itu alasan penahanan.
+/// Selalu: tidak ada candle impulsif (>= 1 ATR) melawan dalam 3 candle close kecil terakhir dan harga live belum lari melawan.
+/// Bila [needDir]: candle close kecil terakhir harus searah dan close-nya melewati close sebelumnya.
+/// Bila TF kecil gagal diambil, notifikasi ditahan (dicoba lagi di pindai berikutnya), bukan diloloskan.
+Future<String?> ltfGate(String code, String iv, bool buy, double live, {bool needDir = true}) async {
+  final lv = _ltfFor(iv);
+  if (lv == null) return null; // tidak ada TF yang lebih kecil (mis. M1)
+  final key = '$code|$lv';
+  final h = _lgc[key];
+  List<Candle>? c;
+  if (h != null && DateTime.now().difference(h[0] as DateTime).inSeconds < 30) c = h[1] as List<Candle>;
+  if (c == null) {
+    try {
+      c = closedOnly(await fetchCandles(code, range: rangeFor(lv), interval: lv), lv, code);
+      _lgc[key] = [DateTime.now(), c];
+    } catch (_) {
+      return 'TF kecil ${tfLabel(lv)} belum terambil';
+    }
+  }
+  final n = c.length;
+  if (n < 20) return 'data TF kecil ${tfLabel(lv)} kurang';
+  var atr = 0.0;
+  for (var i = n - 14; i < n; i++) {
+    atr += math.max(c[i].h - c[i].l, math.max((c[i].h - c[i - 1].c).abs(), (c[i].l - c[i - 1].c).abs()));
+  }
+  atr /= 14;
+  if (atr <= 0) return null;
+  final s = buy ? 1.0 : -1.0;
+  final t = tfLabel(lv);
+  for (final x in [c[n - 1], c[n - 2], c[n - 3]]) {
+    if (s * (x.o - x.c) >= atr) return 'candle $t impulsif ${buy ? 'turun' : 'naik'} melawan ${buy ? 'BUY' : 'SELL'}';
+  }
+  if (s * (c[n - 1].c - live) >= 0.6 * atr) return 'harga live sudah lari melawan dari close $t';
+  if (needDir) {
+    if (s * (c[n - 1].c - c[n - 1].o) <= 0) return 'candle close $t terakhir belum searah ${buy ? 'BUY' : 'SELL'}';
+    if (s * (c[n - 1].c - c[n - 2].c) <= 0) return 'close $t terakhir belum melewati close sebelumnya';
+  }
+  return null;
+}
+
 final _zcd = <String, List<Object>>{};
 
 /// Candle TF zona (cache 3 mnt: candle TF besar berubah pelan dan Deriv membatasi permintaan berat).

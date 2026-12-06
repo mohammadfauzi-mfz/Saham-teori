@@ -210,7 +210,7 @@ class ZoneAlert {
     }
     if (!notifyOn) return;
     // zona gugur tidak diberitahukan; zona melawan TF besar diturunkan satu level
-    final zs = cand.where((z) {
+    final zs0 = cand.where((z) {
       final c = cx[z];
       if (c != null && c.dead) return false;
       final eff = levelOf(z) - (c?.htfOk == false ? 1 : 0);
@@ -219,6 +219,12 @@ class ZoneAlert {
       final lp = (recent != null && recent.isNotEmpty) ? recent.last.c : d0.last.c;
       return Confirm.gate(z.buy, d0, lp, needDir: z.touched) == null;
     }).toList();
+    // konfirmasi dari candle terbaru di TF yang lebih kecil
+    final zs = <ZoneInfo>[];
+    for (final z in zs0) {
+      final lp = (recent != null && recent.isNotEmpty) ? recent.last.c : d0.last.c;
+      if (await ltfGate(code, iv0, z.buy, lp, needDir: z.touched) == null) zs.add(z);
+    }
     if (zs.isEmpty) return;
     final p = await SharedPreferences.getInstance();
     final seen = <String, dynamic>{};
