@@ -1,3 +1,5 @@
+import 'dart:convert';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'data.dart';
 import 'deriv.dart';
@@ -30,6 +32,19 @@ class _SignalsPageState extends State<SignalsPage> {
   final code = TextEditingController();
   String iv = '15m';
   final res = <String, String>{};
+  final diag = <String, String>{}; // hasil pemindaian terakhir per instrumen (alasan ada/tidak ada notifikasi)
+
+  Future<void> loadDiag() async {
+    try {
+      final p = await SharedPreferences.getInstance();
+      await p.reload();
+      final m = jsonDecode(p.getString('scan_diag') ?? '{}') as Map;
+      diag
+        ..clear()
+        ..addAll({for (final e in m.entries) e.key as String: e.value.toString()});
+    } catch (_) {}
+    if (mounted) setState(() {});
+  }
 
   @override
   void initState() {
@@ -50,6 +65,7 @@ class _SignalsPageState extends State<SignalsPage> {
       monIv = await Monitor.interval();
       monT = (await AutoScan.targetMap()).keys.toList()..sort();
       monPer = await Monitor.perKey();
+      await loadDiag();
       if (mounted) setState(() {});
     }();
   }
@@ -88,6 +104,10 @@ class _SignalsPageState extends State<SignalsPage> {
       }
       if (mounted) setState(() {});
     }
+    try {
+      await AutoScan.run(only: {for (final r in rules) r.key});
+    } catch (_) {}
+    await loadDiag();
     if (mounted) setState(() => busy = false);
   }
 
@@ -318,7 +338,10 @@ class _SignalsPageState extends State<SignalsPage> {
             ListTile(
               contentPadding: EdgeInsets.zero,
               title: Text('${r.code} • ${tfLabel(r.iv)}${r.smc ? ' • +SMC' : ''}'),
-              subtitle: res[r.key] == null ? null : Text(res[r.key]!),
+              subtitle: (res[r.key] == null && diag[r.key] == null)
+                  ? null
+                  : Text([if (res[r.key] != null) res[r.key]!, if (diag[r.key] != null) 'Pindai ${diag[r.key]}'].join('\n'),
+                      style: const TextStyle(fontSize: 12)),
               trailing: IconButton(
                   icon: const Icon(Icons.delete_outline),
                   onPressed: () async {

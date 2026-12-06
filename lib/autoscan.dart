@@ -86,22 +86,55 @@ class AutoScan {
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     seen.removeWhere((k, v) => v is! List || nowMs - (v[1] as num) > 12 * 3600 * 1000);
     var n = 0;
+    final diag = <String, dynamic>{};
+    try {
+      diag.addAll(Map<String, dynamic>.from(jsonDecode(p.getString('scan_diag') ?? '{}') as Map));
+    } catch (_) {}
+    String two(int v) => v.toString().padLeft(2, '0');
     for (final t in targets.values) {
       if (n++ >= 8) break;
+      final code = t[0], iv = t[1];
+      var msg = 'belum selesai diperiksa';
       try {
-        final code = t[0], iv = t[1];
         final all = await fetchCandles(code, range: rangeFor(iv), interval: iv);
         final d = closedOnly(all, iv, code); // fondasi analisis = candle close
-        if (d.length < 100) continue;
+        if (d.length < 100) {
+          msg = 'data kurang (${d.length} candle)';
+          continue;
+        }
         final live = all.last.c; // harga real-time hanya untuk kedekatan/zona
-        await ZoneAlert.check(code, iv, d, recent: all);
-        await Bfly.check(code, iv, d);
-        await Bband.check(code, iv, all);
+        // satu metode yang error tidak boleh menggagalkan metode lain (mis. SMC)
+        try {
+          await ZoneAlert.check(code, iv, d, recent: all);
+        } catch (_) {}
+        try {
+          await Bfly.check(code, iv, d);
+        } catch (_) {}
+        try {
+          await Bband.check(code, iv, all);
+        } catch (_) {}
         final sm = analyzeSmc(d, idx: !isForex(code), live: live);
         final u = sm?.setup;
-        if (sm == null || u == null) continue;
-        if (!u.inZone && !notifyNew) continue;
+        if (sm == null || u == null) {
+          msg = sm == null ? 'analisis SMC belum bisa (data kurang)' : 'tidak ada setup: ${sm.setupNote}';
+          continue;
+        }
+        if (!u.inZone && !notifyNew) {
+          msg = 'setup ada tetapi notifikasi setup baru dimatikan';
+          continue;
+        }
         final e = await evaluateSetup(code, iv, d, sm);
+        {
+          final dist = live < u.lo ? u.lo - live : (live > u.hi ? live - u.hi : 0.0);
+          final dd = decide(e, u, session: hasFxSessions(code) ? fxSession(code, DateTime.now()) : null);
+          final why = <String>[];
+          if ((e.score ?? 0) < minSc) why.add('skor ${e.score} < minimal $minSc');
+          if (e.status != 'SIAP') why.add('status ${e.status}');
+          if (dd.level != 2) why.add('keputusan ${dd.label}');
+          if (!NearGate.near(live, u.lo, u.hi, sm.atr, lim)) why.add('harga ${sm.atr > 0 ? (dist / sm.atr).toStringAsFixed(1) : '?'} ATR dari zona (batas ${lim < 0 ? 'tanpa batas' : '$lim ATR'})');
+          msg = '${u.buy ? 'BUY' : 'SELL'} zona ${u.lo.toStringAsFixed(decFor(code))}–${u.hi.toStringAsFixed(decFor(code))} • skor ${e.score} • ${e.status} • RR 1:${u.rr.toStringAsFixed(1)}'
+              '${why.isEmpty ? ' • lolos semua gerbang' : ' • ditahan: ${why.join('; ')}'}';
+        }
         if (e.status == 'SIAP') await Positions.autoLog(code, iv, u, e.score, e.feats);
         if (!notifyNew) continue;
         final dec = decFor(code);
@@ -123,8 +156,16 @@ class AutoScan {
           await _show(id + 5000, '✅ SIAP $dot $side $code ${tfLabel(iv)}', plan);
           seen[key] = ['siap', nowMs];
         }
-      } catch (_) {}
+      } catch (e) {
+        msg = 'error: $e';
+      } finally {
+        final tn = DateTime.now();
+        diag['$code|$iv'] = '${two(tn.hour)}:${two(tn.minute)} • $msg';
+      }
     }
+    try {
+      await p.setString('scan_diag', jsonEncode(diag));
+    } catch (_) {}
     try {
       await p.setString('ns_seen', jsonEncode(seen));
     } catch (_) {}
