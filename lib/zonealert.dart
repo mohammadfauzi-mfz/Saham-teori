@@ -223,7 +223,7 @@ class ZoneAlert {
     final zs = <ZoneInfo>[];
     for (final z in zs0) {
       final lp = (recent != null && recent.isNotEmpty) ? recent.last.c : d0.last.c;
-      if (await ltfGate(code, iv0, z.buy, lp, needDir: z.touched) == null) zs.add(z);
+      if (await ltfGate(code, iv0, z.buy, lp, needDir: z.touched, needMss: z.touched) == null) zs.add(z);
     }
     if (zs.isEmpty) return;
     final p = await SharedPreferences.getInstance();

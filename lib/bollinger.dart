@@ -270,7 +270,7 @@ class Bband {
           } catch (_) {}
         }
         if (!notifyOn || seen.containsKey(k)) continue;
-        if (Confirm.gate(s.buy, closedOnly(d, iv0, code), d.last.c) != null || await ltfGate(code, iv0, s.buy, d.last.c) != null) continue; // belum terkonfirmasi searah
+        if (Confirm.gate(s.buy, closedOnly(d, iv0, code), d.last.c) != null || await ltfGate(code, iv0, s.buy, d.last.c, needMss: true) != null) continue; // belum terkonfirmasi searah
         seen[k] = now;
         dirty = true;
         if (!init) {

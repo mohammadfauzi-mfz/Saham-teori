@@ -228,7 +228,7 @@ class Bfly {
       } catch (_) {}
       seen.removeWhere((kk, v) => v is! num || now - v > 24 * 3600 * 1000);
       if (seen.containsKey(k)) return;
-      if (Confirm.gate(b.bull, ed, ed.last.c) != null || await ltfGate(code, iv0, b.bull, ed.last.c) != null) return; // belum terkonfirmasi searah: coba lagi di pindai berikutnya
+      if (Confirm.gate(b.bull, ed, ed.last.c) != null || await ltfGate(code, iv0, b.bull, ed.last.c, needMss: true) != null) return; // belum terkonfirmasi searah: coba lagi di pindai berikutnya
       seen[k] = now;
       await p.setString('bf_seen', jsonEncode(seen));
       try {

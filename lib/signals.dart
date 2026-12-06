@@ -96,7 +96,7 @@ Future<SigResult> evalSignal(String code, String iv, {bool smc = false}) async {
   }
   return SigResult(v, bull, s.length, live, key, txt, buyPlan: buyPlan, sellPlan: sellPlan,
       atr: planAtr, buyIdeal: bIdeal, sellIdeal: sIdeal, bearN: bearN,
-      vGate: (v == 'BUY' || v == 'SELL') ? (Confirm.gate(v == 'BUY', d, live) ?? await ltfGate(code, iv, v == 'BUY', live)) : null);
+      vGate: (v == 'BUY' || v == 'SELL') ? (Confirm.gate(v == 'BUY', d, live) ?? await ltfGate(code, iv, v == 'BUY', live, needMss: true)) : null);
 }
 
 final FlutterLocalNotificationsPlugin _np = FlutterLocalNotificationsPlugin();

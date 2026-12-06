@@ -57,8 +57,9 @@ final _lgc = <String, List<Object>>{}; // cache candle close TF kecil untuk ltfG
 /// Konfirmasi dari candle TERBARU di TF yang lebih kecil dari TF [iv] (M15 → M5, dst.). Null = lolos; selain itu alasan penahanan.
 /// Selalu: tidak ada candle impulsif (>= 1 ATR) melawan dalam 3 candle close kecil terakhir dan harga live belum lari melawan.
 /// Bila [needDir]: candle close kecil terakhir harus searah dan close-nya melewati close sebelumnya.
+/// Bila [needMss]: harus ada MSS searah di TF kecil (30 candle terakhir) dan struktur TF kecil kini searah.
 /// Bila TF kecil gagal diambil, notifikasi ditahan (dicoba lagi di pindai berikutnya), bukan diloloskan.
-Future<String?> ltfGate(String code, String iv, bool buy, double live, {bool needDir = true}) async {
+Future<String?> ltfGate(String code, String iv, bool buy, double live, {bool needDir = true, bool needMss = false}) async {
   final lv = _ltfFor(iv);
   if (lv == null) return null; // tidak ada TF yang lebih kecil (mis. M1)
   final key = '$code|$lv';
@@ -90,6 +91,12 @@ Future<String?> ltfGate(String code, String iv, bool buy, double live, {bool nee
   if (needDir) {
     if (s * (c[n - 1].c - c[n - 1].o) <= 0) return 'candle close $t terakhir belum searah ${buy ? 'BUY' : 'SELL'}';
     if (s * (c[n - 1].c - c[n - 2].c) <= 0) return 'close $t terakhir belum melewati close sebelumnya';
+  }
+  if (needMss) {
+    // MSS (CHoCH) searah di TF kecil dalam 30 candle close terakhir, dan struktur TF kecil kini searah
+    final sm = analyzeSmc(c, k: 2, idx: !isForex(code));
+    final ok = sm != null && sm.trend == (buy ? 1 : -1) && sm.breaks.any((b) => b.choch && b.bull == buy && b.to >= n - 30);
+    if (!ok) return 'belum ada MSS ${buy ? 'bullish' : 'bearish'} di $t';
   }
   return null;
 }
