@@ -84,6 +84,7 @@ class OvOpts {
     'notes': 'Peringatan pasar (sesi/berita/volatilitas)',
     'reco': 'Kondisi rekomendasi (Kuat/Netral/Lemah)',
     'levels': 'Level PDH/PDL/Asia',
+    'bb': 'Ringkasan Bollinger Band (status & setup)',
     'sesi': 'Sesi pasar (London/NY) & kualitasnya',
     'pos': 'Posisi terkunci (R berjalan)',
     'limit': 'Batas rugi harian',
@@ -100,6 +101,11 @@ class OvOpts {
         cur
           ..clear()
           ..addAll(l.where(names.containsKey));
+        if (!(p.getBool('ov_bb_init') ?? false)) {
+          cur.add('bb'); // pilihan baru: aktifkan sekali, bisa dimatikan lewat Isi indikator
+          await p.setBool('ov_bb_init', true);
+          await p.setStringList('ov_opts', cur.toList());
+        }
       }
     } catch (_) {}
   }
@@ -121,9 +127,10 @@ class FxSnap {
   final DateTime at;
   final String smcLine, smcSetup;
   final Smc? sm;
+  final BbResult? bb; // ringkasan Bollinger Band (null = data kurang)
   FxSnap(this.price, this.chg, this.buyIdeal, this.buyStop, this.sellIdeal, this.sellStop, this.bull,
       this.bear, this.total, this.at,
-      {this.smcLine = '', this.smcSetup = '', this.sm, this.buyT1 = 0, this.sellT1 = 0});
+      {this.smcLine = '', this.smcSetup = '', this.sm, this.buyT1 = 0, this.sellT1 = 0, this.bb});
   double get ratio => total == 0 ? 0 : bull / total;
   double get bearRatio => total == 0 ? 0 : bear / total;
   String get verdict => ratio >= 0.6 ? 'BUY' : (bearRatio >= 0.6 ? 'SELL' : 'NETRAL');
@@ -156,9 +163,13 @@ FxSnap fxSnapshot(List<Candle> all, {SmcHold? hold, List<Candle>? zd, String? iv
       setup = 'SMC ${u.buy ? 'Buy' : 'Sell'} ${f0(u.entry)}  SL ${f0(u.sl)}  TP ${f0(u.tp1)}${u.inZone ? '  (di zona)' : ''}';
     }
   }
+  BbResult? bbr;
+  try {
+    bbr = detectBb(all); // Bollinger menilai sendiri candle berjalan vs close, jadi memakai daftar lengkap
+  } catch (_) {}
   return FxSnap(all.last.c, prev == 0 ? 0 : (all.last.c - prev) / prev * 100, lr.ideal, lr.stop, sr.ideal, sr.stop,
       bull, s.where((e) => e.bear).length, s.length, DateTime.now(),
-      smcLine: line, smcSetup: setup, sm: sm, buyT1: lr.t1, sellT1: sr.t1);
+      smcLine: line, smcSetup: setup, sm: sm, buyT1: lr.t1, sellT1: sr.t1, bb: bbr);
 }
 
 String hms(DateTime t) =>
@@ -568,6 +579,18 @@ class _FxOverlayState extends State<FxOverlay> {
       }
       if (o.contains('levels') && s.sm != null && s.sm!.lvls.isNotEmpty) {
         add(t(s.sm!.lvls.map((l) => '${l.tag} ${f0(l.p)}${l.swept ? '✓' : ''}').join(' • '), Colors.orangeAccent, size: 10), 2.5);
+      }
+      if (o.contains('bb') && s.bb != null) {
+        final r = s.bb!;
+        add(t('BB ${r.state.toLowerCase()}${r.flatLen > 0 ? ' (${r.flatLen} candle)' : ''} • lebar ${(r.widthRatio * 100).toStringAsFixed(0)}%', Colors.cyanAccent, bold: true, size: 11), 1.3);
+        add(t('Top ${f0(r.up)} • Mid ${f0(r.mid)} • Low ${f0(r.lo)}', Colors.white54, size: 10), 1.2);
+        if (r.setups.isEmpty) {
+          add(t('Setup BB: belum ada', Colors.white38, size: 10));
+        } else {
+          for (final b in r.setups) {
+            add(t('${b.buy ? '🟢 BUY' : '🔴 SELL'} ${b.name}\nEntry ${f0(b.entry)} • SL ${f0(b.sl)} • TP ${f0(b.tp)}', b.buy ? Colors.greenAccent : Colors.redAccent, size: 11), 2.6);
+          }
+        }
       }
       if (o.contains('pos')) {
         for (final p in posList.where((p) => p.iv == iv || p.active)) {
