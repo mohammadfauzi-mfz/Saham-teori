@@ -38,7 +38,7 @@ class SigResult {
       {this.buyPlan = '', this.sellPlan = '', this.atr = 0, this.buyIdeal = 0, this.sellIdeal = 0, this.bearN = 0, this.vGate});
 }
 
-/// Hitung sinyal terkini untuk satu kode & timeframe (BUY jika >=60% teori hijau, SELL jika <=40%).
+/// Hitung sinyal terkini untuk satu kode & timeframe (BUY jika >=60% teori hijau, SELL jika >=60% teori bearish aktif).
 Future<SigResult> evalSignal(String code, String iv, {bool smc = false}) async {
   final all = await fetchCandles(code, range: rangeFor(iv), interval: iv);
   final d = closedOnly(all, iv, code); // analisis dari candle close; harga live hanya untuk kedekatan/zona

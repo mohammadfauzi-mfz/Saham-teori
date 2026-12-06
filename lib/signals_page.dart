@@ -355,7 +355,7 @@ class _SignalsPageState extends State<SignalsPage> {
             ),
           const SizedBox(height: 8),
           const Text(
-              'BUY = ≥60% teori hijau, SELL = ≤40%. Pengecekan latar belakang Android minimal ±15 menit sehingga tidak realtime; '
+              'BUY = ≥60% teori hijau, SELL = ≥60% teori bearish aktif (teori netral tidak dihitung bearish). Pengecekan latar belakang Android minimal ±15 menit sehingga tidak realtime; '
               'timeframe 1–5 menit bisa terlewat. Aplikasi perlu diizinkan berjalan di latar belakang (nonaktifkan penghemat baterai untuk aplikasi ini). '
               'Bukan rekomendasi investasi.',
               style: TextStyle(fontSize: 11, color: Colors.white38)),
