@@ -57,7 +57,7 @@ List<double> rsiCalc(List<double> c, int n) {
 class Indicators {
   final List<Candle> d;
   late final List<double> c, h, l, v;
-  late final List<double> ma20, ma50, ma200;
+  late final List<double> ma5, ma20, ma50, ma200;
   late final List<double> bbMid, bbUp, bbLow;
   late final List<double> rsi, macd, macdSig, macdHist, obv;
   late final List<double> atr, stochK, stochD, adx, pdi, mdi, psar, cci, mfi;
@@ -69,6 +69,7 @@ class Indicators {
     l = d.map((e) => e.l).toList();
     v = d.map((e) => e.v).toList();
     final n = c.length;
+    ma5 = sma(c, 5);
     ma20 = sma(c, 20);
     ma50 = sma(c, 50);
     ma200 = sma(c, 200);

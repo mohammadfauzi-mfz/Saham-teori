@@ -64,6 +64,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   double _pinchDist = 0;
   int _pinchBase = 120;
   bool pinching = false;
+  bool klasik = false; // mode Klasik: hanya MA5/MA20, Bollinger, ADX(+DI/−DI), RSI
   bool oMA = true, oBB = true, oSR = true, oSMC = true, oFib = false, oMoon = false;
   Smc? smc;
   Butterfly? bfly;
@@ -2053,6 +2054,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   reco: cur,
                   zoneLabel: (fx && short) ? 'Zona jual' : 'Zona beli',
                   oMA: oMA,
+                  maFast: klasik,
                   oBB: oBB,
                   oSR: oSR,
                   smc: smc,
@@ -2479,12 +2481,39 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
               decoration: BoxDecoration(color: kS1, borderRadius: BorderRadius.circular(16), border: Border.all(color: kLine)),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Wrap(spacing: 6, runSpacing: 2, children: [
+                  fc('Klasik', klasik, (v) {
+                    klasik = v;
+                    oMA = v;
+                    oBB = v;
+                    oSR = false;
+                    oSMC = false;
+                    oFib = false;
+                    oMoon = false;
+                    pVol = false;
+                    pRSI = v;
+                    pMACD = false;
+                    pStoch = false;
+                    pADX = v;
+                    pAO = false;
+                    if (!v) {
+                      oMA = true;
+                      oBB = true;
+                      oSR = true;
+                      oSMC = true;
+                      pVol = true;
+                      pRSI = true;
+                      pMACD = true;
+                    }
+                  }),
                   fc('Bersih', !oMA && !oBB && !oSR, (v) {
                     oMA = !v;
                     oBB = !v;
                     oSR = !v;
                   }),
-                  fc('MA', oMA, (v) => oMA = v),
+                  fc('MA', oMA, (v) {
+                    oMA = v;
+                    if (!v) klasik = false;
+                  }),
                   fc('Bollinger', oBB, (v) => oBB = v),
                   fc('S/R', oSR, (v) => oSR = v),
                   fc('SMC', oSMC, (v) => oSMC = v),
@@ -2494,7 +2523,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   fc('RSI', pRSI, (v) => pRSI = v),
                   fc('MACD', pMACD, (v) => pMACD = v),
                   fc('Stoch', pStoch, (v) => pStoch = v),
-                  fc('ADX', pADX, (v) => pADX = v),
+                  fc('ADX/DMI', pADX, (v) => pADX = v),
                   fc('AO', pAO, (v) => pAO = v),
                 ]),
                 const SizedBox(height: 6),

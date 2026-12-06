@@ -85,6 +85,7 @@ class PricePainter extends CustomPainter {
   final int count, offset;
   final Reco? reco;
   final bool oMA, oBB, oSR;
+  final bool maFast; // true: hanya MA5 & MA20 (mode Klasik)
   final List<double> sr;
   final int? cross;
   final String zoneLabel;
@@ -97,6 +98,7 @@ class PricePainter extends CustomPainter {
       required this.offset,
       this.reco,
       this.oMA = true,
+      this.maFast = false,
       this.oBB = true,
       this.oSR = true,
       this.sr = const [],
@@ -272,9 +274,12 @@ class PricePainter extends CustomPainter {
           p);
     }
     if (oMA) {
+      if (maFast) _line(canvas, ind.ma5, lo, hi, x, y, Colors.cyanAccent);
       _line(canvas, ind.ma20, lo, hi, x, y, Colors.amber);
-      _line(canvas, ind.ma50, lo, hi, x, y, Colors.lightBlueAccent);
-      _line(canvas, ind.ma200, lo, hi, x, y, Colors.orangeAccent);
+      if (!maFast) {
+        _line(canvas, ind.ma50, lo, hi, x, y, Colors.lightBlueAccent);
+        _line(canvas, ind.ma200, lo, hi, x, y, Colors.orangeAccent);
+      }
     }
     for (final idx in {lo, (lo + hi) ~/ 2, hi - 1}) {
       _txt(canvas, fd(d[idx].t), Offset(math.max(0, x(idx) - 20), size.height - 12));
