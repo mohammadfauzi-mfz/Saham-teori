@@ -1,0 +1,156 @@
+import 'dart:math' as math;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:saham_teori/bollinger.dart';
+import 'package:saham_teori/confirm.dart';
+import 'package:saham_teori/data.dart';
+import 'package:saham_teori/decision.dart';
+import 'package:saham_teori/near.dart';
+import 'package:saham_teori/smc.dart';
+
+/// Candle buatan: jalan acak bertren [drift] per candle dengan volatilitas [vol].
+List<Candle> walk(int n, {int seed = 1, double start = 1000, double drift = 0, double vol = 1}) {
+  final r = math.Random(seed);
+  final out = <Candle>[];
+  var p = start;
+  final t0 = DateTime.utc(2026, 1, 1);
+  for (var i = 0; i < n; i++) {
+    final o = p;
+    final c = o + drift + (r.nextDouble() - 0.5) * 2 * vol;
+    final h = math.max(o, c) + r.nextDouble() * vol * 0.5;
+    final l = math.min(o, c) - r.nextDouble() * vol * 0.5;
+    out.add(Candle(t0.add(Duration(minutes: 15 * i)), o, h, l, c, 100));
+    p = c;
+  }
+  return out;
+}
+
+Candle after(Candle prev, double o, double c, {double wick = 0.2}) =>
+    Candle(prev.t.add(const Duration(minutes: 15)), o, math.max(o, c) + wick, math.min(o, c) - wick, c, 100);
+
+void main() {
+  group('Confirm.gate', () {
+    // Pasar tenang: close bergantian 1000,2 / 1000,0 dengan sumbu 0,5 (ATR ≈ 1,2).
+    List<Candle> calm(int n) {
+      final out = <Candle>[];
+      final t0 = DateTime.utc(2026, 1, 1);
+      var p = 1000.0;
+      for (var i = 0; i < n; i++) {
+        final c = i.isEven ? 1000.2 : 1000.0;
+        out.add(Candle(t0.add(Duration(minutes: 15 * i)), p, math.max(p, c) + 0.5, math.min(p, c) - 0.5, c, 100));
+        p = c;
+      }
+      return out;
+    }
+
+    test('BUY lolos bila candle close terakhir bullish dan harga tidak lari melawan', () {
+      final d = calm(60);
+      d.add(after(d.last, 1000.0, 1000.2, wick: 0.5));
+      expect(Confirm.gate(true, d, 1000.2), isNull);
+    });
+
+    test('pisau jatuh: candle bearish impulsif menahan BUY', () {
+      final d = calm(60);
+      d.add(after(d.last, 1000.0, 994.0, wick: 0.5)); // badan 6 >> 1 ATR
+      expect(Confirm.gate(true, d, 994.0), isNotNull);
+    });
+
+    test('harga live sudah turun >0,6 ATR dari close terakhir menahan BUY', () {
+      final d = calm(60);
+      d.add(after(d.last, 1000.0, 1000.2, wick: 0.5));
+      expect(Confirm.gate(true, d, 997.0), isNotNull);
+    });
+
+    test('candle terakhir bearish (belum searah) menahan BUY', () {
+      final d = calm(60);
+      d.add(after(d.last, 1000.0, 999.7, wick: 0.5));
+      expect(Confirm.gate(true, d, 999.7), isNotNull);
+    });
+
+    test('SELL: cerminan - candle bullish impulsif menahan SELL', () {
+      final d = calm(60);
+      d.add(after(d.last, 1000.0, 1006.0, wick: 0.5));
+      expect(Confirm.gate(false, d, 1006.0), isNotNull);
+    });
+
+    test('data kurang (<25 candle) tidak menahan', () {
+      expect(Confirm.gate(true, calm(10), 1000), isNull);
+    });
+  });
+
+  group('NearGate.near', () {
+    test('menyentuh saja: di zona dan ≤0,1 ATR di luar = dekat; 0,2 ATR = tidak', () {
+      expect(NearGate.near(105, 100, 110, 10, 0), isTrue);
+      expect(NearGate.near(99.5, 100, 110, 10, 0), isTrue);
+      expect(NearGate.near(98, 100, 110, 10, 0), isFalse);
+    });
+    test('tanpa batas selalu dekat; ≤1 ATR', () {
+      expect(NearGate.near(500, 100, 110, 10, -1), isTrue);
+      expect(NearGate.near(95, 100, 110, 10, 1), isTrue);
+      expect(NearGate.near(80, 100, 110, 10, 1), isFalse);
+    });
+  });
+
+  group('entryPlanText', () {
+    String f(double x) => x.toStringAsFixed(1);
+    final u = SmcSetup(true, 'OB', 100, 104, 104, 96, 120, 130, 2.0, true, '');
+
+    test('dekat zona: entry asli', () {
+      final s = entryPlanText(u, 104.1, 4, f);
+      expect(s.startsWith('Entry'), isTrue);
+    });
+    test('menjauh 0,5 ATR: ada Pasar dan Retest', () {
+      final s = entryPlanText(u, 106, 4, f);
+      expect(s.contains('Pasar'), isTrue);
+      expect(s.contains('Retest'), isTrue);
+    });
+    test('lari >1 ATR: hanya Retest', () {
+      final s = entryPlanText(u, 112, 4, f);
+      expect(s.startsWith('Lari'), isTrue);
+      expect(s.contains('Pasar'), isFalse);
+    });
+  });
+
+  group('invarian acak (tidak boleh error, harga masuk akal)', () {
+    test('Bollinger: setup valid (BUY: SL<entry<TP; SELL kebalikan)', () {
+      for (var seed = 1; seed <= 40; seed++) {
+        final d = walk(260, seed: seed, drift: (seed % 3 - 1) * 0.15, vol: 1 + (seed % 4) * 0.3);
+        final r = detectBb(d);
+        expect(r, isNotNull);
+        expect(r!.fromMin.isFinite, isTrue, reason: 'fromMin seed $seed');
+        expect(r.widthText.contains('lebar'), isTrue);
+        for (final s in r.setups) {
+          if (s.buy) {
+            expect(s.sl < s.entry && s.entry < s.tp, isTrue, reason: 'BUY ${s.name} seed $seed');
+          } else {
+            expect(s.sl > s.entry && s.entry > s.tp, isTrue, reason: 'SELL ${s.name} seed $seed');
+          }
+        }
+      }
+    });
+
+    test('SMC: setup valid dan tidak error', () {
+      for (var seed = 1; seed <= 40; seed++) {
+        final d = walk(320, seed: seed, drift: (seed % 3 - 1) * 0.2, vol: 1 + (seed % 4) * 0.3);
+        final sm = analyzeSmc(d, live: d.last.c);
+        expect(sm, isNotNull);
+        final u = sm!.setup;
+        if (u == null) continue;
+        if (u.buy) {
+          expect(u.sl < u.entry && u.tp1 > u.entry, isTrue, reason: 'BUY seed $seed');
+        } else {
+          expect(u.sl > u.entry && u.tp1 < u.entry, isTrue, reason: 'SELL seed $seed');
+        }
+        expect(u.rr > 0 && u.rr.isFinite, isTrue, reason: 'RR seed $seed');
+      }
+    });
+
+    test('SMC: struktur internal dan utama tidak error pada tren kuat', () {
+      for (final dr in [0.6, -0.6]) {
+        final d = walk(320, seed: 9, drift: dr, vol: 1);
+        final sm = analyzeSmc(d, live: d.last.c);
+        expect(sm, isNotNull);
+        expect(sm!.trendMajor, dr > 0 ? 1 : -1);
+      }
+    });
+  });
+}

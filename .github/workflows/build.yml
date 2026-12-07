@@ -29,6 +29,9 @@ jobs:
           rm -rf tmp_app
           python3 tools/patch_android.py
       - run: flutter pub get
+      - name: Uji logika (tidak menghalangi build; gagal = tanda kuning)
+        continue-on-error: true
+        run: flutter test --reporter expanded
       - name: Generate launcher icons
         run: dart run flutter_launcher_icons
       - name: Build signed APK
