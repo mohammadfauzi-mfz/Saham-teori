@@ -16,6 +16,7 @@ import 'indicators.dart';
 import 'journal.dart';
 import 'mtf.dart';
 import 'confirm.dart';
+import 'rsidiv.dart';
 import 'near.dart';
 import 'notifier.dart';
 import 'position.dart';
@@ -87,6 +88,7 @@ class OvOpts {
     'reco': 'Kondisi rekomendasi (Kuat/Netral/Lemah)',
     'levels': 'Level PDH/PDL/Asia',
     'bb': 'Ringkasan Bollinger Band (status & setup)',
+    'rsidiv': 'RSI divergence (regular/hidden)',
     'harmonic': 'Pola Harmonic (Butterfly): PRZ & entry',
     'sesi': 'Sesi pasar (London/NY) & kualitasnya',
     'pos': 'Posisi terkunci (R berjalan)',
@@ -136,9 +138,10 @@ class FxSnap {
   final String smcLine, smcSetup;
   final Smc? sm;
   final BbResult? bb; // ringkasan Bollinger Band (null = data kurang)
+  final List<RsiDiv> rdv; // RSI divergence aktif (kosong = tidak ada)
   FxSnap(this.price, this.chg, this.buyIdeal, this.buyStop, this.sellIdeal, this.sellStop, this.bull,
       this.bear, this.total, this.at,
-      {this.smcLine = '', this.smcSetup = '', this.sm, this.buyT1 = 0, this.sellT1 = 0, this.bb});
+      {this.smcLine = '', this.smcSetup = '', this.sm, this.buyT1 = 0, this.sellT1 = 0, this.bb, this.rdv = const []});
   double get ratio => total == 0 ? 0 : bull / total;
   double get bearRatio => total == 0 ? 0 : bear / total;
   String get verdict => ratio >= 0.6 ? 'BUY' : (bearRatio >= 0.6 ? 'SELL' : 'NETRAL');
@@ -175,9 +178,13 @@ FxSnap fxSnapshot(List<Candle> all, {SmcHold? hold, List<Candle>? zd, String? iv
   try {
     bbr = detectBb(all); // Bollinger menilai sendiri candle berjalan vs close, jadi memakai daftar lengkap
   } catch (_) {}
+  var rdv = <RsiDiv>[];
+  try {
+    rdv = rsiDivergences(d);
+  } catch (_) {}
   return FxSnap(all.last.c, prev == 0 ? 0 : (all.last.c - prev) / prev * 100, lr.ideal, lr.stop, sr.ideal, sr.stop,
       bull, s.where((e) => e.bear).length, s.length, DateTime.now(),
-      smcLine: line, smcSetup: setup, sm: sm, buyT1: lr.t1, sellT1: sr.t1, bb: bbr);
+      smcLine: line, smcSetup: setup, sm: sm, buyT1: lr.t1, sellT1: sr.t1, bb: bbr, rdv: rdv);
 }
 
 String hms(DateTime t) =>
@@ -634,6 +641,15 @@ class _FxOverlayState extends State<FxOverlay> {
         } else {
           for (final b in r.setups) {
             add(t('${b.buy ? '🟢 BUY' : '🔴 SELL'} ${b.name}\nEntry ${f0(b.entry)} • SL ${f0(b.sl)} • TP ${f0(b.tp)}', b.buy ? Colors.greenAccent : Colors.redAccent, size: 11), 2.6);
+          }
+        }
+      }
+      if (o.contains('rsidiv')) {
+        if (s.rdv.isEmpty) {
+          add(t('RSI divergence: belum ada', Colors.white38, size: 10));
+        } else {
+          for (final x in s.rdv) {
+            add(t('${x.bull ? '🟢' : '🔴'} RSI ${x.name} • RSI ${x.r1.toStringAsFixed(0)}→${x.r2.toStringAsFixed(0)}', x.bull ? Colors.greenAccent : Colors.redAccent, size: 11), 1.5);
           }
         }
       }

@@ -1,3 +1,4 @@
+import 'rsidiv.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show FontFeature;
@@ -69,6 +70,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   Smc? smc;
   Butterfly? bfly;
   BbResult? bbr;
+  List<RsiDiv> rdv = [];
   SetupEval? evalSmc;
   Smc? smcAlt; // setup alternatif searah timeframe besar (bila setup utama BENTROK HTF)
   SetupEval? evalAlt;
@@ -404,6 +406,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         loadedCode = code;
         bfly = null;
         bbr = null;
+        rdv = [];
         priceDec = decFor(code);
         sr = srLevels(ic);
         count = math.min(120, d.length);
@@ -1375,8 +1378,14 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   void _loadBfly(String code, String iv, List<Candle> d, List<Candle> full) {
     try {
       final r = detectBb(full); // Bollinger menilai sendiri candle berjalan vs close
+      final rd = rsiDivergences(d);
       Future.microtask(() {
-        if (mounted && loadedCode == code) setState(() => bbr = r);
+        if (mounted && loadedCode == code) {
+          setState(() {
+            bbr = r;
+            rdv = rd;
+          });
+        }
       });
     } catch (_) {}
     Bfly.find(code, iv, d).then((b) {
@@ -1414,6 +1423,27 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         padding: EdgeInsets.only(top: 6),
         child: Text('Metode dari video, RR 1:1 butuh win rate > 50%. Definisi "datar/mengembang" memakai angka kami. Belum terbukti; lihat Uji maju.',
             style: TextStyle(fontSize: 11, color: Colors.white54))));
+    return Padding(padding: const EdgeInsets.all(8), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: rows));
+  }
+
+  Widget rsiDivCard() {
+    String f(double x) => x.toStringAsFixed(priceDec);
+    if (rdv.isEmpty) {
+      return const Padding(
+          padding: EdgeInsets.all(8),
+          child: Text('Belum ada RSI divergence aktif (RSI 14, dua swing berurutan dalam 25 candle terakhir).',
+              style: TextStyle(fontSize: 12, color: Colors.white70)));
+    }
+    final rows = <Widget>[];
+    for (final x in rdv) {
+      rows.add(Padding(
+          padding: const EdgeInsets.only(bottom: 6),
+          child: Text(
+              '${x.bull ? '🟢' : '🔴'} ${x.name}\nHarga ${f(x.p1)} → ${f(x.p2)} • RSI ${x.r1.toStringAsFixed(0)} → ${x.r2.toStringAsFixed(0)}\n${x.meaning}',
+              style: TextStyle(fontSize: 12, color: x.bull ? kUp : Colors.redAccent))));
+    }
+    rows.add(const Text('Bukan sinyal entry tunggal: cocokkan dengan area S/R, struktur, dan konfirmasi candle. Ambang deteksi memakai angka kami; belum terbukti.',
+        style: TextStyle(fontSize: 11, color: Colors.white54)));
     return Padding(padding: const EdgeInsets.all(8), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: rows));
   }
 
@@ -2324,6 +2354,8 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         return wrap(bflyCard(), badge: bfly == null ? null : Pill(bfly!.inPrz ? 'DI PRZ' : 'MENUJU', bfly!.bull ? kUp : Colors.redAccent));
       case 'bband':
         return wrap(bbCard(), badge: (bbr == null || bbr!.setups.isEmpty) ? null : Pill('${bbr!.setups.length} setup', kUp));
+      case 'rsidiv':
+        return wrap(rsiDivCard(), badge: rdv.isEmpty ? null : Pill(rdv.map((x) => x.name).first, rdv.first.bull ? kUp : Colors.redAccent));
       case 'teori':
         if (sigs.isEmpty) return null;
         return wrap(teoriBody(tech, fu, green), badge: Pill('$green/${sigs.length}', kAccent));

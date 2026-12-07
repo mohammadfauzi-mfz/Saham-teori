@@ -85,14 +85,15 @@ ThemeData appTheme() {
 
 /// Pengaturan tampilan halaman Analisis: bagian mana yang tampil, terbuka, dan urutannya.
 class Ui {
-  static final order = <String>['smc', 'reco', 'bfly', 'bband', 'teori', 'live'];
-  static final on = <String, bool>{'smc': true, 'reco': true, 'bfly': true, 'bband': true, 'teori': true, 'live': true};
-  static final open = <String, bool>{'smc': true, 'reco': true, 'bfly': false, 'bband': false, 'teori': false, 'live': false};
+  static final order = <String>['smc', 'reco', 'bfly', 'bband', 'rsidiv', 'teori', 'live'];
+  static final on = <String, bool>{'smc': true, 'reco': true, 'bfly': true, 'bband': true, 'rsidiv': true, 'teori': true, 'live': true};
+  static final open = <String, bool>{'smc': true, 'reco': true, 'bfly': false, 'bband': false, 'rsidiv': false, 'teori': false, 'live': false};
   static const names = {
     'smc': 'Smart Money (SMC)',
     'reco': 'Rekomendasi & zona',
     'bfly': 'Pola Butterfly (harmonic)',
     'bband': 'Setup Bollinger Band',
+    'rsidiv': 'RSI divergence',
     'teori': 'Teori & sinyal',
     'live': 'Kontrol live & indikator melayang',
   };
@@ -101,6 +102,7 @@ class Ui {
     'reco': Icons.flag_outlined,
     'bfly': Icons.flutter_dash,
     'bband': Icons.show_chart,
+    'rsidiv': Icons.compare_arrows,
     'teori': Icons.fact_check_outlined,
     'live': Icons.bolt_outlined,
   };

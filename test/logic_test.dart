@@ -5,6 +5,7 @@ import 'package:saham_teori/confirm.dart';
 import 'package:saham_teori/data.dart';
 import 'package:saham_teori/decision.dart';
 import 'package:saham_teori/near.dart';
+import 'package:saham_teori/rsidiv.dart';
 import 'package:saham_teori/smc.dart';
 
 /// Candle buatan: jalan acak bertren [drift] per candle dengan volatilitas [vol].
@@ -107,6 +108,73 @@ void main() {
       final s = entryPlanText(u, 112, 4, f);
       expect(s.startsWith('Lari'), isTrue);
       expect(s.contains('Pasar'), isFalse);
+    });
+  });
+
+  group('RSI divergence', () {
+    // Bangun candle dari rangkaian close: 60 candle datar lalu kaki-kaki (jumlah, langkah). [mirror] membalik harga.
+    List<Candle> build(List<List<double>> legs, {bool mirror = false}) {
+      final c = <double>[100.0];
+      for (var i = 1; i < 60; i++) {
+        c.add(i.isOdd ? 100.2 : 100.0);
+      }
+      for (final l in legs) {
+        for (var k = 0; k < l[0].toInt(); k++) {
+          c.add(c.last + l[1]);
+        }
+      }
+      final t0 = DateTime.utc(2026, 1, 1);
+      final out = <Candle>[];
+      for (var i = 0; i < c.length; i++) {
+        final o = i == 0 ? c[0] : c[i - 1];
+        final cl = c[i];
+        var h = math.max(o, cl) + 0.05, l = math.min(o, cl) - 0.05;
+        var oo = o, cc = cl;
+        if (mirror) {
+          oo = 400 - o;
+          cc = 400 - cl;
+          final nh = 400 - l, nl = 400 - h;
+          h = nh;
+          l = nl;
+        }
+        out.add(Candle(t0.add(Duration(minutes: 15 * i)), oo, h, l, cc, 100));
+      }
+      return out;
+    }
+
+    final List<List<double>> regBull = [[12, -2], [10, 1.5], [14, -1.2], [5, 1]];
+    final List<List<double>> hidBull = [[15, 2], [6, -1], [10, 2], [6, -3], [5, 1]];
+
+    test('regular bullish: harga LL, RSI HL', () {
+      final r = rsiDivergences(build(regBull));
+      expect(r.any((x) => x.bull && x.regular), isTrue);
+    });
+    test('regular bearish (cermin)', () {
+      final r = rsiDivergences(build(regBull, mirror: true));
+      expect(r.any((x) => !x.bull && x.regular), isTrue);
+    });
+    test('hidden bullish: harga HL, RSI LL', () {
+      final r = rsiDivergences(build(hidBull));
+      expect(r.any((x) => x.bull && !x.regular), isTrue);
+    });
+    test('hidden bearish (cermin)', () {
+      final r = rsiDivergences(build(hidBull, mirror: true));
+      expect(r.any((x) => !x.bull && !x.regular), isTrue);
+    });
+    test('pasar datar: tidak ada divergence', () {
+      expect(rsiDivergences(build([[40, 0]])), isEmpty);
+    });
+    test('divergence basi (swing kedua >25 candle lalu) tidak dilaporkan', () {
+      final legs = <List<double>>[...regBull, [30, 0.3]];
+      expect(rsiDivergences(build(legs)).where((x) => x.bull && x.regular), isEmpty);
+    });
+    test('acak: tidak error dan indeks valid', () {
+      for (var seed = 1; seed <= 30; seed++) {
+        final d = walk(300, seed: seed, vol: 1 + (seed % 3) * 0.4);
+        for (final x in rsiDivergences(d)) {
+          expect(x.i1 < x.i2 && x.i2 < d.length, isTrue);
+        }
+      }
     });
   });
 
