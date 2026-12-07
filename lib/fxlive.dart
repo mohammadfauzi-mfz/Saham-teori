@@ -15,6 +15,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'indicators.dart';
 import 'journal.dart';
 import 'mtf.dart';
+import 'confirm.dart';
+import 'near.dart';
 import 'notifier.dart';
 import 'position.dart';
 import 'smc.dart';
@@ -218,7 +220,34 @@ class _FxOverlayState extends State<FxOverlay> {
   final _np = FlutterLocalNotificationsPlugin();
 
   /// Alarm saat status berubah menjadi SIAP: getar + suara + notifikasi (jendela melayang aktif = real-time).
-  Future<void> _alertSiap(String c, String i0, SetupEval e) async {
+  final Map<String, int> _siapAt = {}; // pendinginan SIAP per instrumen|TF|arah (dalam isolate ini)
+
+  /// SIAP dari jendela melayang memakai gerbang yang sama dengan notifikasi latar belakang:
+  /// saklar SIAP, skor minimal, keputusan akhir, jarak ke zona, konfirmasi searah (TF ini dan TF kecil),
+  /// serta pendinginan 3 candle per arah agar tidak beruntun saat harga menembus zona demi zona.
+  Future<void> _maybeAlertSiap(String c, String i0, SetupEval e, List<Candle> nd, Smc sm) async {
+    try {
+      final u = sm.setup;
+      if (u == null || e.status != 'SIAP') return;
+      final p = await SharedPreferences.getInstance();
+      await p.reload();
+      if (!(p.getBool('ns_on') ?? true)) return;
+      if ((e.score ?? 0) < (p.getInt('ns_min') ?? 60)) return;
+      if (decide(e, u, session: hasFxSessions(c) ? fxSession(c, DateTime.now()) : null).level != 2) return;
+      final live = snap?.price ?? nd.last.c;
+      if (!NearGate.near(live, u.lo, u.hi, sm.atr, await NearGate.lim())) return;
+      if (Confirm.gate(u.buy, nd, live) != null) return;
+      if (await ltfGate(c, i0, u.buy, live) != null) return;
+      final key = '$c|$i0|${u.buy ? 'B' : 'S'}';
+      final now = DateTime.now().millisecondsSinceEpoch;
+      final last = _siapAt[key];
+      if (last != null && now - last < ivDur(i0).inMilliseconds * 3) return;
+      _siapAt[key] = now;
+      await _alertSiap(c, i0, e, u, live, sm.atr);
+    } catch (_) {}
+  }
+
+  Future<void> _alertSiap(String c, String i0, SetupEval e, SmcSetup u, double live, double atr) async {
     try {
       for (var k = 0; k < 3; k++) {
         HapticFeedback.heavyImpact();
@@ -228,13 +257,10 @@ class _FxOverlayState extends State<FxOverlay> {
     } catch (_) {}
     try {
       await _np.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
-      final u = snap?.sm?.setup;
-      await NotifLog.show(_np, 
+ await NotifLog.show(_np, 
           6001,
           '$c ${tfLabel(i0)}: SIAP${e.score == null ? '' : ' (skor ${e.score})'}',
-          u == null
-              ? 'Setup SMC siap. Cek checklist sebelum entry.'
-              : '${u.buy ? 'BUY' : 'SELL'} • Entry ${u.entry.toStringAsFixed(decFor(c))} • SL ${u.sl.toStringAsFixed(decFor(c))} • TP1 ${u.tp1.toStringAsFixed(decFor(c))}',
+          '${u.buy ? 'BUY' : 'SELL'} • ${entryPlanText(u, live, atr, (x) => x.toStringAsFixed(decFor(c)))}',
           const NotificationDetails(
               android: AndroidNotificationDetails('overlay_alert', 'Alarm indikator melayang',
                   channelDescription: 'Status setup berubah menjadi SIAP saat indikator melayang aktif',
@@ -428,7 +454,7 @@ class _FxOverlayState extends State<FxOverlay> {
         evAt = DateTime.now();
         lastStatus = e.status;
         if (d.isNotEmpty && snap != null) WidgetSync.push(c0, i0, d, ev: e, verdict: snap!.verdict, su: snap!.sm?.setup);
-        if (e.status == 'SIAP' && was != null && was != 'SIAP') _alertSiap(c0, i0, e);
+        if (e.status == 'SIAP') _maybeAlertSiap(c0, i0, e, nd, sm);
         if (d.isNotEmpty) {
           ZoneAlert.check(c0, i0, closedOnly(d, i0, c0), live: true, recent: d);
           Bfly.check(c0, i0, closedOnly(d, i0, c0), live: true);
