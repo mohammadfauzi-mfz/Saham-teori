@@ -45,7 +45,7 @@ class AnalysisPage extends StatefulWidget {
 }
 
 class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver {
-  final ctl = TextEditingController(text: 'BBCA');
+  final ctl = TextEditingController(text: 'XAUUSD');
   List<Candle> data = [];
   List<Signal> sigs = [];
   Indicators? ind;
