@@ -20,6 +20,7 @@ const bbFlatMidAtr = 0.8; // datar: kemiringan MA20 dalam 10 candle <= 0,8 ATR
 const bbFlatWidth = 0.9; // datar: lebar band <= 0,9 x rata-rata lebar 100 candle (pasar sedang menyempit/sideways)
 const bbMinFlat = 10; // minimal candle datar berturut-turut sebelum breakout (Setup 2 & 3)
 const bbExpand = 1.15; // mengembang: lebar band >= 1,15 x lebar 5 candle lalu dan masih melebar
+const bbExpandPct = 15.0; // status MENGEMBANG: lebar close terakhir >= 15% di atas lebar terkecil 5 candle close sebelumnya, dan naik dari candle sebelumnya
 const bbMaxRiskAtr = 4.0; // SL lebih jauh dari 4 ATR dianggap tidak layak
 
 class BbData {
@@ -78,14 +79,13 @@ class BbResult {
   final double mid, up, lo;
   final List<BbSetup> setups;
   final double rank; // persentil lebar sekarang di antara 100 candle terakhir (0-100)
-  final double chg5; // perubahan lebar vs 5 candle lalu (%)
-  final double chg20; // perubahan lebar vs 20 candle lalu (%)
+  final double fromMin; // lebar candle close terakhir vs lebar terkecil 5 candle close sebelumnya (%)
   BbResult(this.state, this.widthRatio, this.flatLen, this.mid, this.up, this.lo, this.setups,
-      {this.rank = 0, this.chg5 = 0, this.chg20 = 0});
+      {this.rank = 0, this.fromMin = 0});
   /// Ringkasan lebar: rasio ke rata-rata, persentil, dan arah (melebar/menyempit).
   String get widthText =>
       'lebar ${(widthRatio * 100).toStringAsFixed(0)}% rata-rata • persentil ${rank.toStringAsFixed(0)} • '
-      '${chg5 >= 0 ? '+' : ''}${chg5.toStringAsFixed(0)}% vs 5 candle, ${chg20 >= 0 ? '+' : ''}${chg20.toStringAsFixed(0)}% vs 20 candle';
+      '${fromMin >= 0 ? '+' : ''}${fromMin.toStringAsFixed(0)}% dari lebar terkecil 5 candle close';
 }
 
 bool _ok(double x) => !x.isNaN;
@@ -131,7 +131,9 @@ BbResult? detectBb(List<Candle> d0) {
   if (atr <= 0 || !_ok(b.mid[n - 1])) return null;
   final last = d[n - 1];
   final flatNow = _flat(b, n - 1, atr);
-  final expNow = _expand(b, n - 1);
+  final cl = n - 2; // candle close terakhir (candle n-1 dianggap masih berjalan)
+  final fromMin = _fromMin(b, cl);
+  final expNow = fromMin >= bbExpandPct && _ok(b.w[cl - 1]) && b.w[cl] > b.w[cl - 1];
   final run = flatNow ? _flatRun(b, n - 1, atr) : 0;
   final out = <BbSetup>[];
 
@@ -223,10 +225,10 @@ BbResult? detectBb(List<Candle> d0) {
     }
     if (s3 != null) out.add(s3);
   }
-  final aw = _avgW(b, n - 1);
-  return BbResult(flatNow ? 'DATAR (sideways)' : (expNow ? 'MENGEMBANG (trending)' : 'NETRAL'), aw > 0 ? b.w[n - 1] / aw : 0, run, b.mid[n - 1],
-      b.up[n - 1], b.lo[n - 1], out,
-      rank: _rank(b, n - 1), chg5: _chg(b, n - 1, 5), chg20: _chg(b, n - 1, 20));
+  final aw = _avgW(b, cl);
+  return BbResult(flatNow ? 'DATAR (sideways)' : (expNow ? 'MENGEMBANG (trending)' : 'NETRAL'), aw > 0 ? b.w[cl] / aw : 0, run, b.mid[cl],
+      b.up[cl], b.lo[cl], out,
+      rank: _rank(b, cl), fromMin: fromMin);
 }
 
 double _rank(BbData b, int i) {
@@ -237,7 +239,14 @@ double _rank(BbData b, int i) {
   return c * 100.0 / 100;
 }
 
-double _chg(BbData b, int i, int k) => (_ok(b.w[i - k]) && b.w[i - k] > 0) ? (b.w[i] / b.w[i - k] - 1) * 100 : 0;
+/// Lebar di candle i vs lebar terkecil dari 5 candle sebelumnya (%): + = sudah membuka dari titik tersempit.
+double _fromMin(BbData b, int i) {
+  var m = double.infinity;
+  for (var j = i - 5; j < i; j++) {
+    if (_ok(b.w[j]) && b.w[j] < m) m = b.w[j];
+  }
+  return (m.isFinite && m > 0 && _ok(b.w[i])) ? (b.w[i] / m - 1) * 100 : 0;
+}
 
 /// Notifikasi dan pencatatan Uji maju untuk setup Bollinger.
 class Bband {
