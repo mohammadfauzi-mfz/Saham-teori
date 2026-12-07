@@ -23,7 +23,7 @@ class SignalsPage extends StatefulWidget {
 class _SignalsPageState extends State<SignalsPage> {
   List<SigRule> rules = [];
   bool bfOn = true, bbOn = true, mssOn = true;
-  bool on = false, smc = false, busy = false, nsOn = true, znOn = false, monOn = false, nwOn = false, indOn = true;
+  bool on = false, smc = false, busy = false, nsOn = true, nsNew = true, znOn = false, monOn = false, nwOn = false, indOn = true;
   int znLv = 0;
   double nrLim = 1.0;
   int monIv = 30;
@@ -54,6 +54,7 @@ class _SignalsPageState extends State<SignalsPage> {
       rules = await Signals.rules();
       on = await Signals.on();
       nsOn = await AutoScan.newOn();
+      nsNew = await AutoScan.setupOn();
       nsMin = await AutoScan.minScore();
       znOn = await ZoneAlert.on();
       bfOn = await Bfly.on();
@@ -130,10 +131,21 @@ class _SignalsPageState extends State<SignalsPage> {
               onChanged: toggle),
           SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Notifikasi setup SMC baru'),
+              title: const Text('Notifikasi SETUP BARU (pra-peringatan)'),
               subtitle: Text(
-                  'Memberi tahu saat setup baru terbentuk dengan skor ≥ $nsMin (lengkap dengan entry/SL/TP) agar sempat memasang Buy/Sell Limit di broker, '
-                  'dan saat SIAP. Memeriksa watchlist dan daftar di bawah tiap ±15 menit.'),
+                  'Memberi tahu saat setup baru terbentuk dengan skor ≥ $nsMin (lengkap dengan entry/SL/TP) agar sempat memasang Buy/Sell Limit di broker. '
+                  'Tanpa syarat momentum; harga harus dekat zona.'),
+              value: nsNew,
+              onChanged: (v) async {
+                setState(() => nsNew = v);
+                await AutoScan.setSetupOn(v);
+                if (v) await Notifier.requestPermission();
+              }),
+          SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Notifikasi SIAP (setup SMC siap eksekusi)'),
+              subtitle: const Text(
+                  'Memberi tahu saat setup SMC SIAP dan lolos konfirmasi searah (TF kecil). Memeriksa watchlist dan daftar di bawah tiap ±15 menit.'),
               value: nsOn,
               onChanged: (v) async {
                 setState(() => nsOn = v);
@@ -304,7 +316,7 @@ class _SignalsPageState extends State<SignalsPage> {
                   ]),
               ],
             ),
-          if (nsOn)
+          if (nsOn || nsNew)
             Row(children: [
               const Text('Skor minimal', style: TextStyle(fontSize: 12)),
               Expanded(

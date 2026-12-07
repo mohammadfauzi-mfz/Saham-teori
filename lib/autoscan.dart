@@ -37,6 +37,14 @@ class AutoScan {
     return p.getInt('ns_min') ?? 60;
   }
 
+  /// Saklar SETUP BARU (pra-peringatan); bawaan mengikuti saklar SIAP bila belum pernah diatur.
+  static Future<bool> setupOn() async {
+    final p = await SharedPreferences.getInstance();
+    await p.reload();
+    return p.getBool('ns_new') ?? (p.getBool('ns_on') ?? true);
+  }
+
+  static Future<void> setSetupOn(bool v) async => (await SharedPreferences.getInstance()).setBool('ns_new', v);
   static Future<void> setNewOn(bool v) async => (await SharedPreferences.getInstance()).setBool('ns_on', v);
   static Future<void> setMinScore(int v) async => (await SharedPreferences.getInstance()).setInt('ns_min', v);
 
@@ -64,7 +72,9 @@ class AutoScan {
   static Future<void> run({Set<String>? only}) async {
     final p = await SharedPreferences.getInstance();
     await p.reload();
-    final notifyNew = p.getBool('ns_on') ?? true;
+    final siapOn = p.getBool('ns_on') ?? true;
+    final setupOn = p.getBool('ns_new') ?? siapOn;
+    final notifyNew = siapOn || setupOn;
     final minSc = p.getInt('ns_min') ?? 60;
     final lim = await NearGate.lim();
     final allT = await targetMap();
@@ -151,13 +161,13 @@ class AutoScan {
         final id = 4000 + (key.hashCode & 0xfff);
         final isNear = NearGate.near(live, u.lo, u.hi, sm.atr, lim);
         final cfD = Confirm.gate(u.buy, d, live); // + candle close searah (untuk SIAP)
-        if (st == null && isNear && (e.score ?? 0) >= minSc && e.status != 'PASAR TUTUP' && e.status != 'BENTROK HTF' && e.status != 'TAHAN: BERITA') {
+        if (setupOn && st == null && isNear && (e.score ?? 0) >= minSc && e.status != 'PASAR TUTUP' && e.status != 'BENTROK HTF' && e.status != 'TAHAN: BERITA') {
           await _show(id, '⏳ SETUP BARU $dot $side $code ${tfLabel(iv)} (skor ${e.score})', '$plan • ${u.buy ? 'Buy Limit' : 'Sell Limit'} • ${e.status}');
           seen[key] = ['new', nowMs];
         }
         // SIAP hanya dikirim bila lolos keputusan akhir (decide): sesi berpenalti, RR di bawah batas, atau skor < 55 = TUNGGU
         final go = decide(e, u, session: hasFxSessions(code) ? fxSession(code, DateTime.now()) : null).level == 2;
-        if (e.status == 'SIAP' && go && cfD == null && (e.score ?? 0) >= minSc && isNear && st != 'siap' && !smcRules.contains('$code|$iv')) {
+        if (siapOn && e.status == 'SIAP' && go && cfD == null && (e.score ?? 0) >= minSc && isNear && st != 'siap' && !smcRules.contains('$code|$iv')) {
           if (await ltfGate(code, iv, u.buy, live) == null) {
             await _show(id + 5000, '✅ SIAP $dot $side $code ${tfLabel(iv)}', plan);
             seen[key] = ['siap', nowMs];
