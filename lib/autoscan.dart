@@ -169,7 +169,7 @@ class AutoScan {
         final go = decide(e, u, session: hasFxSessions(code) ? fxSession(code, DateTime.now()) : null).level == 2;
         if (siapOn && e.status == 'SIAP' && go && cfD == null && (e.score ?? 0) >= minSc && isNear && st != 'siap' && !smcRules.contains('$code|$iv')) {
           if (await ltfGate(code, iv, u.buy, live) == null) {
-            await _show(id + 5000, '✅ SIAP $dot $side $code ${tfLabel(iv)}', plan);
+            await _show(id + 5000, '✅ SIAP $dot $side $code ${tfLabel(iv)}', entryPlanText(u, live, sm.atr, f));
             seen[key] = ['siap', nowMs];
           }
         }

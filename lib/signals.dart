@@ -91,7 +91,7 @@ Future<SigResult> evalSignal(String code, String iv, {bool smc = false}) async {
     final go = decide(e, u, session: hasFxSessions(code) ? fxSession(code, DateTime.now()) : null).level == 2;
     if (e.status == 'SIAP' && go && (e.score ?? 0) >= minSc && Confirm.gate(u.buy, d, live) == null && await ltfGate(code, iv, u.buy, live) == null) {
       key = '${u.buy ? 'B' : 'S'}${u.lo.toStringAsFixed(priceDec)}';
-      txt = 'Entry ${f0(u.entry)} • SL ${f0(u.sl)} • TP1 ${f0(u.tp1)} • TP2 ${f0(u.tp2)} • skor ${e.score}';
+      txt = '${entryPlanText(u, live, sm.atr, f0)} • skor ${e.score}';
     }
   }
   return SigResult(v, bull, s.length, live, key, txt, buyPlan: buyPlan, sellPlan: sellPlan,
