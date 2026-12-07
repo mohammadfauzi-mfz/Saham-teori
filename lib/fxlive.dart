@@ -594,7 +594,7 @@ class _FxOverlayState extends State<FxOverlay> {
       }
       if (o.contains('bb') && s.bb != null) {
         final r = s.bb!;
-        add(t('BB ${r.state.toLowerCase()}${r.flatLen > 0 ? ' (${r.flatLen} candle)' : ''} • lebar ${(r.widthRatio * 100).toStringAsFixed(0)}%', Colors.cyanAccent, bold: true, size: 11), 1.3);
+        add(t('BB ${r.state.toLowerCase()}${r.flatLen > 0 ? ' (${r.flatLen} candle)' : ''} • ${r.widthText}', Colors.cyanAccent, bold: true, size: 11), 1.3);
         add(t('Top ${f0(r.up)} • Mid ${f0(r.mid)} • Low ${f0(r.lo)}', Colors.white54, size: 10), 1.2);
         if (r.setups.isEmpty) {
           add(t('Setup BB: belum ada', Colors.white38, size: 10));

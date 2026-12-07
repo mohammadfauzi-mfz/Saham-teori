@@ -1395,7 +1395,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     }
     final rows = <Widget>[
       Text('BB ${r.state}${r.flatLen > 0 ? ' • sideways ${r.flatLen} candle' : ''}', style: const TextStyle(fontWeight: FontWeight.bold)),
-      Text('Top ${f(r.up)} • Mid ${f(r.mid)} • Low ${f(r.lo)} • lebar band ${(r.widthRatio * 100).toStringAsFixed(0)}% dari rata-rata',
+      Text('Top ${f(r.up)} • Mid ${f(r.mid)} • Low ${f(r.lo)} • ${r.widthText}',
           style: const TextStyle(fontSize: 12)),
     ];
     if (r.setups.isEmpty) {

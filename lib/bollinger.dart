@@ -77,7 +77,15 @@ class BbResult {
   final int flatLen; // jumlah candle datar berturut-turut sampai sekarang
   final double mid, up, lo;
   final List<BbSetup> setups;
-  BbResult(this.state, this.widthRatio, this.flatLen, this.mid, this.up, this.lo, this.setups);
+  final double rank; // persentil lebar sekarang di antara 100 candle terakhir (0-100)
+  final double chg5; // perubahan lebar vs 5 candle lalu (%)
+  final double chg20; // perubahan lebar vs 20 candle lalu (%)
+  BbResult(this.state, this.widthRatio, this.flatLen, this.mid, this.up, this.lo, this.setups,
+      {this.rank = 0, this.chg5 = 0, this.chg20 = 0});
+  /// Ringkasan lebar: rasio ke rata-rata, persentil, dan arah (melebar/menyempit).
+  String get widthText =>
+      'lebar ${(widthRatio * 100).toStringAsFixed(0)}% rata-rata • persentil ${rank.toStringAsFixed(0)} • '
+      '${chg5 >= 0 ? '+' : ''}${chg5.toStringAsFixed(0)}% vs 5 candle, ${chg20 >= 0 ? '+' : ''}${chg20.toStringAsFixed(0)}% vs 20 candle';
 }
 
 bool _ok(double x) => !x.isNaN;
@@ -217,8 +225,19 @@ BbResult? detectBb(List<Candle> d0) {
   }
   final aw = _avgW(b, n - 1);
   return BbResult(flatNow ? 'DATAR (sideways)' : (expNow ? 'MENGEMBANG (trending)' : 'NETRAL'), aw > 0 ? b.w[n - 1] / aw : 0, run, b.mid[n - 1],
-      b.up[n - 1], b.lo[n - 1], out);
+      b.up[n - 1], b.lo[n - 1], out,
+      rank: _rank(b, n - 1), chg5: _chg(b, n - 1, 5), chg20: _chg(b, n - 1, 20));
 }
+
+double _rank(BbData b, int i) {
+  var c = 0;
+  for (var j = i - 99; j <= i; j++) {
+    if (b.w[j] < b.w[i]) c++;
+  }
+  return c * 100.0 / 100;
+}
+
+double _chg(BbData b, int i, int k) => (_ok(b.w[i - k]) && b.w[i - k] > 0) ? (b.w[i] / b.w[i - k] - 1) * 100 : 0;
 
 /// Notifikasi dan pencatatan Uji maju untuk setup Bollinger.
 class Bband {
