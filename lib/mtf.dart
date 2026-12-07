@@ -494,8 +494,9 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
   }
   final score = sc.round().clamp(0, 100).toInt();
 
-  final opp = htf.where((h) => h.trend == -dir).length;
-  final ali = htf.where((h) => h.trend == dir).length;
+  // Struktur utama TF ini (swing 10 candle) ikut dihitung sebagai satu suara: melawannya = koreksi minor, bukan alasan melawan bias.
+  final opp = htf.where((h) => h.trend == -dir).length + (sm.trendMajor == -dir ? 1 : 0);
+  final ali = htf.where((h) => h.trend == dir).length + (sm.trendMajor == dir ? 1 : 0);
   String st;
   if (mc.closed) {
     st = 'PASAR TUTUP';
@@ -511,6 +512,7 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
     st = 'SIAP';
   }
   final notes = [...mc.notes];
+  if (sm.trendMajor == -dir) notes.insert(0, 'Melawan struktur utama TF ini (swing 10 candle): gerakan ini dianggap koreksi minor sampai ada bukti bias berubah; ikut dihitung dalam BENTROK HTF.');
   if (invNew) notes.insert(0, 'IFVG baru terbentuk searah setup (inversion di ≤3 candle terakhir): pemicu entry ala ICT. Tetap pakai SL dan cek checklist.');
   if (hrlr && !invNew && u.ref != 'IFVG') notes.insert(0, 'HRLR: ada $blockers zona lawan di jalur menuju TP1. Menurut video ICT, setup searah jalur seperti ini sebaiknya menunggu inversion dulu (IFVG searah). Heuristik, dicatat di Uji maju sebagai faktor "hrlr".');
   if (algo) notes.insert(0, 'Algo sign (ala video ICT): dalam 3 candle terakhir harga berhenti di sekitar 25–50% zona setup dan penutupan rapi tidak melewati 50% (CE). Heuristik, belum terbukti; dicatat di Uji maju sebagai faktor "algo".');

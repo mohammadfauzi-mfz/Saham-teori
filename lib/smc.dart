@@ -482,7 +482,6 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false, int? force, double
         if (buy && pd > 55) parts.add('harga masih premium (${pd.toStringAsFixed(0)}%), idealnya buy di discount');
         if (!buy && pd < 45) parts.add('harga masih discount (${pd.toStringAsFixed(0)}%), idealnya sell di premium');
         if (sweepBull != null && sweepBull == buy) parts.add('ada sweep likuiditas yang searah (konfirmasi)');
-        if (fvKeep.any((q) => q.kind == 'IFVG' && q.bull == buy && n - 1 - q.brk <= 30)) parts.add('IFVG searah baru terbentuk (FVG lawan ke-invers, konfirmasi)');
         final dist = buy ? price - z.hi : z.lo - price;
         if (!inZone && dist > 6 * atr) parts.add('zona masih jauh dari harga (${(dist / atr).toStringAsFixed(1)} ATR)');
         var e2 = entry, s2 = sl, t1 = tp1, t2 = tp2;
