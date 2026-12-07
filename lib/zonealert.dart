@@ -217,13 +217,14 @@ class ZoneAlert {
       if (eff < lv) return false;
       // konfirmasi searah: tahan bila momentum kuat melawan arah zona; zona yang sudah tersentuh juga butuh candle close searah
       final lp = (recent != null && recent.isNotEmpty) ? recent.last.c : d0.last.c;
-      return Confirm.gate(z.buy, d0, lp, needDir: z.touched) == null;
+      if (!z.touched) return true; // zona "mendekati" = pra-peringatan, tanpa gerbang momentum
+      return Confirm.gate(z.buy, d0, lp) == null;
     }).toList();
     // konfirmasi dari candle terbaru di TF yang lebih kecil
     final zs = <ZoneInfo>[];
     for (final z in zs0) {
       final lp = (recent != null && recent.isNotEmpty) ? recent.last.c : d0.last.c;
-      if (await ltfGate(code, iv0, z.buy, lp, needDir: z.touched, needMss: z.touched) == null) zs.add(z);
+      if (!z.touched || await ltfGate(code, iv0, z.buy, lp, needMss: true) == null) zs.add(z);
     }
     if (zs.isEmpty) return;
     final p = await SharedPreferences.getInstance();

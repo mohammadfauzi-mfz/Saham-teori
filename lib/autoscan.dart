@@ -150,9 +150,8 @@ class AutoScan {
         final plan = 'Entry ${f(u.entry)} • SL ${f(u.sl)} • TP1 ${f(u.tp1)} • TP2 ${f(u.tp2)} • RR 1:${u.rr.toStringAsFixed(1)}';
         final id = 4000 + (key.hashCode & 0xfff);
         final isNear = NearGate.near(live, u.lo, u.hi, sm.atr, lim);
-        final cfV = Confirm.gate(u.buy, d, live, needDir: false) ?? await ltfGate(code, iv, u.buy, live, needDir: false); // momentum melawan arah setup
         final cfD = Confirm.gate(u.buy, d, live); // + candle close searah (untuk SIAP)
-        if (st == null && isNear && cfV == null && (e.score ?? 0) >= minSc && e.status != 'PASAR TUTUP' && e.status != 'BENTROK HTF' && e.status != 'TAHAN: BERITA') {
+        if (st == null && isNear && (e.score ?? 0) >= minSc && e.status != 'PASAR TUTUP' && e.status != 'BENTROK HTF' && e.status != 'TAHAN: BERITA') {
           await _show(id, '⏳ SETUP BARU $dot $side $code ${tfLabel(iv)} (skor ${e.score})', '$plan • ${u.buy ? 'Buy Limit' : 'Sell Limit'} • ${e.status}');
           seen[key] = ['new', nowMs];
         }
