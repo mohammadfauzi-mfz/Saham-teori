@@ -5,6 +5,7 @@ import 'indicators.dart';
 import 'smc.dart';
 import 'astro.dart';
 import 'theories.dart';
+import 'keylevel.dart';
 
 void _txt(Canvas c, String s, Offset o) {
   final tp = TextPainter(
@@ -91,6 +92,7 @@ class PricePainter extends CustomPainter {
   final String zoneLabel;
   final Smc? smc;
   final bool oSMC, oFib, oMoon;
+  final FibPlan? fibPlan;
   PricePainter(
       {required this.d,
       required this.ind,
@@ -107,6 +109,7 @@ class PricePainter extends CustomPainter {
       this.oSMC = true,
       this.oFib = false,
       this.oMoon = false,
+      this.fibPlan,
       this.cross});
 
   @override
@@ -170,7 +173,16 @@ class PricePainter extends CustomPainter {
         _txtP(canvas, v > last ? 'R ${f0(v)}' : 'S ${f0(v)}', Offset(size.width - 62, y(v) - 11));
       }
     }
-    if (oFib) {
+    if (oFib && fibPlan != null) {
+      final fp = fibPlan!;
+      for (final e in fp.levels) {
+        if (e.price < mn || e.price > mx) continue;
+        final yy = y(e.price);
+        final col = e.role == 'Entry' ? Colors.amberAccent : (e.role == 'Base' ? Colors.white70 : Colors.purpleAccent.withOpacity(0.8));
+        _dash(canvas, Offset(0, yy), Offset(size.width, yy), col);
+        _txtP(canvas, '${fp.kind} ${e.role} ${e.ratio}', Offset(size.width * 0.35, yy - 12));
+      }
+    } else if (oFib) {
       final fb = fibOf(d, hi);
       if (fb != null) {
         for (final e in fb.lv) {

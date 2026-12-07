@@ -4,6 +4,7 @@ import 'package:saham_teori/bollinger.dart';
 import 'package:saham_teori/confirm.dart';
 import 'package:saham_teori/data.dart';
 import 'package:saham_teori/decision.dart';
+import 'package:saham_teori/keylevel.dart';
 import 'package:saham_teori/near.dart';
 import 'package:saham_teori/rsidiv.dart';
 import 'package:saham_teori/smc.dart';
@@ -230,6 +231,99 @@ void main() {
         final sm = analyzeSmc(out, live: out.last.c);
         expect(sm, isNotNull);
         expect(sm!.trendMajor, dir.toInt(), reason: 'arah $dir');
+      }
+    });
+  });
+
+  group('Fibonacci CB/DB & candle key level', () {
+    Candle k(int i, double o, double h, double l, double c) =>
+        Candle(DateTime(2026, 1, 1).add(Duration(minutes: 15 * i)), o, h, l, c, 100);
+
+    test('FibPlan bullish: retracement & ekstensi tafsiran 1', () {
+      final f = FibPlan(true, 'CB', 50, 100, 120);
+      expect(f.retr(0.5), closeTo(110, 1e-9));
+      expect(f.retr(0.236), closeTo(115.28, 1e-9));
+      expect(f.ext(1.618), closeTo(132.36, 1e-9));
+      expect(f.ext(2.618), closeTo(152.36, 1e-9));
+      expect(f.inEntry(112), isTrue);
+      expect(f.inEntry(118), isFalse);
+    });
+
+    test('FibPlan bearish: cermin', () {
+      final f = FibPlan(false, 'DB', 50, 100, 120);
+      expect(f.retr(0.5), closeTo(110, 1e-9));
+      expect(f.retr(0.236), closeTo(104.72, 1e-9));
+      expect(f.ext(1.618), closeTo(87.64, 1e-9));
+      expect(f.inEntry(106), isTrue);
+    });
+
+    test('DB bullish terdeteksi, dan gugur bila kaki dilanggar', () {
+      final out = <Candle>[];
+      for (var i = 0; i < 30; i++) {
+        out.add(k(i, 100, 100.6, 99.6, 100.2));
+      }
+      out.add(k(30, 100, 103, 98, 100)); // candle dominan
+      for (var i = 31; i < 34; i++) {
+        out.add(k(i, 100, 100.4, 99.8, 100.1)); // di dalam range
+      }
+      out.add(k(34, 100.2, 104.5, 100, 104)); // break close di atas
+      for (var i = 35; i < 45; i++) {
+        out.add(k(i, 104.1, 104.4, 104.0, 104.2));
+      }
+      final f = fibPlanOf(out, null);
+      expect(f, isNotNull);
+      expect(f!.kind, 'DB');
+      expect(f.bull, isTrue);
+      expect(f.idx, 34);
+      expect(f.lo, 98);
+      expect(f.hi, 104.5);
+      out.add(k(45, 104, 104.1, 97, 97.5)); // melanggar low kaki
+      expect(fibPlanOf(out, null), isNull);
+    });
+
+    test('keyLevelRead: urutan beli lengkap (tanpa break swing)', () {
+      final out = <Candle>[];
+      for (var i = 0; i < 25; i++) {
+        out.add(k(i, 110, 110.5, 109.5, 110.1));
+      }
+      out.addAll([
+        k(25, 104, 104.2, 101.8, 102),
+        k(26, 102, 102.2, 100.3, 100.5),
+        k(27, 100.5, 100.8, 99.5, 100.3),
+        k(28, 100.3, 100.6, 99.7, 100.25),
+        k(29, 100.3, 101.7, 100.2, 101.5),
+      ]);
+      final r = keyLevelRead(out, true, 99, 100.5);
+      expect(r, isNotNull);
+      expect(r!.shrink, isTrue);
+      expect(r.reject, isTrue);
+      expect(r.close, isTrue);
+      expect(r.brk, isFalse);
+    });
+
+    test('keyLevelRead: break swing minor terdeteksi; null bila jauh dari zona', () {
+      final out = <Candle>[];
+      for (var i = 0; i < 25; i++) {
+        out.add(k(i, 100, i == 17 ? 103 : 100.5, 99.5, 100));
+      }
+      out.add(k(25, 100, 104.2, 99.9, 104));
+      final r = keyLevelRead(out, true, 99, 100.4);
+      expect(r, isNotNull);
+      expect(r!.brk, isTrue);
+      expect(keyLevelRead(out, true, 50, 51), isNull);
+    });
+
+    test('invarian: jalan acak tidak melempar, jangkar valid', () {
+      for (var seed = 1; seed <= 40; seed++) {
+        final d = walk(200, seed: seed, drift: seed.isEven ? 0.05 : -0.05, vol: 1);
+        final sm = analyzeSmc(d, live: d.last.c);
+        final f = fibPlanOf(d, sm);
+        if (f != null) {
+          expect(f.hi, greaterThan(f.lo));
+          expect(f.idx, lessThan(d.length));
+        }
+        final r = keyLevelRead(d, true, d.last.l - 1, d.last.h + 1);
+        if (r != null) expect(r.count, inInclusiveRange(0, 4));
       }
     });
   });

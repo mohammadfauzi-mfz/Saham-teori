@@ -1,4 +1,5 @@
 import 'rsidiv.dart';
+import 'keylevel.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show FontFeature;
@@ -1477,6 +1478,20 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         ]));
   }
 
+  List<Widget> keyFibWidgets(Smc s, SmcSetup? su) {
+    final cl = closedOnly(data, interval, code);
+    final fp = fibPlanOf(cl, s);
+    final kr = su == null ? null : keyLevelRead(cl, su.buy, su.lo, su.hi);
+    final f = fp == null ? null : (fp.bull ? 'Beli' : 'Jual');
+    return [
+      if (fp != null)
+        Text(
+            'Fib ${fp.name} (${cl.length - 1 - fp.idx} candle lalu): Entry ${f0(fp.retr(0.236))}–${f0(fp.retr(0.5))}${fp.inEntry(s.price) ? ' (harga di zona)' : ''} • TP1 ${f0(fp.ext(1.618))} • TP2 ${f0(fp.ext(2.618))} • batal bila tembus ${f0(fp.bull ? fp.lo : fp.hi)} ($f)',
+            style: const TextStyle(fontSize: 13, color: Colors.purpleAccent)),
+      if (kr != null) Text(kr.text, style: TextStyle(fontSize: 12, color: kr.count >= 3 ? Colors.greenAccent : Colors.amber)),
+    ];
+  }
+
   Widget smcCard(Smc s) {
     final n = data.length;
     final price = s.price;
@@ -1528,6 +1543,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
           if (s.lvls.isNotEmpty)
             Text('Level: ${s.lvls.map((l) => '${l.tag} ${f0(l.p)}${l.swept ? ' (disapu)' : ''}').join(' • ')}', style: st),
           if (s.sweep != null) Text(s.sweep!, style: const TextStyle(fontSize: 13, color: Colors.amber)),
+          ...keyFibWidgets(s, su),
           const Divider(height: 18),
           if (su != null) ...[
             Text('Setup ${su.buy ? 'BUY' : 'SELL'} (${zoneName(su.ref, su.buy)} ${su.buy ? 'bullish' : 'bearish'})',
@@ -2091,6 +2107,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   smc: smc,
                   oSMC: oSMC,
                   oFib: oFib,
+                  fibPlan: (oFib && smc != null) ? fibPlanOf(closedOnly(data, interval, code), smc) : null,
                   oMoon: oMoon,
                   sr: sr,
                   cross: cross),
