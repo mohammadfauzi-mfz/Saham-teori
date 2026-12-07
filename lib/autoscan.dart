@@ -157,12 +157,12 @@ class AutoScan {
         final side = u.buy ? 'BUY' : 'SELL';
         String f(double x) => x.toStringAsFixed(dec);
         final dot = u.buy ? '🟢' : '🔴';
-        final plan = 'Entry ${f(u.entry)} • SL ${f(u.sl)} • TP1 ${f(u.tp1)} • TP2 ${f(u.tp2)} • RR 1:${u.rr.toStringAsFixed(1)}';
+        final plan = 'Entry ${f(u.entry)} • SL ${f(u.sl)} • TP ${f(u.tp1)} • RR 1:${u.rr.toStringAsFixed(1)}';
         final id = 4000 + (key.hashCode & 0xfff);
         final isNear = NearGate.near(live, u.lo, u.hi, sm.atr, lim);
         final cfD = Confirm.gate(u.buy, d, live); // + candle close searah (untuk SIAP)
         if (setupOn && st == null && isNear && (e.score ?? 0) >= minSc && e.status != 'PASAR TUTUP' && e.status != 'BENTROK HTF' && e.status != 'TAHAN: BERITA') {
-          await _show(id, '⏳ SETUP BARU $dot $side $code ${tfLabel(iv)} (skor ${e.score})', '$plan • ${u.buy ? 'Buy Limit' : 'Sell Limit'} • ${e.status}');
+          await _show(id, '⏳ SETUP BARU $dot $side $code ${tfLabel(iv)} (skor ${e.score})', '$plan • ${u.buy ? 'Buy Limit' : 'Sell Limit'}');
           seen[key] = ['new', nowMs];
         }
         // SIAP hanya dikirim bila lolos keputusan akhir (decide): sesi berpenalti, RR di bawah batas, atau skor < 55 = TUNGGU

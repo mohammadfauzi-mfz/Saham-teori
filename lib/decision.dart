@@ -55,7 +55,7 @@ Decision decide(SetupEval? e, SmcSetup? su, {FxSession? session, String? dayLimi
 /// SL/TP tidak digeser. Jarak > 1 ATR dari zona dianggap "sudah lari": hanya limit retest (angka 1 ATR = usulan sendiri, belum teruji).
 String entryPlanText(SmcSetup u, double live, double atr, String Function(double) f) {
   final minRr = Settings.style == 'scalp' ? 1.2 : 1.5;
-  final tail = 'SL ${f(u.sl)} • TP1 ${f(u.tp1)} • TP2 ${f(u.tp2)}';
+  final tail = 'SL ${f(u.sl)} • TP ${f(u.tp1)}';
   final away = u.buy ? live - u.hi : u.lo - live; // > 0: harga sudah di luar zona ke arah target
   if (atr <= 0 || away <= 0.1 * atr) return 'Entry ${f(u.entry)} • $tail • RR 1:${u.rr.toStringAsFixed(1)}';
   double rrAt(double e) {
@@ -64,8 +64,9 @@ String entryPlanText(SmcSetup u, double live, double atr, String Function(double
     return (!ok || risk <= 0) ? 0 : (u.tp1 - e).abs() / risk;
   }
   final mid = (u.entry + live) / 2;
-  final head = away > atr
-      ? 'Sudah lari ${(away / atr).toStringAsFixed(1)} ATR dari zona, tunggu retest'
-      : 'Pasar ${f(live)} RR 1:${rrAt(live).toStringAsFixed(1)}${rrAt(live) < minRr ? ' (kurang, jangan kejar)' : ''}';
-  return '$head • Limit retest ${f(mid)} RR 1:${rrAt(mid).toStringAsFixed(1)} • $tail';
+  final rm = rrAt(live);
+  final rl = rrAt(mid);
+  final retest = 'Retest ${f(mid)} (1:${rl.toStringAsFixed(1)})';
+  final head = away > atr ? 'Lari ${(away / atr).toStringAsFixed(1)} ATR • $retest' : 'Pasar ${f(live)} (1:${rm.toStringAsFixed(1)}${rm < minRr ? ' ⚠' : ''}) • $retest';
+  return '$head • $tail';
 }
