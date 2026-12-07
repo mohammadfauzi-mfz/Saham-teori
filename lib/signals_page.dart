@@ -116,12 +116,9 @@ class _SignalsPageState extends State<SignalsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return DefaultTabController(
-      length: 2,
-      child: Scaffold(
-      appBar: AppBar(title: const Text('Notifikasi Sinyal'), bottom: const TabBar(tabs: [Tab(text: 'Pengaturan'), Tab(text: 'Riwayat')])),
-      body: TabBarView(children: [
-      SafeArea(
+    return Scaffold(
+      appBar: AppBar(title: const Text('Notifikasi Sinyal')),
+      body: SafeArea(
         child: ListView(padding: const EdgeInsets.all(12), children: [
           SwitchListTile(
               contentPadding: EdgeInsets.zero,
@@ -385,8 +382,6 @@ class _SignalsPageState extends State<SignalsPage> {
               style: TextStyle(fontSize: 11, color: Colors.white38)),
         ]),
       ),
-      const SafeArea(child: NotifLogView()),
-      ]),
-    ));
+    );
   }
 }

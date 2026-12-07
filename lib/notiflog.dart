@@ -44,10 +44,10 @@ class NotifLog {
 class NotifLogView extends StatefulWidget {
   const NotifLogView({super.key});
   @override
-  State<NotifLogView> createState() => _NotifLogViewState();
+  State<NotifLogView> createState() => NotifLogViewState();
 }
 
-class _NotifLogViewState extends State<NotifLogView> {
+class NotifLogViewState extends State<NotifLogView> {
   List<Map<String, dynamic>> items = [];
   String filter = 'Semua';
   static const filters = ['Semua', 'SMC', 'Zona', 'Butterfly', 'Bollinger', 'Sinyal', 'Lainnya'];

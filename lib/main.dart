@@ -5,6 +5,7 @@ import 'info_page.dart';
 import 'lists_pages.dart';
 import 'monitor.dart';
 import 'notifier.dart';
+import 'notiflog.dart';
 import 'portfolio_page.dart';
 import 'store.dart';
 import 'ui.dart';
@@ -67,6 +68,8 @@ class _ShellState extends State<Shell> {
   final ak = GlobalKey<AnalysisPageState>();
   final wk = GlobalKey<WatchlistPageState>();
   final pk = GlobalKey<PortfolioPageState>();
+  final lk = GlobalKey<NotifLogViewState>();
+  int sub = 0; // sub-tab Watchlist: 0 = Watchlist, 1 = Portofolio
 
   @override
   void initState() {
@@ -86,8 +89,37 @@ class _ShellState extends State<Shell> {
     return Scaffold(
       body: IndexedStack(index: idx, children: [
         AnalysisPage(key: ak),
-        WatchlistPage(key: wk, onOpen: open),
-        PortfolioPage(key: pk, onOpen: open),
+        Column(children: [
+          Material(
+            color: Theme.of(context).colorScheme.surface,
+            child: SafeArea(
+              bottom: false,
+              child: SizedBox(
+                width: double.infinity,
+                child: SegmentedButton<int>(
+                  showSelectedIcon: false,
+                  segments: const [ButtonSegment(value: 0, label: Text('Watchlist')), ButtonSegment(value: 1, label: Text('Portofolio'))],
+                  selected: {sub},
+                  onSelectionChanged: (s) {
+                    setState(() => sub = s.first);
+                    if (sub == 0) wk.currentState?.refresh();
+                    if (sub == 1) pk.currentState?.refresh();
+                  },
+                ),
+              ),
+            ),
+          ),
+          Expanded(
+            child: IndexedStack(index: sub, children: [
+              WatchlistPage(key: wk, onOpen: open),
+              PortfolioPage(key: pk, onOpen: open),
+            ]),
+          ),
+        ]),
+        Scaffold(
+          appBar: AppBar(title: const Text('Riwayat notifikasi')),
+          body: SafeArea(child: NotifLogView(key: lk)),
+        ),
         ScreenerPage(onOpen: open),
         const InfoPage(),
       ]),
@@ -95,13 +127,14 @@ class _ShellState extends State<Shell> {
         selectedIndex: idx,
         onDestinationSelected: (i) {
           setState(() => idx = i);
-          if (i == 1) wk.currentState?.refresh();
-          if (i == 2) pk.currentState?.refresh();
+          if (i == 1 && sub == 0) wk.currentState?.refresh();
+          if (i == 1 && sub == 1) pk.currentState?.refresh();
+          if (i == 2) lk.currentState?.load();
         },
         destinations: const [
           NavigationDestination(icon: Icon(Icons.show_chart), label: 'Analisis'),
           NavigationDestination(icon: Icon(Icons.star), label: 'Watchlist'),
-          NavigationDestination(icon: Icon(Icons.account_balance_wallet), label: 'Portofolio'),
+          NavigationDestination(icon: Icon(Icons.history), label: 'Riwayat'),
           NavigationDestination(icon: Icon(Icons.search), label: 'Screener'),
           NavigationDestination(icon: Icon(Icons.menu_book), label: 'Teori'),
         ],
