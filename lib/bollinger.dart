@@ -146,16 +146,15 @@ BbResult? detectBb(List<Candle> d0) {
       if (!_expand(b, k)) return null;
       final fl = _flatRun(b, k - 2, atr);
       if (fl < bbMinFlat) return null;
-      var ext = buy ? double.infinity : -double.infinity;
-      for (var i = k - 2 - fl + 1; i <= k - 2; i++) {
-        ext = buy ? math.min(ext, d[i].l) : math.max(ext, d[i].h);
-      }
       final entry = d[k].c;
-      final sl = buy ? math.min(b.lo[k], ext) - 0.1 * atr : math.max(b.up[k], ext) + 0.1 * atr;
+      final sl = buy ? b.lo[k] - 0.1 * atr : b.up[k] + 0.1 * atr; // panduan: SL dekat band berlawanan
       final risk = (entry - sl).abs();
       if ((buy ? entry <= sl : entry >= sl) || risk > bbMaxRiskAtr * atr || risk < 0.3 * atr) return null;
       return BbSetup(2, buy, entry, sl, buy ? entry + risk : entry - risk, b.mid[k], d[k].t);
     }
+
+    // Momentum untuk Setup 3 (tren): dua close berturut-turut di luar band saat band mengembang, tanpa syarat konsolidasi datar.
+    bool momAt(int k) => k >= bbPeriod + 5 && outside(k) && outside(k - 1) && !outside(k - 2) && _expand(b, k);
 
     bool fresh(BbSetup s) {
       final risk = (s.entry - s.sl).abs();
@@ -192,8 +191,7 @@ BbResult? detectBb(List<Candle> d0) {
     // Setup 3: breakout (dalam 45 candle terakhir) lalu harga kembali menyentuh mid BB dan bertahan
     BbSetup? s3;
     for (var bi = n - 4; bi >= n - 45 && s3 == null; bi--) {
-      final br = s2At(bi);
-      if (br == null) continue;
+      if (!momAt(bi)) continue;
       for (final j in [n - 2, n - 3]) {
         if (j <= bi) continue;
         final touch = buy ? (d[j].l <= b.mid[j] && d[j].c >= b.mid[j]) : (d[j].h >= b.mid[j] && d[j].c <= b.mid[j]);
