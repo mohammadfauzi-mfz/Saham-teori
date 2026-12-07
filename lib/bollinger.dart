@@ -308,7 +308,7 @@ class Bband {
         await NotifLog.show(_np, 
             30000 + (k.hashCode & 0xfff),
             '📈 BOLLINGER ${s.name} ${s.buy ? '🟢 BUY' : '🔴 SELL'} $code ${tfLabel(iv0)}',
-            'Entry ${f(s.entry)} • SL ${f(s.sl)} • TP ${f(s.tp)}${s.kind == 1 ? ' (mid BB)' : ''} • RR 1:1 • BB ${r.state}. RR 1:1 butuh win rate > 50%; belum terbukti.',
+            'Entry ${f(s.entry)} • SL ${f(s.sl)} • TP ${f(s.tp)} • RR 1:1',
             const NotificationDetails(
                 android: AndroidNotificationDetails('bollinger', 'Setup Bollinger Band',
                     channelDescription: 'Setup Bollinger Band: pantulan sideways, breakout, pullback ke mid BB',

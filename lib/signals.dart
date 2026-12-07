@@ -146,7 +146,7 @@ class Signals {
         final defer = prev != null && cur != prev && cur != 'NETRAL' && !isNear;
         if (prev != null && cur != prev && cur != 'NETRAL' && isNear) {
           if (indOn) await _show(id++, r, '🔔 SINYAL INDIKATOR ${cur == 'BUY' ? '🟢' : '🔴'} $cur ${r.code} ${tfLabel(r.iv)}',
-              '${(cur == 'BUY' ? x.buyPlan : x.sellPlan).isEmpty ? 'Entry: tidak ada rekomendasi' : (cur == 'BUY' ? x.buyPlan : x.sellPlan)} • ${cur == 'BUY' ? x.bull : x.bearN}/${x.total} teori (${(cur == 'BUY' ? x.bull : x.bearN) / x.total >= 0.6 ? 'Kuat' : 'Netral'}) • sebelumnya $prev');
+              '${(cur == 'BUY' ? x.buyPlan : x.sellPlan).isEmpty ? 'Entry: tidak ada rekomendasi' : (cur == 'BUY' ? x.buyPlan : x.sellPlan)} • ${cur == 'BUY' ? x.bull : x.bearN}/${x.total} teori');
         }
         if (!defer) state[r.key] = cur;
         if (r.smc && smcOn) {
@@ -160,7 +160,10 @@ class Signals {
           if (!state.containsKey(sk)) {
             state[sk] = x.smcKey;
             state[tk] = nowMs;
-          } else if (x.smcKey.isNotEmpty && (x.smcKey != prevS || nowMs - lastT > 3 * 3600 * 1000)) {
+          } else if (x.smcKey.isNotEmpty &&
+              (x.smcKey != prevS || nowMs - lastT > 3 * 3600 * 1000) &&
+              // pendinginan: arah sama dengan SIAP terakhir dalam 3 candle = bukan SIAP baru (mis. harga menembus zona demi zona)
+              !(prevS.isNotEmpty && prevS[0] == x.smcKey[0] && nowMs - lastT < 3 * ivDur(r.iv).inMilliseconds)) {
             await _show(id++, r, '✅ SIAP ${x.smcKey.startsWith('B') ? '🟢 BUY' : '🔴 SELL'} ${r.code} ${tfLabel(r.iv)}', x.smcText);
             state[sk] = x.smcKey;
             state[tk] = nowMs;

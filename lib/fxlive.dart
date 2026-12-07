@@ -225,7 +225,11 @@ class _FxOverlayState extends State<FxOverlay> {
   /// SIAP dari jendela melayang memakai gerbang yang sama dengan notifikasi latar belakang:
   /// saklar SIAP, skor minimal, keputusan akhir, jarak ke zona, konfirmasi searah (TF ini dan TF kecil),
   /// serta pendinginan 3 candle per arah agar tidak beruntun saat harga menembus zona demi zona.
+  bool _siapBusy = false; // cegah dua pemeriksaan SIAP berjalan bersamaan (bisa kembar)
+
   Future<void> _maybeAlertSiap(String c, String i0, SetupEval e, List<Candle> nd, Smc sm) async {
+    if (_siapBusy) return;
+    _siapBusy = true;
     try {
       final u = sm.setup;
       if (u == null || e.status != 'SIAP') return;
@@ -244,7 +248,10 @@ class _FxOverlayState extends State<FxOverlay> {
       if (last != null && now - last < ivDur(i0).inMilliseconds * 3) return;
       _siapAt[key] = now;
       await _alertSiap(c, i0, e, u, live, sm.atr);
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      _siapBusy = false;
+    }
   }
 
   Future<void> _alertSiap(String c, String i0, SetupEval e, SmcSetup u, double live, double atr) async {

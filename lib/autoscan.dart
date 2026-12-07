@@ -167,10 +167,14 @@ class AutoScan {
         }
         // SIAP hanya dikirim bila lolos keputusan akhir (decide): sesi berpenalti, RR di bawah batas, atau skor < 55 = TUNGGU
         final go = decide(e, u, session: hasFxSessions(code) ? fxSession(code, DateTime.now()) : null).level == 2;
-        if (siapOn && e.status == 'SIAP' && go && cfD == null && (e.score ?? 0) >= minSc && isNear && st != 'siap' && !smcRules.contains('$code|$iv')) {
+        final cdk = 'cd|$code|$iv|${u.buy ? 'B' : 'S'}'; // pendinginan SIAP searah: 3 candle (harga menembus zona demi zona bukan SIAP baru)
+        final cdv = seen[cdk];
+        final cool = cdv is List && nowMs - (cdv[1] as num) < 3 * ivDur(iv).inMilliseconds;
+        if (siapOn && !cool && e.status == 'SIAP' && go && cfD == null && (e.score ?? 0) >= minSc && isNear && st != 'siap' && !smcRules.contains('$code|$iv')) {
           if (await ltfGate(code, iv, u.buy, live) == null) {
             await _show(id + 5000, '✅ SIAP $dot $side $code ${tfLabel(iv)}', entryPlanText(u, live, sm.atr, f));
             seen[key] = ['siap', nowMs];
+            seen[cdk] = ['cd', nowMs];
           }
         }
       } catch (e) {

@@ -248,7 +248,7 @@ class ZoneAlert {
         await NotifLog.show(_np, 
             7000 + (k.hashCode & 0xfff),
             '📍 ZONA ${z.buy ? 'BELI' : 'JUAL'} ${z.label.toUpperCase()} ${z.buy ? '🟢' : '🔴'} $code ${tfLabel(iv)}${c?.conf == true ? ' • TERKONFIRMASI' : (z.touched ? '' : ' • mendekati')}',
-            'Zona ${f(z.lo)}–${f(z.hi)} • Ideal ${f(z.ideal)} • SL ${f(z.stop)} • TP1 ${f(z.t1)} • TP2 ${f(z.t2)} • ${z.score}/${z.total}${c == null || c.tags.isEmpty ? '' : ' • ${c.tags}'}',
+            '${f(z.lo)}–${f(z.hi)} • Entry ${f(z.ideal)} • SL ${f(z.stop)} • TP ${f(z.t1)} • ${z.score}/${z.total}',
             const NotificationDetails(
                 android: AndroidNotificationDetails('zone_touch', 'Zona beli/jual tersentuh',
                     channelDescription: 'Harga menyentuh zona beli/jual dari Rekomendasi & zona',
