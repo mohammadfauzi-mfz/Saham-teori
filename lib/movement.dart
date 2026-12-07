@@ -105,7 +105,7 @@ class Movement {
           }
           final dec = decFor(code);
           await NotifLog.show(_np, 
-              13000 + (code.hashCode & 0xfff),
+              40000 + (code.hashCode & 0xfff),
               '⚠️ $code ${r.chg < 0 ? 'TURUN' : 'NAIK'} ${r.chg.abs().toStringAsFixed(1)}% (24 jam)',
               'Harga ${d.last.c.toStringAsFixed(dec)} dari ${r.ref.toStringAsFixed(dec)} • ambang ${th.toStringAsFixed(th == th.roundToDouble() ? 0 : 1)}%. '
                   'Pergerakan ekstrem: cek berita dan jangan memaksa entry.',

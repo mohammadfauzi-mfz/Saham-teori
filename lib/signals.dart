@@ -151,11 +151,20 @@ class Signals {
         if (!defer) state[r.key] = cur;
         if (r.smc && smcOn) {
           final sk = 'smc:${r.key}';
+          // sk = kunci SIAP yang TERAKHIR diberitahukan (tidak dikosongkan saat gerbang konfirmasi sesaat menahan,
+          // agar SIAP yang sama tidak diumumkan berulang); diumumkan lagi bila kunci berganti atau lewat 3 jam.
           final prevS = state[sk] as String? ?? '';
-          if (x.smcKey.isNotEmpty && x.smcKey != prevS && state.containsKey(sk)) {
+          final tk = 'smcT:${r.key}';
+          final nowMs = DateTime.now().millisecondsSinceEpoch;
+          final lastT = (state[tk] as num?)?.toInt() ?? 0;
+          if (!state.containsKey(sk)) {
+            state[sk] = x.smcKey;
+            state[tk] = nowMs;
+          } else if (x.smcKey.isNotEmpty && (x.smcKey != prevS || nowMs - lastT > 3 * 3600 * 1000)) {
             await _show(id++, r, '✅ SIAP ${x.smcKey.startsWith('B') ? '🟢 BUY' : '🔴 SELL'} ${r.code} ${tfLabel(r.iv)}', x.smcText);
+            state[sk] = x.smcKey;
+            state[tk] = nowMs;
           }
-          state[sk] = x.smcKey;
         }
       } catch (_) {}
     }

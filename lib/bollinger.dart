@@ -280,7 +280,7 @@ class Bband {
           } catch (_) {}
         }
         await NotifLog.show(_np, 
-            14000 + (k.hashCode & 0xfff),
+            30000 + (k.hashCode & 0xfff),
             '📈 BOLLINGER ${s.name} ${s.buy ? '🟢 BUY' : '🔴 SELL'} $code ${tfLabel(iv0)}',
             'Entry ${f(s.entry)} • SL ${f(s.sl)} • TP ${f(s.tp)}${s.kind == 1 ? ' (mid BB)' : ''} • RR 1:1 • BB ${r.state}. RR 1:1 butuh win rate > 50%; belum terbukti.',
             const NotificationDetails(
