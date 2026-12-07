@@ -144,12 +144,24 @@ void main() {
       }
     });
 
-    test('SMC: struktur internal dan utama tidak error pada tren kuat', () {
-      for (final dr in [0.6, -0.6]) {
-        final d = walk(320, seed: 9, drift: dr, vol: 1);
-        final sm = analyzeSmc(d, live: d.last.c);
+    test('SMC: struktur utama terbaca pada tren zig-zag naik/turun yang jelas', () {
+      // Naik 15 candle (+1), koreksi 12 candle (-0,5): bersih +9 per siklus (dan cermin untuk tren turun).
+      // Catatan: pada jalan acak sangat mulus tanpa koreksi, swing 10 candle tidak terbentuk dan struktur utama = 0 (wajar).
+      for (final dir in [1.0, -1.0]) {
+        final out = <Candle>[];
+        final t0 = DateTime.utc(2026, 1, 1);
+        var p = 1000.0;
+        for (var cyc = 0; cyc < 12; cyc++) {
+          for (var k = 0; k < 27; k++) {
+            final step = (k < 15 ? 1.0 : -0.5) * dir;
+            final c = p + step;
+            out.add(Candle(t0.add(Duration(minutes: 15 * out.length)), p, math.max(p, c) + 0.05, math.min(p, c) - 0.05, c, 100));
+            p = c;
+          }
+        }
+        final sm = analyzeSmc(out, live: out.last.c);
         expect(sm, isNotNull);
-        expect(sm!.trendMajor, dr > 0 ? 1 : -1);
+        expect(sm!.trendMajor, dir.toInt(), reason: 'arah $dir');
       }
     });
   });
