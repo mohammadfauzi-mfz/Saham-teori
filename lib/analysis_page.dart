@@ -67,6 +67,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   int _pinchBase = 120;
   bool pinching = false;
   bool klasik = false; // mode Klasik: hanya MA5/MA20, Bollinger, ADX(+DI/−DI), RSI
+  Set<int> maSel = {5, 10, 20, 50, 200}; // periode MA yang ditampilkan (disimpan di 'ui_ma')
   bool oMA = true, oBB = true, oSR = true, oSMC = true, oFib = false, oMoon = false;
   Smc? smc;
   Butterfly? bfly;
@@ -105,6 +106,13 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     super.initState();
     WidgetSync.pinned().then((v) {
       if (mounted) setState(() => wgPin = v);
+    });
+    SharedPreferences.getInstance().then((p) {
+      final s = p.getString('ui_ma');
+      if (s != null && mounted) {
+        final m = s.split(',').map(int.tryParse).whereType<int>().where((e) => const [5, 10, 20, 50, 200].contains(e)).toSet();
+        setState(() => maSel = m);
+      }
     });
     SharedPreferences.getInstance().then((p) {
       final v = p.getDouble('ui_charth');
@@ -2069,7 +2077,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
             onPressed: () => zoom(0.7),
             icon: const Icon(Icons.zoom_in)),
       ]),
-      const Text('Geser kiri/kanan • cubit 2 jari untuk zoom • ketuk candle untuk crosshair • MA5 cyan, MA10 pink, MA20 kuning, MA50 biru, MA200 oranye',
+      Text('Geser kiri/kanan • cubit 2 jari untuk zoom • ketuk candle untuk crosshair${oMA ? ' • ${[for (final e in const {5: 'MA5 cyan', 10: 'MA10 pink', 20: 'MA20 kuning', 50: 'MA50 biru', 200: 'MA200 oranye'}.entries) if (maSel.contains(e.key)) e.value].join(', ')}' : ''}',
           style: TextStyle(fontSize: 10, color: Colors.white38)),
       LayoutBuilder(builder: (ctx, cons) {
         chartW = cons.maxWidth;
@@ -2102,6 +2110,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   reco: cur,
                   zoneLabel: (fx && short) ? 'Zona jual' : 'Zona beli',
                   oMA: oMA,
+                  maSel: maSel,
                   maFast: klasik,
                   oBB: oBB,
                   oSR: oSR,
@@ -2577,6 +2586,16 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   fc('ADX/DMI', pADX, (v) => pADX = v),
                   fc('AO', pAO, (v) => pAO = v),
                 ]),
+                if (oMA)
+                  Wrap(spacing: 6, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
+                    const Text('MA:', style: TextStyle(fontSize: 12, color: kMuted)),
+                    for (final m in const [5, 10, 20, 50, 200])
+                      fc('$m', maSel.contains(m), (v) {
+                        v ? maSel.add(m) : maSel.remove(m);
+                        final s = (maSel.toList()..sort()).join(',');
+                        SharedPreferences.getInstance().then((p) => p.setString('ui_ma', s));
+                      }),
+                  ]),
                 const SizedBox(height: 6),
                 chartArea(i),
               ]),

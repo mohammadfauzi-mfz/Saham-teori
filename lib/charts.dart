@@ -86,6 +86,7 @@ class PricePainter extends CustomPainter {
   final int count, offset;
   final Reco? reco;
   final bool oMA, oBB, oSR;
+  final Set<int> maSel; // periode MA yang digambar (5/10/20/50/200)
   final bool maFast; // true: hanya MA5 & MA20 (mode Klasik)
   final List<double> sr;
   final int? cross;
@@ -100,6 +101,7 @@ class PricePainter extends CustomPainter {
       required this.offset,
       this.reco,
       this.oMA = true,
+      this.maSel = const {5, 10, 20, 50, 200},
       this.maFast = false,
       this.oBB = true,
       this.oSR = true,
@@ -286,13 +288,12 @@ class PricePainter extends CustomPainter {
           p);
     }
     if (oMA) {
-      _line(canvas, ind.ma5, lo, hi, x, y, Colors.cyanAccent);
-      _line(canvas, ind.ma10, lo, hi, x, y, Colors.pinkAccent);
-      _line(canvas, ind.ma20, lo, hi, x, y, Colors.amber);
-      if (!maFast) {
-        _line(canvas, ind.ma50, lo, hi, x, y, Colors.lightBlueAccent);
-        _line(canvas, ind.ma200, lo, hi, x, y, Colors.orangeAccent);
-      }
+      bool want(int p) => maSel.contains(p) && (!maFast || p == 5 || p == 20); // mode Klasik: hanya MA5/MA20
+      if (want(5)) _line(canvas, ind.ma5, lo, hi, x, y, Colors.cyanAccent);
+      if (want(10)) _line(canvas, ind.ma10, lo, hi, x, y, Colors.pinkAccent);
+      if (want(20)) _line(canvas, ind.ma20, lo, hi, x, y, Colors.amber);
+      if (want(50)) _line(canvas, ind.ma50, lo, hi, x, y, Colors.lightBlueAccent);
+      if (want(200)) _line(canvas, ind.ma200, lo, hi, x, y, Colors.orangeAccent);
     }
     for (final idx in {lo, (lo + hi) ~/ 2, hi - 1}) {
       _txt(canvas, fd(d[idx].t), Offset(math.max(0, x(idx) - 20), size.height - 12));
