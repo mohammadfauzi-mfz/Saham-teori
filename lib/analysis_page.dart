@@ -1407,6 +1407,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       Text('BB ${r.state}${r.flatLen > 0 ? ' • sideways ${r.flatLen} candle' : ''}', style: const TextStyle(fontWeight: FontWeight.bold)),
       Text('Top ${f(r.up)} • Mid ${f(r.mid)} • Low ${f(r.lo)} • ${r.widthText}',
           style: const TextStyle(fontSize: 12)),
+      Text(r.sideText, style: const TextStyle(fontSize: 12)),
     ];
     if (r.setups.isEmpty) {
       rows.add(const Padding(

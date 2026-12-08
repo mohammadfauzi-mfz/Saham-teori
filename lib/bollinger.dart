@@ -1,3 +1,4 @@
+import 'aodiv.dart';
 import 'confirm.dart';
 import 'notiflog.dart';
 import 'dart:convert';
@@ -62,13 +63,13 @@ double _atrAt(List<Candle> d, int e) {
 }
 
 class BbSetup {
-  final int kind; // 1 = pantulan sideways, 2 = breakout, 3 = pullback ke mid BB
+  final int kind; // 1 = pantulan sideways, 2 = breakout, 3 = pullback ke mid BB, 4 = divergence AO 3 titik + close melewati mid BB, 5 = divergence AO 2 titik + dua close di luar band
   final bool buy;
   final double entry, sl, tp, mid;
   final DateTime t; // waktu candle sinyal
   BbSetup(this.kind, this.buy, this.entry, this.sl, this.tp, this.mid, this.t);
   double get rr => (tp - entry).abs() / (entry - sl).abs();
-  String get name => const {1: 'S1 Pantulan sideways', 2: 'S2 Breakout', 3: 'S3 Pullback mid BB'}[kind]!;
+  String get name => const {1: 'S1 Pantulan sideways', 2: 'S2 Breakout', 3: 'S3 Pullback mid BB', 4: 'S4 Div AO 3T + Mid BB', 5: 'S5 Div AO 2T + breakout'}[kind]!;
   String key(String code, String iv) => 'bb|$code|$iv|$kind|${buy ? 'B' : 'S'}|${t.millisecondsSinceEpoch}';
 }
 
@@ -80,8 +81,10 @@ class BbResult {
   final List<BbSetup> setups;
   final double rank; // persentil lebar sekarang di antara 100 candle terakhir (0-100)
   final double fromMin; // lebar candle close terakhir vs lebar terkecil 5 candle close sebelumnya (%)
+  final bool above; // close terakhir di atas Mid BB (pemisah tren menurut modul)
   BbResult(this.state, this.widthRatio, this.flatLen, this.mid, this.up, this.lo, this.setups,
-      {this.rank = 0, this.fromMin = 0});
+      {this.rank = 0, this.fromMin = 0, this.above = true});
+  String get sideText => 'close ${above ? 'di atas' : 'di bawah'} Mid BB (konteks ${above ? 'bullish' : 'bearish'} relatif)';
   /// Ringkasan lebar: rasio ke rata-rata, persentil, dan arah (melebar/menyempit).
   String get widthText =>
       'lebar ${(widthRatio * 100).toStringAsFixed(0)}% rata-rata • persentil ${rank.toStringAsFixed(0)} • '
@@ -136,6 +139,7 @@ BbResult? detectBb(List<Candle> d0) {
   final expNow = fromMin >= bbExpandPct && _ok(b.w[cl - 1]) && b.w[cl] > b.w[cl - 1];
   final run = flatNow ? _flatRun(b, n - 1, atr) : 0;
   final out = <BbSetup>[];
+  final ao = aoCalc(d);
 
   for (final buy in [true, false]) {
     bool outside(int i) => buy ? d[i].c > b.up[i] : d[i].c < b.lo[i];
@@ -222,11 +226,43 @@ BbResult? detectBb(List<Candle> d0) {
       }
     }
     if (s3 != null) out.add(s3);
+    // Setup 4 (modul): divergence AO 3 titik, lalu candle close melewati Mid BB (cross). SL di luar swing terakhir, RR 1:1.
+    for (final k in [n - 2, n - 3]) {
+      if (k < 40 || !_ok(b.mid[k]) || !_ok(b.mid[k - 1])) continue;
+      final cross = buy ? (d[k].c > b.mid[k] && d[k - 1].c <= b.mid[k - 1]) : (d[k].c < b.mid[k] && d[k - 1].c >= b.mid[k - 1]);
+      if (!cross) continue;
+      final dv = aoDivergence(d, buy, 3, end: k, ao: ao);
+      if (dv == null) continue;
+      final entry = d[k].c;
+      final sl = buy ? dv.price.last - 0.1 * atr : dv.price.last + 0.1 * atr;
+      final risk = (entry - sl).abs();
+      if ((buy ? entry <= sl : entry >= sl) || risk > bbMaxRiskAtr * atr || risk < 0.3 * atr) continue;
+      final s = BbSetup(4, buy, entry, sl, buy ? entry + risk : entry - risk, b.mid[k], d[k].t);
+      if (fresh(s)) {
+        out.add(s);
+        break;
+      }
+    }
+    // Setup 5 (modul): divergence AO 2 titik terbentuk SEBELUM dua candle close di luar band yang mengembang searah. SL dekat band berlawanan seperti S2.
+    for (final k in [n - 2, n - 3]) {
+      if (!momAt(k)) continue;
+      final dv = aoDivergence(d, buy, 2, end: k - 2, ao: ao);
+      if (dv == null) continue;
+      final entry = d[k].c;
+      final sl = buy ? b.lo[k] - 0.1 * atr : b.up[k] + 0.1 * atr;
+      final risk = (entry - sl).abs();
+      if ((buy ? entry <= sl : entry >= sl) || risk > bbMaxRiskAtr * atr || risk < 0.3 * atr) continue;
+      final s = BbSetup(5, buy, entry, sl, buy ? entry + risk : entry - risk, b.mid[k], d[k].t);
+      if (fresh(s)) {
+        out.add(s);
+        break;
+      }
+    }
   }
   final aw = _avgW(b, cl);
   return BbResult(flatNow ? 'DATAR (sideways)' : (expNow ? 'MENGEMBANG (trending)' : 'NETRAL'), aw > 0 ? b.w[cl] / aw : 0, run, b.mid[cl],
       b.up[cl], b.lo[cl], out,
-      rank: _rank(b, cl), fromMin: fromMin);
+      rank: _rank(b, cl), fromMin: fromMin, above: d[cl].c >= b.mid[cl]);
 }
 
 double _rank(BbData b, int i) {

@@ -151,6 +151,8 @@ class _ForwardPageState extends State<ForwardPage> {
       ['bb_s1', 'S1 Pantulan sideways'],
       ['bb_s2', 'S2 Breakout'],
       ['bb_s3', 'S3 Pullback ke mid BB'],
+      ['bb_s4', 'S4 Div AO 3T + Mid BB'],
+      ['bb_s5', 'S5 Div AO 2T + breakout'],
       ['bb_buy', 'BUY'],
       ['bb_sell', 'SELL'],
     ];

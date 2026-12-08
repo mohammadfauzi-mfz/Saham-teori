@@ -5,6 +5,8 @@ import 'package:saham_teori/confirm.dart';
 import 'package:saham_teori/data.dart';
 import 'package:saham_teori/decision.dart';
 import 'package:saham_teori/keylevel.dart';
+import 'package:saham_teori/aodiv.dart';
+import 'package:saham_teori/bollinger.dart';
 import 'package:saham_teori/near.dart';
 import 'package:saham_teori/rsidiv.dart';
 import 'package:saham_teori/smc.dart';
@@ -324,6 +326,91 @@ void main() {
         }
         final r = keyLevelRead(d, true, d.last.l - 1, d.last.h + 1);
         if (r != null) expect(r.count, inInclusiveRange(0, 4));
+      }
+    });
+  });
+
+  group('Divergence AO & setup Bollinger S4/S5', () {
+    Candle k(int i, double l, double h) => Candle(DateTime(2026, 1, 1).add(Duration(minutes: 15 * i)), 100, h, l, 100, 100);
+
+    // 105 candle datar (l=99, h=101) dengan tiga swing low di 60, 75, 90 dan AO buatan sendiri
+    List<Candle> lows(List<double> sw, {double? extra}) {
+      final d = [for (var i = 0; i < 105; i++) k(i, 99, 101)];
+      for (var q = 0; q < 3; q++) {
+        d[60 + 15 * q] = k(60 + 15 * q, sw[q], 101);
+      }
+      if (extra != null) d[103] = k(103, extra, 101);
+      return d;
+    }
+
+    List<double> aoOf(List<double> v) {
+      final a = List<double>.filled(105, -1);
+      for (var q = 0; q < 3; q++) {
+        a[60 + 15 * q] = v[q];
+      }
+      return a;
+    }
+
+    test('aoCalc: NaN awal, nol pada harga datar', () {
+      final d = [for (var i = 0; i < 60; i++) k(i, 99, 101)];
+      final a = aoCalc(d);
+      expect(a[32].isNaN, isTrue);
+      expect(a[33], closeTo(0, 1e-9));
+      expect(a[59], closeTo(0, 1e-9));
+    });
+
+    test('divergence positif 3 titik dan 2 titik', () {
+      final d = lows([95, 94, 93]);
+      final a = aoOf([-5, -4, -3]);
+      final r3 = aoDivergence(d, true, 3, ao: a);
+      expect(r3, isNotNull);
+      expect(r3!.idx, [60, 75, 90]);
+      final r2 = aoDivergence(d, true, 2, ao: a);
+      expect(r2!.idx, [75, 90]);
+    });
+
+    test('AO membuat lower low juga: bukan divergence', () {
+      final d = lows([95, 94, 93]);
+      expect(aoDivergence(d, true, 3, ao: aoOf([-5, -4, -6])), isNull);
+      expect(aoDivergence(d, true, 2, ao: aoOf([-5, -4, -6])), isNull);
+    });
+
+    test('swing terakhir dilanggar harga: gugur', () {
+      final d = lows([95, 94, 93], extra: 92);
+      expect(aoDivergence(d, true, 3, ao: aoOf([-5, -4, -3])), isNull);
+    });
+
+    test('divergence negatif (cermin)', () {
+      final d = [for (var i = 0; i < 105; i++) k(i, 99, 101)];
+      final hs = [105.0, 106.0, 107.0];
+      for (var q = 0; q < 3; q++) {
+        d[60 + 15 * q] = k(60 + 15 * q, 99, hs[q]);
+      }
+      final a = List<double>.filled(105, 1);
+      final av = [5.0, 4.0, 3.0];
+      for (var q = 0; q < 3; q++) {
+        a[60 + 15 * q] = av[q];
+      }
+      final r = aoDivergence(d, false, 3, ao: a);
+      expect(r, isNotNull);
+      expect(r!.bull, isFalse);
+    });
+
+    test('invarian detectBb: sisi entry/SL/TP benar dan jenis 1-5', () {
+      for (var seed = 1; seed <= 40; seed++) {
+        final d = walk(320, seed: seed, drift: seed.isEven ? 0.08 : -0.08, vol: 1);
+        final r = detectBb(d);
+        if (r == null) continue;
+        for (final s in r.setups) {
+          expect(s.kind, inInclusiveRange(1, 5));
+          if (s.buy) {
+            expect(s.sl, lessThan(s.entry));
+            expect(s.tp, greaterThan(s.entry));
+          } else {
+            expect(s.sl, greaterThan(s.entry));
+            expect(s.tp, lessThan(s.entry));
+          }
+        }
       }
     });
   });
