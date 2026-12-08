@@ -295,6 +295,7 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
   final u = sm.setup;
   final mc = marketContext(code, d, iv);
   final htf = <HtfTrend>[];
+  var htfFail = false; // pengambilan TF besar gagal: bukan "tanpa TF besar", jangan diberi bonus
   for (final h in _htfFor(iv)) {
     final hk = '$code|$h';
     if (_fresh(_htfC[hk])) {
@@ -319,7 +320,9 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
       final ht = HtfTrend(h, analyzeSmc(c)?.trend ?? 0, ema, rg);
       _htfC[hk] = [DateTime.now(), ht];
       htf.add(ht);
-    } catch (_) {}
+    } catch (_) {
+      htfFail = true;
+    }
   }
   if (u == null) {
     return SetupEval(mc.closed ? 'PASAR TUTUP' : 'TIDAK ADA SETUP', null, [], mc.notes, htf, null, null);
@@ -327,6 +330,7 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
   final dir = u.buy ? 1 : -1;
   String? ltfIv = _ltfFor(iv);
   bool? ltf;
+  var ltfFail = false; // pengambilan TF kecil gagal: tahan SIAP, tanpa bonus
   if (ltfIv != null) {
     try {
       final lk = '$code|$ltfIv';
@@ -358,6 +362,7 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
       ltf = s != null && j0 >= 0 && s.breaks.any((b) => b.choch && b.bull == u.buy && b.to >= j0);
     } catch (_) {
       ltfIv = null;
+      ltfFail = true;
     }
   }
   // skor 0-100
@@ -398,7 +403,7 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
     sc += 10;
     parts.add('Ada sweep likuiditas searah +10');
   }
-  if (htf.isEmpty) {
+  if (htf.isEmpty && !htfFail) {
     sc += 12;
     parts.add('Tanpa timeframe besar +12');
   } else {
@@ -432,7 +437,7 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
   if (ltf == true) {
     sc += 15;
     parts.add('MSS konfirmasi ${tfLabel(ltfIv!)} +15');
-  } else if (ltf == null && u.inZone) {
+  } else if (ltf == null && u.inZone && !ltfFail) {
     sc += 8;
     parts.add('Di zona (tanpa timeframe kecil) +8');
   }
@@ -506,12 +511,13 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
     st = 'BENTROK HTF';
   } else if (!u.inZone) {
     st = 'MENUNGGU ZONA';
-  } else if (ltf == false) {
-    st = 'TUNGGU KONFIRMASI';
+  } else if (ltf == false || ltfFail || htfFail) {
+    st = 'TUNGGU KONFIRMASI'; // data konfirmasi belum terambil = belum terkonfirmasi (bukan lolos)
   } else {
     st = 'SIAP';
   }
   final notes = [...mc.notes];
+  if (ltfFail || htfFail) notes.insert(0, 'Data timeframe ${ltfFail ? 'kecil' : 'besar'} belum terambil: konfirmasi ditahan sampai data tersedia.');
   if (sm.trendMajor == -dir) notes.insert(0, 'Melawan struktur utama TF ini (swing 10 candle): gerakan ini dianggap koreksi minor sampai ada bukti bias berubah; ikut dihitung dalam BENTROK HTF.');
   if (invNew) notes.insert(0, 'IFVG baru terbentuk searah setup (inversion di ≤3 candle terakhir): pemicu entry ala ICT. Tetap pakai SL dan cek checklist.');
   if (hrlr && !invNew && u.ref != 'IFVG') notes.insert(0, 'HRLR: ada $blockers zona lawan di jalur menuju TP1. Menurut video ICT, setup searah jalur seperti ini sebaiknya menunggu inversion dulu (IFVG searah). Heuristik, dicatat di Uji maju sebagai faktor "hrlr".');

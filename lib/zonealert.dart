@@ -218,6 +218,7 @@ class ZoneAlert {
       // konfirmasi searah: tahan bila momentum kuat melawan arah zona; zona yang sudah tersentuh juga butuh candle close searah
       final lp = (recent != null && recent.isNotEmpty) ? recent.last.c : d0.last.c;
       if (!z.touched) return true; // zona "mendekati" = pra-peringatan, tanpa gerbang momentum
+      if (!NearGate.near(lp, z.lo, z.hi, atr, lim)) return false; // sudah tersentuh tetapi harga kini lari jauh dari zona: entry tak relevan
       return Confirm.gate(z.buy, d0, lp) == null;
     }).toList();
     // konfirmasi dari candle terbaru di TF yang lebih kecil
@@ -239,8 +240,7 @@ class ZoneAlert {
       final c = cx[z];
       final k = '$code|$iv|${z.buy ? 'B' : 'S'}${c?.conf == true ? '|C' : ''}'; // konfirmasi baru memicu notifikasi kedua
       if (seen.containsKey(k)) continue;
-      seen[k] = now;
-      fired = true;
+      final lpNow = (recent != null && recent.isNotEmpty) ? recent.last.c : d0.last.c;
       final dec = decFor(code);
       String f(double v) => v.toStringAsFixed(dec);
       try {
@@ -248,12 +248,14 @@ class ZoneAlert {
         await NotifLog.show(_np, 
             7000 + (k.hashCode & 0xfff),
             '📍 ZONA ${z.buy ? 'BELI' : 'JUAL'} ${z.label.toUpperCase()} ${z.buy ? '🟢' : '🔴'} $code ${tfLabel(iv)}${c?.conf == true ? ' • TERKONFIRMASI' : (z.touched ? '' : ' • mendekati')}',
-            '${f(z.lo)}–${f(z.hi)} • Entry ${f(z.ideal)} • SL ${f(z.stop)} • TP ${f(z.t1)} • ${z.score}/${z.total}',
+            '${f(z.lo)}–${f(z.hi)} • Entry ${f(z.ideal)} • SL ${f(z.stop)} • TP ${f(z.t1)} • ${z.score}/${z.total}${z.touched ? ' • kini ${f(lpNow)}' : ''}',
             const NotificationDetails(
                 android: AndroidNotificationDetails('zone_touch', 'Zona beli/jual tersentuh',
                     channelDescription: 'Harga menyentuh zona beli/jual dari Rekomendasi & zona',
                     importance: Importance.high,
                     priority: Priority.high)));
+        seen[k] = now; // dianggap terkirim hanya bila pemanggilan berhasil (gagal = dicoba lagi di pindai berikutnya)
+        fired = true;
       } catch (_) {}
     }
     if (fired && live) {

@@ -11,6 +11,7 @@ import 'harmonic.dart';
 import 'news.dart';
 import 'movement.dart';
 import 'near.dart';
+import 'journal.dart';
 import 'mtf.dart';
 import 'position.dart';
 import 'session.dart';
@@ -138,7 +139,7 @@ class AutoScan {
         final e = await evaluateSetup(code, iv, d, sm);
         {
           final dist = live < u.lo ? u.lo - live : (live > u.hi ? live - u.hi : 0.0);
-          final dd = decide(e, u, session: hasFxSessions(code) ? fxSession(code, DateTime.now()) : null);
+          final dd = decide(e, u, session: hasFxSessions(code) ? fxSession(code, DateTime.now()) : null, dayLimit: await Journal.dailyLimit());
           final why = <String>[];
           if ((e.score ?? 0) < minSc) why.add('skor ${e.score} < minimal $minSc');
           if (e.status != 'SIAP') why.add('status ${e.status}');
@@ -166,7 +167,7 @@ class AutoScan {
           seen[key] = ['new', nowMs];
         }
         // SIAP hanya dikirim bila lolos keputusan akhir (decide): sesi berpenalti, RR di bawah batas, atau skor < 55 = TUNGGU
-        final go = decide(e, u, session: hasFxSessions(code) ? fxSession(code, DateTime.now()) : null).level == 2;
+        final go = decide(e, u, session: hasFxSessions(code) ? fxSession(code, DateTime.now()) : null, dayLimit: await Journal.dailyLimit()).level == 2;
         final cdk = 'cd|$code|$iv|${u.buy ? 'B' : 'S'}'; // pendinginan SIAP searah: 3 candle (harga menembus zona demi zona bukan SIAP baru)
         final cdv = seen[cdk];
         final cool = cdv is List && nowMs - (cdv[1] as num) < 3 * ivDur(iv).inMilliseconds;

@@ -197,7 +197,8 @@ Future<List<Candle>> fetchCandles(String code, {String range = '2y', String inte
     if (_fcCache.length > 60) _fcCache.remove(_fcCache.keys.first);
     return List<Candle>.of(r);
   } catch (e) {
-    if (h != null && now.difference(h[0] as DateTime) < const Duration(minutes: 3)) return List<Candle>.of(h[1] as List<Candle>);
+    // jalur latar belakang (notifikasi): data lama dianggap stale -> gagal, dicoba lagi di pindai berikutnya
+    if (!bgStrict && h != null && now.difference(h[0] as DateTime) < const Duration(minutes: 3)) return List<Candle>.of(h[1] as List<Candle>);
     rethrow;
   } finally {
     _fcInflight.remove(key);

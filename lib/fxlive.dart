@@ -244,7 +244,7 @@ class _FxOverlayState extends State<FxOverlay> {
       await p.reload();
       if (!(p.getBool('ns_on') ?? true)) return;
       if ((e.score ?? 0) < (p.getInt('ns_min') ?? 60)) return;
-      if (decide(e, u, session: hasFxSessions(c) ? fxSession(c, DateTime.now()) : null).level != 2) return;
+      if (decide(e, u, session: hasFxSessions(c) ? fxSession(c, DateTime.now()) : null, dayLimit: await Journal.dailyLimit()).level != 2) return;
       final live = snap?.price ?? nd.last.c;
       if (!NearGate.near(live, u.lo, u.hi, sm.atr, await NearGate.lim())) return;
       if (Confirm.gate(u.buy, nd, live) != null) return;

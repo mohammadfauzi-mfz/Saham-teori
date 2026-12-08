@@ -18,6 +18,9 @@ Future<void> backgroundTarget() async {
   DartPluginRegistrant.ensureInitialized();
   bgStrict = true;
   try {
+    await Settings.load(); // isolate baru: sumber data/offset/gaya harus dimuat sebelum job apa pun
+  } catch (_) {}
+  try {
     await Notifier.backgroundCheck();
   } catch (_) {}
   try {
