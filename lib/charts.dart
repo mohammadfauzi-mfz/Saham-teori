@@ -286,7 +286,8 @@ class PricePainter extends CustomPainter {
           p);
     }
     if (oMA) {
-      if (maFast) _line(canvas, ind.ma5, lo, hi, x, y, Colors.cyanAccent);
+      _line(canvas, ind.ma5, lo, hi, x, y, Colors.cyanAccent);
+      _line(canvas, ind.ma10, lo, hi, x, y, Colors.pinkAccent);
       _line(canvas, ind.ma20, lo, hi, x, y, Colors.amber);
       if (!maFast) {
         _line(canvas, ind.ma50, lo, hi, x, y, Colors.lightBlueAccent);

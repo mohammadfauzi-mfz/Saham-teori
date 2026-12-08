@@ -6,6 +6,8 @@ import 'package:saham_teori/data.dart';
 import 'package:saham_teori/decision.dart';
 import 'package:saham_teori/keylevel.dart';
 import 'package:saham_teori/aodiv.dart';
+import 'package:saham_teori/zonealert.dart';
+import 'package:saham_teori/indicators.dart';
 import 'package:saham_teori/bollinger.dart';
 import 'package:saham_teori/near.dart';
 import 'package:saham_teori/rsidiv.dart';
@@ -412,6 +414,33 @@ void main() {
           }
         }
       }
+    });
+  });
+
+  group('Level zona & MA10', () {
+    ZoneInfo z(int s, int t) => ZoneInfo(true, 99, 101, 100, 95, 105, 110, 100, true, 0, s, t);
+
+    test('stepOf dan label: ambang 35/43/52/60 %', () {
+      expect(ZoneAlert.stepOf(z(5, 17)), 0); // 29%
+      expect(ZoneAlert.stepOf(z(6, 17)), 1); // 35,3%
+      expect(ZoneAlert.stepOf(z(8, 17)), 2); // 47%
+      expect(ZoneAlert.stepOf(z(9, 17)), 3); // 52,9%
+      expect(ZoneAlert.stepOf(z(11, 17)), 4); // 64,7%
+      expect(z(8, 17).label, 'Netral+');
+      expect(z(9, 17).label, 'Netral++');
+      expect(z(11, 17).label, 'Kuat');
+      expect(z(5, 17).label, 'Lemah');
+      expect(z(0, 0).label, '-');
+    });
+
+    test('MA10 = rata-rata 10 close', () {
+      final d = walk(60, seed: 3);
+      final ind = Indicators(d);
+      var s = 0.0;
+      for (var i = 50; i < 60; i++) {
+        s += d[i].c;
+      }
+      expect(ind.ma10.last, closeTo(s / 10, 1e-9));
     });
   });
 }

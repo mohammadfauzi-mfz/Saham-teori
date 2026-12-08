@@ -197,7 +197,7 @@ class _SignalsPageState extends State<SignalsPage> {
               padding: const EdgeInsets.only(bottom: 4),
               child: Wrap(spacing: 8, crossAxisAlignment: WrapCrossAlignment.center, children: [
                 const Text('Level minimal zona', style: TextStyle(fontSize: 12)),
-                for (final e in const ['Semua', 'Netral+', 'Kuat saja'].asMap().entries)
+                for (final e in const ['Semua', 'Netral', 'Netral+', 'Netral++', 'Kuat'].asMap().entries)
                   ChoiceChip(
                       label: Text(e.value, style: const TextStyle(fontSize: 12)),
                       selected: znLv == e.key,
@@ -205,6 +205,9 @@ class _SignalsPageState extends State<SignalsPage> {
                         setState(() => znLv = e.key);
                         await ZoneAlert.setMinLevel(e.key);
                       }),
+                const SizedBox(
+                    width: double.infinity,
+                    child: Text('Dukungan teori: Netral ≥35% • Netral+ ≥43% • Netral++ ≥52% • Kuat ≥60%', style: TextStyle(fontSize: 10.5, color: Colors.white54))),
               ]),
             ),
           if (znOn)

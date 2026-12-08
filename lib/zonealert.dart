@@ -26,7 +26,7 @@ class ZoneInfo {
   ZoneInfo(this.buy, this.lo, this.hi, this.ideal, this.stop, this.t1, this.t2, this.price, this.touched, this.dist, this.score, this.total);
 
   /// Kondisi rekomendasi: Kuat (≥60% teori), Netral (≥35%), Lemah.
-  String get label => total == 0 ? '-' : (score / total >= 0.6 ? 'Kuat' : (score / total >= 0.35 ? 'Netral' : 'Lemah'));
+  String get label => total == 0 ? '-' : const ['Lemah', 'Netral', 'Netral+', 'Netral++', 'Kuat'][ZoneAlert.stepOf(this)];
 }
 
 /// Rencana dari Rekomendasi & zona sebagai setup yang bisa dikunci (entry = titik ideal; menunggu harga mencapainya).
@@ -48,14 +48,24 @@ class ZoneAlert {
     return p.getBool('zn_on') ?? false;
   }
 
-  /// Level minimal notifikasi zona: 0 = semua (Lemah+), 1 = Netral+, 2 = Kuat saja. Level = dukungan teori: ≥60% Kuat, ≥35% Netral, selain itu Lemah.
+  /// Tingkat zona 0-4 dari dukungan teori (skor ÷ total): <35% Lemah, ≥35% Netral, ≥43% Netral+, ≥52% Netral++, ≥60% Kuat.
+  /// Ambang 43% dan 52% membagi rata rentang Netral-Kuat; semua ambang angka sendiri, belum teruji.
+  static int stepOf(ZoneInfo z) {
+    final r = z.total == 0 ? 0.0 : z.score / z.total;
+    return r >= 0.6 ? 4 : (r >= 0.52 ? 3 : (r >= 0.43 ? 2 : (r >= 0.35 ? 1 : 0)));
+  }
+
+  /// Level minimal notifikasi zona: 0 Semua, 1 Netral, 2 Netral+, 3 Netral++, 4 Kuat. Kunci lama 'zn_lv' (0 semua, 1 Netral+, 2 Kuat) dipetakan 0/1/4.
   static Future<int> minLevel() async {
     final p = await SharedPreferences.getInstance();
     await p.reload();
-    return p.getInt('zn_lv') ?? 0;
+    final v = p.getInt('zn_lv2');
+    if (v != null) return v.clamp(0, 4);
+    final old = p.getInt('zn_lv') ?? 0;
+    return old == 2 ? 4 : old;
   }
 
-  static Future<void> setMinLevel(int v) async => (await SharedPreferences.getInstance()).setInt('zn_lv', v);
+  static Future<void> setMinLevel(int v) async => (await SharedPreferences.getInstance()).setInt('zn_lv2', v);
 
   static int levelOf(ZoneInfo z) {
     final r = z.total == 0 ? 0.0 : z.score / z.total;
@@ -213,7 +223,7 @@ class ZoneAlert {
     final zs0 = cand.where((z) {
       final c = cx[z];
       if (c != null && c.dead) return false;
-      final eff = levelOf(z) - (c?.htfOk == false ? 1 : 0);
+      final eff = stepOf(z) - (c?.htfOk == false ? 2 : 0); // melawan TF besar: turun dua tingkat (dulu satu dari tiga)
       if (eff < lv) return false;
       // konfirmasi searah: tahan bila momentum kuat melawan arah zona; zona yang sudah tersentuh juga butuh candle close searah
       final lp = (recent != null && recent.isNotEmpty) ? recent.last.c : d0.last.c;

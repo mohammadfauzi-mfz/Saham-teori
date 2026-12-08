@@ -2069,7 +2069,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
             onPressed: () => zoom(0.7),
             icon: const Icon(Icons.zoom_in)),
       ]),
-      const Text('Geser kiri/kanan • cubit 2 jari untuk zoom • ketuk candle untuk crosshair • MA20 kuning, MA50 biru, MA200 oranye',
+      const Text('Geser kiri/kanan • cubit 2 jari untuk zoom • ketuk candle untuk crosshair • MA5 cyan, MA10 pink, MA20 kuning, MA50 biru, MA200 oranye',
           style: TextStyle(fontSize: 10, color: Colors.white38)),
       LayoutBuilder(builder: (ctx, cons) {
         chartW = cons.maxWidth;
