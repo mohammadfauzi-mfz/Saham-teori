@@ -80,9 +80,10 @@ class SmcSetup {
   final bool inZone;
   final String note;
   final int touches;
+  final SmcZone? zone; // zona asal setup (metadata)
   SmcSetup(this.buy, this.ref, this.lo, this.hi, this.entry, this.sl, this.tp1, this.tp2, this.rr,
       this.inZone, this.note,
-      {this.touches = 0});
+      {this.touches = 0, this.zone});
   bool get fresh => touches == 0 || (inZone && touches <= 1);
 }
 
@@ -260,6 +261,7 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false, int? force, double
     if (d[i].l - d[i - 2].h > minGap) {
       final lo = d[i - 2].h;
       var hi = d[i].l;
+      final oHi = d[i].l;
       var filled = false;
       for (var j = i + 1; j < n; j++) {
         if (d[j].l <= lo) {
@@ -268,10 +270,18 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false, int? force, double
         }
         if (d[j].l < hi) hi = d[j].l;
       }
-      if (!filled && hi - lo >= 0.5 * minGap) fv.add(SmcZone(i - 1, i, lo, hi, true, 'FVG'));
+      if (!filled && hi - lo >= 0.5 * minGap) {
+        final z = SmcZone(i - 1, i, lo, hi, true, 'FVG')
+          ..origLo = lo
+          ..origHi = oHi
+          ..why = 'gap 3 candle bullish';
+        _fvgQuality(d, i, true, z);
+        fv.add(z);
+      }
     } else if (d[i - 2].l - d[i].h > minGap) {
       var lo = d[i].h;
       final hi = d[i - 2].l;
+      final oLo = d[i].h;
       var filled = false;
       for (var j = i + 1; j < n; j++) {
         if (d[j].h >= hi) {
@@ -280,7 +290,14 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false, int? force, double
         }
         if (d[j].h > lo) lo = d[j].h;
       }
-      if (!filled && hi - lo >= 0.5 * minGap) fv.add(SmcZone(i - 1, i, lo, hi, false, 'FVG'));
+      if (!filled && hi - lo >= 0.5 * minGap) {
+        final z = SmcZone(i - 1, i, lo, hi, false, 'FVG')
+          ..origLo = oLo
+          ..origHi = hi
+          ..why = 'gap 3 candle bearish';
+        _fvgQuality(d, i, false, z);
+        fv.add(z);
+      }
     }
   }
   // Inverse FVG (IFVG): FVG yang ditembus PENUTUPAN candle, sehingga perannya terbalik
@@ -533,7 +550,8 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false, int? force, double
         } else {
           setup = SmcSetup(buy, z.kind, z.lo, z.hi, e2, s2, t1, t2, (t1 - e2).abs() / rk2, inZone,
               parts.join('; '),
-              touches: z.touches);
+              touches: z.touches,
+              zone: z);
         }
       }
     }
@@ -542,6 +560,28 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false, int? force, double
   return Smc(trend, price, atr, breaks.length > 6 ? breaks.sublist(breaks.length - 6) : breaks, obsKeep, fvKeep,
       liq, sweep, sweepBull, eq, rHi, rLo, pd, setup, note,
       trendMajor: trendMajor, lvls: lvls);
+}
+
+/// ATR(14) titik-waktu (14 candle yang berakhir di [e]).
+double _atrAt(List<Candle> d, int e) {
+  var t = 0.0, c = 0;
+  for (var i = math.max(1, e - 13); i <= e; i++) {
+    t += math.max(d[i].h - d[i].l, math.max((d[i].h - d[i - 1].c).abs(), (d[i].l - d[i - 1].c).abs()));
+    c++;
+  }
+  return c == 0 ? 0 : t / c;
+}
+
+/// Evaluasi kualitas displacement FVG (HANYA metadata eksperimen; tidak menyaring zona maupun memengaruhi keputusan):
+/// body candle tengah searah gap, body/range >= SmcParams.fvgBodyRatio, body >= SmcParams.fvgBodyAtr x ATR(14).
+void _fvgQuality(List<Candle> d, int i, bool bull, SmcZone z) {
+  final m = d[i - 1];
+  final rg = m.h - m.l, body = (m.c - m.o).abs();
+  final atr = _atrAt(d, i - 1);
+  z.qRatio = rg > 0 ? body / rg : 0;
+  z.qBodyAtr = atr > 0 ? body / atr : 0;
+  final dirOk = bull ? m.c > m.o : m.c < m.o;
+  z.quality = dirOk && z.qRatio >= SmcParams.fvgBodyRatio && z.qBodyAtr >= SmcParams.fvgBodyAtr;
 }
 
 /// Arah struktur utama: BOS/CHoCH berdasarkan swing besar (k candle kiri-kanan), tanpa Order Block.

@@ -751,4 +751,55 @@ void main() {
       expect(ob.swingP, closeTo(98, 1e-9));
     });
   });
+
+  group('Tahap 1 – FVG valid vs berkualitas (metadata)', () {
+    final t0 = DateTime.utc(2026, 1, 5);
+    List<Candle> mk(List<List<double>> r) =>
+        [for (var i = 0; i < r.length; i++) Candle(t0.add(Duration(minutes: 15 * i)), r[i][0], r[i][1], r[i][2], r[i][3], 1)];
+    List<List<double>> flat(int n, [double p = 100]) => [for (var i = 0; i < n; i++) [p, p + 0.5, p - 0.5, p]];
+    List<List<double>> mir(List<List<double>> r) => [for (final c in r) [200 - c[0], 200 - c[2], 200 - c[1], 200 - c[3]]];
+    List<List<double>> seq(List<double> mid) => [
+          ...flat(70),
+          [100, 100.5, 99.5, 100], // c1
+          mid, // c2
+          [102.8, 104, 101, 103.5], // c3: low 101 > high c1 100.5 -> gap 100.5–101
+          ...flat(6, 103),
+        ];
+    SmcZone fvg(List<Candle> c, bool bull) => analyzeSmc(c)!.fvgs.where((z) => z.kind == 'FVG' && z.bull == bull).single;
+
+    test('body searah, body/range tepat 50%, body >= 0,8 ATR: berkualitas', () {
+      final z = fvg(mk(seq([100, 103.75, 99.75, 102])), true);
+      expect(z.qRatio, closeTo(0.5, 1e-12));
+      expect(z.qBodyAtr, greaterThan(0.8));
+      expect(z.quality, isTrue);
+      expect(z.origLo, closeTo(100.5, 1e-9));
+      expect(z.origHi, closeTo(101, 1e-9));
+    });
+    test('wick besar body kecil: tetap FVG valid (tidak hilang) tapi tidak berkualitas', () {
+      final z = fvg(mk(seq([100, 103, 99.8, 100.5])), true);
+      expect(z.quality, isFalse);
+      expect(z.qRatio, lessThan(0.5));
+    });
+    test('body berlawanan arah gap: valid tapi tidak berkualitas', () {
+      final z = fvg(mk(seq([102, 103, 99.8, 100.2])), true);
+      expect(z.quality, isFalse);
+    });
+    test('cermin: FVG bearish berkualitas', () {
+      final z = fvg(mk(mir(seq([100, 103.75, 99.75, 102]))), false);
+      expect(z.quality, isTrue);
+    });
+    test('parameter eksperimen dapat diubah dan memengaruhi hanya metadata', () {
+      final c = mk(seq([100, 103.75, 99.75, 102]));
+      final before = analyzeSmc(c)!.fvgs.length;
+      final keep = SmcParams.fvgBodyAtr;
+      try {
+        SmcParams.fvgBodyAtr = 50;
+        final sm = analyzeSmc(c)!;
+        expect(sm.fvgs.length, before);
+        expect(sm.fvgs.firstWhere((z) => z.kind == 'FVG' && z.bull).quality, isFalse);
+      } finally {
+        SmcParams.fvgBodyAtr = keep;
+      }
+    });
+  });
 }
