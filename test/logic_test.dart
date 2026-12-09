@@ -969,14 +969,14 @@ void main() {
     List<List<double>> flat(int n, [double p = 100]) => [for (var i = 0; i < n; i++) [p, p + 0.5, p - 0.5, p]];
     List<List<double>> mir(List<List<double>> r) => [for (final c in r) [200 - c[0], 200 - c[2], 200 - c[1], 200 - c[3]]];
     // FVG bullish [100.5, 101], candle tengah idx 71; [probes] = candle uji berurutan
-    List<List<double>> fv(List<List<double>> probes) => [
+    List<List<double>> fv(List<List<double>> probes, {double tail = 103}) => [
           ...flat(70),
           [100, 100.5, 99.5, 100],
           [100, 103, 99.8, 102.8],
           [102.8, 104, 101, 103.5],
           ...flat(6, 103),
           ...probes,
-          ...flat(2, 103),
+          ...flat(2, tail),
         ];
     SmcZone hz(List<List<double>> p, {bool bear = false}) {
       final r = fv(p);
@@ -1013,7 +1013,7 @@ void main() {
     test('3. konsumen zona: EXPIRED/FILLED/INVALIDATED tidak ada di Smc.live, setup, maupun daftar aktif', () {
       final sm = analyzeSmc(mk(fv([[103, 103, 100.4, 101.5]])))!; // FILLED
       expect(sm.live.where((z) => z.kind == 'FVG' && z.from == 71), isEmpty);
-      final sm2 = analyzeSmc(mk(fv([[103, 103, 99.5, 100.0]])))!; // INVALIDATED
+      final sm2 = analyzeSmc(mk(fv([[103, 103, 99.5, 100.0]], tail: 100)))!; // INVALIDATED; harga tetap di bawah sisi asal sehingga IFVG sah
       expect(sm2.live.where((z) => z.kind == 'FVG' && z.from == 71), isEmpty);
       expect(sm2.live.where((z) => z.kind == 'IFVG' && z.parent == 71), isNotEmpty); // IFVG sah dari induk invalid tetap aktif
       final ob = <List<double>>[
