@@ -670,11 +670,11 @@ void main() {
     });
 
     // FVG bullish lalu candle inversi; [tail] = candle sesudahnya
-    List<List<double>> ifvgSeq(List<double> inv, {int tail = 5}) => [
+    List<List<double>> ifvgSeq(List<double> inv, {int tail = 5, double tailP = 100}) => [
           ...fvgSeq(101).sublist(0, 73),
           [103, 103.2, 102.8, 103], // c4 tenang
           inv, // candle inversi / uji
-          ...flat(tail, 100),
+          ...flat(tail, tailP),
         ];
     test('T-IFVG-01/02 FVG bullish yang ditembus close = IFVG bearish; cermin = IFVG bullish', () {
       final z = analyzeSmc(mk(ifvgSeq([103, 103, 99, 100])))!.fvgs.where((z) => z.kind == 'IFVG').toList();
@@ -687,7 +687,7 @@ void main() {
       expect(m.first.bull, isTrue);
     });
     test('T-IFVG-03 wick menembus tanpa close = tidak ada IFVG', () {
-      final z = analyzeSmc(mk(ifvgSeq([103, 103, 99, 100.8])))!.fvgs.where((z) => z.kind == 'IFVG');
+      final z = analyzeSmc(mk(ifvgSeq([103, 103, 99, 100.8], tailP: 100.8)))!.fvgs.where((z) => z.kind == 'IFVG');
       expect(z, isEmpty);
     });
     test('T-IFVG-04 close kembali menembus sisi asal = IFVG gugur', () {
