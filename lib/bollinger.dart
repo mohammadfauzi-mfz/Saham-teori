@@ -1,4 +1,5 @@
 import 'aodiv.dart';
+import 'sesiwita.dart';
 import 'confirm.dart';
 import 'notiflog.dart';
 import 'dart:convert';
@@ -63,13 +64,13 @@ double _atrAt(List<Candle> d, int e) {
 }
 
 class BbSetup {
-  final int kind; // 1 = pantulan sideways, 2 = breakout, 3 = pullback ke mid BB, 4 = divergence AO 3 titik + close melewati mid BB, 5 = divergence AO 2 titik + dua close di luar band
+  final int kind; // 1 = pantulan sideways, 2 = breakout, 3 = pullback ke mid BB, 4 = divergence AO 3 titik + close melewati mid BB, 5 = divergence AO 2 titik + dua close di luar band, 6 = breakout range Asia (XAUUSD), 7 = sweep range Asia + CHoCH kecil (XAUUSD)
   final bool buy;
   final double entry, sl, tp, mid;
   final DateTime t; // waktu candle sinyal
   BbSetup(this.kind, this.buy, this.entry, this.sl, this.tp, this.mid, this.t);
   double get rr => (tp - entry).abs() / (entry - sl).abs();
-  String get name => const {1: 'S1 Pantulan sideways', 2: 'S2 Breakout', 3: 'S3 Pullback mid BB', 4: 'S4 Div AO 3T + Mid BB', 5: 'S5 Div AO 2T + breakout'}[kind]!;
+  String get name => const {1: 'S1 Pantulan sideways', 2: 'S2 Breakout', 3: 'S3 Pullback mid BB', 4: 'S4 Div AO 3T + Mid BB', 5: 'S5 Div AO 2T + breakout', 6: 'S6 Breakout Asia', 7: 'S7 Sweep Asia + CHoCH'}[kind]!;
   String key(String code, String iv) => 'bb|$code|$iv|$kind|${buy ? 'B' : 'S'}|${t.millisecondsSinceEpoch}';
 }
 
@@ -82,8 +83,10 @@ class BbResult {
   final double rank; // persentil lebar sekarang di antara 100 candle terakhir (0-100)
   final double fromMin; // lebar candle close terakhir vs lebar terkecil 5 candle close sebelumnya (%)
   final bool above; // close terakhir di atas Mid BB (pemisah tren menurut modul)
+  final String sesText; // konteks sesi WITA (XAUUSD), kosong untuk instrumen lain
+  final bool asiaMid; // XAUUSD, sesi Asia, harga di tengah range Asia berjalan
   BbResult(this.state, this.widthRatio, this.flatLen, this.mid, this.up, this.lo, this.setups,
-      {this.rank = 0, this.fromMin = 0, this.above = true});
+      {this.rank = 0, this.fromMin = 0, this.above = true, this.sesText = '', this.asiaMid = false});
   String get sideText => 'close ${above ? 'di atas' : 'di bawah'} Mid BB (konteks ${above ? 'bullish' : 'bearish'} relatif)';
   /// Ringkasan lebar: rasio ke rata-rata, persentil, dan arah (melebar/menyempit).
   String get widthText =>
@@ -125,7 +128,7 @@ int _flatRun(BbData b, int e, double atr) {
 }
 
 /// Deteksi tiga setup Bollinger pada candle yang SUDAH close (candle terakhir dianggap masih berjalan).
-BbResult? detectBb(List<Candle> d0) {
+BbResult? detectBb(List<Candle> d0, {bool gold = false}) {
   if (d0.length < 150) return null;
   final d = d0.length > 400 ? d0.sublist(d0.length - 400) : d0;
   final n = d.length;
@@ -140,6 +143,11 @@ BbResult? detectBb(List<Candle> d0) {
   final run = flatNow ? _flatRun(b, n - 1, atr) : 0;
   final out = <BbSetup>[];
   final ao = aoCalc(d);
+  final spMin = n > 1 ? d[n - 1].t.difference(d[n - 2].t).inMinutes : 0;
+  final intra = spMin >= 5 && spMin <= 60; // setup sesi hanya untuk TF intraday M5-H1
+  final ses = gold ? witaSes(last.t) : null;
+  final asia = gold ? asiaRangeOf(d) : null;
+  final asiaMid = ses != null && ses.idx == 0 && asia != null && !asia.done && asia.inMiddle(last.c);
 
   for (final buy in [true, false]) {
     bool outside(int i) => buy ? d[i].c > b.up[i] : d[i].c < b.lo[i];
@@ -258,11 +266,53 @@ BbResult? detectBb(List<Candle> d0) {
         break;
       }
     }
+    // Setup 6 (modul sesi, XAUUSD): close TF intraday menembus Asian High/Low setelah Asia selesai, band mengembang, Mid BB miring searah.
+    // Setup 7: sweep (wick menembus, close kembali ke dalam range) lalu close menembus ekstrem candle sweep (CHoCH kecil). RR 1:1.
+    if (asia != null && asia.done && intra) {
+      final lvl = buy ? asia.hi : asia.lo;
+      for (final k in [n - 2, n - 3]) {
+        if (k < asia.after || k < bbPeriod + 5 || !_ok(b.mid[k - 3])) continue;
+        final brk = buy ? (d[k].c > lvl && d[k - 1].c <= lvl) : (d[k].c < lvl && d[k - 1].c >= lvl);
+        if (!brk || !_expand(b, k) || (buy ? b.mid[k] <= b.mid[k - 3] : b.mid[k] >= b.mid[k - 3])) continue;
+        final entry = d[k].c;
+        final ref = buy ? math.min(lvl, b.mid[k]) : math.max(lvl, b.mid[k]);
+        final sl = buy ? ref - 0.1 * atr : ref + 0.1 * atr;
+        final risk = (entry - sl).abs();
+        if ((buy ? entry <= sl : entry >= sl) || risk > bbMaxRiskAtr * atr || risk < 0.3 * atr) continue;
+        final s = BbSetup(6, buy, entry, sl, buy ? entry + risk : entry - risk, b.mid[k], d[k].t);
+        if (fresh(s)) {
+          out.add(s);
+          break;
+        }
+      }
+      for (final k in [n - 2, n - 3]) {
+        var done = false;
+        for (var j = k - 1; j >= k - 6 && j >= asia.after && !done; j--) {
+          final swept = buy ? (d[j].l < asia.lo && d[j].c >= asia.lo) : (d[j].h > asia.hi && d[j].c <= asia.hi);
+          if (!swept) continue;
+          if (buy ? d[k].c <= d[j].h : d[k].c >= d[j].l) continue;
+          var ext = buy ? d[j].l : d[j].h;
+          for (var q = j; q <= k; q++) {
+            ext = buy ? math.min(ext, d[q].l) : math.max(ext, d[q].h);
+          }
+          final entry = d[k].c;
+          final sl = buy ? ext - 0.1 * atr : ext + 0.1 * atr;
+          final risk = (entry - sl).abs();
+          if ((buy ? entry <= sl : entry >= sl) || risk > bbMaxRiskAtr * atr || risk < 0.3 * atr) continue;
+          final s = BbSetup(7, buy, entry, sl, buy ? entry + risk : entry - risk, b.mid[k], d[k].t);
+          if (fresh(s)) {
+            out.add(s);
+            done = true;
+          }
+        }
+        if (done) break;
+      }
+    }
   }
   final aw = _avgW(b, cl);
   return BbResult(flatNow ? 'DATAR (sideways)' : (expNow ? 'MENGEMBANG (trending)' : 'NETRAL'), aw > 0 ? b.w[cl] / aw : 0, run, b.mid[cl],
       b.up[cl], b.lo[cl], out,
-      rank: _rank(b, cl), fromMin: fromMin, above: d[cl].c >= b.mid[cl]);
+      rank: _rank(b, cl), fromMin: fromMin, above: d[cl].c >= b.mid[cl], sesText: ses == null ? '' : '${ses.label}: ${ses.hint}', asiaMid: asiaMid);
 }
 
 double _rank(BbData b, int i) {
@@ -304,7 +354,7 @@ class Bband {
         } catch (_) {}
         if (!ok) return;
       }
-      final r = detectBb(d);
+      final r = detectBb(d, gold: code.startsWith('XAU'));
       if (r == null || r.setups.isEmpty) return;
       final p = await SharedPreferences.getInstance();
       await p.reload();
@@ -326,7 +376,7 @@ class Bband {
           try {
             final a = _atrAt(d, d.length - 1) * 0.05;
             final u = SmcSetup(s.buy, 'BB', s.entry - a, s.entry + a, s.entry, s.sl, s.tp, s.tp, 1.0, true, 'Bollinger ${s.name}');
-            await Positions.autoLog(code, iv0, u, null, ['bb_all', 'bb_s${s.kind}', s.buy ? 'bb_buy' : 'bb_sell']);
+            await Positions.autoLog(code, iv0, u, null, ['bb_all', 'bb_s${s.kind}', s.buy ? 'bb_buy' : 'bb_sell', if (code.startsWith('XAU')) witaSes(s.t).tag]);
             logged[k] = now;
             dirty = true;
           } catch (_) {}
@@ -344,7 +394,7 @@ class Bband {
         await NotifLog.show(_np, 
             30000 + (k.hashCode & 0xfff),
             '📈 BOLLINGER ${s.name} ${s.buy ? '🟢 BUY' : '🔴 SELL'} $code ${tfLabel(iv0)}',
-            'Entry ${f(s.entry)} • SL ${f(s.sl)} • TP ${f(s.tp)} • RR 1:1',
+            'Entry ${f(s.entry)} • SL ${f(s.sl)} • TP ${f(s.tp)} • RR 1:1${r.asiaMid ? ' • ⚠ tengah range Asia' : ''}',
             const NotificationDetails(
                 android: AndroidNotificationDetails('bollinger', 'Setup Bollinger Band',
                     channelDescription: 'Setup Bollinger Band: pantulan sideways, breakout, pullback ke mid BB',

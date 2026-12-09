@@ -1386,7 +1386,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
 
   void _loadBfly(String code, String iv, List<Candle> d, List<Candle> full) {
     try {
-      final r = detectBb(full); // Bollinger menilai sendiri candle berjalan vs close
+      final r = detectBb(full, gold: code.startsWith('XAU')); // Bollinger menilai sendiri candle berjalan vs close
       final rd = rsiDivergences(d);
       Future.microtask(() {
         if (mounted && loadedCode == code) {
@@ -1416,6 +1416,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       Text('Top ${f(r.up)} • Mid ${f(r.mid)} • Low ${f(r.lo)} • ${r.widthText}',
           style: const TextStyle(fontSize: 12)),
       Text(r.sideText, style: const TextStyle(fontSize: 12)),
+      if (r.sesText.isNotEmpty) Text('Sesi ${r.sesText}${r.asiaMid ? ' • ⚠ harga di tengah range Asia' : ''}', style: const TextStyle(fontSize: 12, color: Colors.amber)),
     ];
     if (r.setups.isEmpty) {
       rows.add(const Padding(

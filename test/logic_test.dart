@@ -8,6 +8,7 @@ import 'package:saham_teori/keylevel.dart';
 import 'package:saham_teori/aodiv.dart';
 import 'package:saham_teori/zonealert.dart';
 import 'package:saham_teori/zonectx.dart';
+import 'package:saham_teori/sesiwita.dart';
 import 'package:saham_teori/indicators.dart';
 import 'package:saham_teori/bollinger.dart';
 import 'package:saham_teori/near.dart';
@@ -461,6 +462,62 @@ void main() {
       final d = [for (var i = 0; i < 60; i++) k(i, 100, 101)];
       d[10] = k(10, 109, 113);
       expect(zoneLastVisitStart(d, z()), -1);
+    });
+  });
+
+  group('Sesi WITA & range Asia', () {
+    test('witaSes: Asia/London/New York dalam WITA', () {
+      expect(witaSes(DateTime.utc(2026, 1, 6, 23)).idx, 0); // 07.00 WITA
+      expect(witaSes(DateTime.utc(2026, 1, 6, 6, 59)).idx, 0); // 14.59 WITA
+      expect(witaSes(DateTime.utc(2026, 1, 6, 7)).idx, 1); // 15.00 WITA
+      expect(witaSes(DateTime.utc(2026, 1, 6, 12, 59)).idx, 1); // 20.59 WITA
+      expect(witaSes(DateTime.utc(2026, 1, 6, 13)).idx, 2); // 21.00 WITA
+      expect(witaSes(DateTime.utc(2026, 1, 6, 20)).idx, 2); // 04.00 WITA
+      expect(witaSes(DateTime.utc(2026, 1, 6, 8)).label, 'London (15.00–21.00 WITA)');
+    });
+
+    test('asiaRangeOf: high/low Asia, selesai, tengah range', () {
+      final t0 = DateTime.utc(2026, 1, 5, 21);
+      final d = <Candle>[];
+      for (var i = 0; i < 56; i++) {
+        final tt = t0.add(Duration(minutes: 15 * i));
+        final asia = i >= 4 && i < 40; // 22.00-07.00 UTC
+        d.add(Candle(tt, 100, asia ? 101 : 105, asia ? 99 : 95, 100, 100));
+      }
+      final r = asiaRangeOf(d);
+      expect(r, isNotNull);
+      expect(r!.hi, 101);
+      expect(r.lo, 99);
+      expect(r.done, isTrue);
+      expect(r.after, 40);
+      expect(r.inMiddle(100), isTrue);
+      expect(r.inMiddle(100.8), isFalse);
+    });
+
+    test('asiaRangeOf: terlalu sedikit candle Asia = null', () {
+      final t0 = DateTime.utc(2026, 1, 6, 10);
+      final d = [for (var i = 0; i < 30; i++) Candle(t0.add(Duration(minutes: 15 * i)), 100, 101, 99, 100, 100)];
+      expect(asiaRangeOf(d), isNull);
+    });
+
+    test('detectBb: kind 6-7 hanya untuk gold, sisi entry/SL/TP benar', () {
+      for (var seed = 1; seed <= 30; seed++) {
+        final d = walk(320, seed: seed, drift: seed.isEven ? 0.08 : -0.08, vol: 1);
+        final r0 = detectBb(d);
+        if (r0 != null) expect(r0.setups.where((s) => s.kind >= 6), isEmpty);
+        final r = detectBb(d, gold: true);
+        if (r == null) continue;
+        for (final s in r.setups) {
+          expect(s.kind, inInclusiveRange(1, 7));
+          if (s.buy) {
+            expect(s.sl, lessThan(s.entry));
+            expect(s.tp, greaterThan(s.entry));
+          } else {
+            expect(s.sl, greaterThan(s.entry));
+            expect(s.tp, lessThan(s.entry));
+          }
+        }
+      }
     });
   });
 }

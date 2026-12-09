@@ -153,6 +153,11 @@ class _ForwardPageState extends State<ForwardPage> {
       ['bb_s3', 'S3 Pullback ke mid BB'],
       ['bb_s4', 'S4 Div AO 3T + Mid BB'],
       ['bb_s5', 'S5 Div AO 2T + breakout'],
+      ['bb_s6', 'S6 Breakout Asia (XAUUSD)'],
+      ['bb_s7', 'S7 Sweep Asia + CHoCH (XAUUSD)'],
+      ['ses_asia', 'Sesi Asia (XAUUSD)'],
+      ['ses_london', 'Sesi London (XAUUSD)'],
+      ['ses_ny', 'Sesi New York (XAUUSD)'],
       ['bb_buy', 'BUY'],
       ['bb_sell', 'SELL'],
     ];

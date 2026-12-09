@@ -176,7 +176,7 @@ FxSnap fxSnapshot(List<Candle> all, {SmcHold? hold, List<Candle>? zd, String? iv
   }
   BbResult? bbr;
   try {
-    bbr = detectBb(all); // Bollinger menilai sendiri candle berjalan vs close, jadi memakai daftar lengkap
+    bbr = detectBb(all, gold: (code ?? '').startsWith('XAU')); // Bollinger menilai sendiri candle berjalan vs close, jadi memakai daftar lengkap
   } catch (_) {}
   var rdv = <RsiDiv>[];
   try {
