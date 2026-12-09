@@ -802,4 +802,163 @@ void main() {
       }
     });
   });
+
+  group('Tahap 1 – status zona, IFVG parent, riwayat', () {
+    final t0 = DateTime.utc(2026, 1, 5);
+    List<Candle> mk(List<List<double>> r) =>
+        [for (var i = 0; i < r.length; i++) Candle(t0.add(Duration(minutes: 15 * i)), r[i][0], r[i][1], r[i][2], r[i][3], 1)];
+    List<List<double>> flat(int n, [double p = 100]) => [for (var i = 0; i < n; i++) [p, p + 0.5, p - 0.5, p]];
+    List<List<double>> mir(List<List<double>> r) => [for (final c in r) [200 - c[0], 200 - c[2], 200 - c[1], 200 - c[3]]];
+
+    // ---- OB bullish [99.6, 100.4] lalu candle uji ----
+    List<List<double>> ob([List<double>? probe]) => [
+          ...flat(70),
+          [100, 102, 99.8, 101],
+          ...flat(3),
+          [100.2, 100.4, 99.6, 99.8], // OB
+          [99.9, 103.5, 99.8, 103.2], // displacement + BOS
+          ...flat(8, 103),
+          if (probe != null) probe,
+          ...flat(2, 103),
+        ];
+    SmcZone obZ(List<List<double>> r, {bool bear = false}) {
+      final sm = analyzeSmc(mk(bear ? mir(r) : r))!;
+      return [...sm.hist].firstWhere((z) => z.kind == 'OB' && z.bull == !bear);
+    }
+
+    test('T-OB-04 fresh / wick touch / close di dalam / partial / invalidated', () {
+      expect(obZ(ob()).status, ZStatus.fresh);
+      expect(obZ(ob()).touches, 0);
+      final wick = obZ(ob([103, 103, 100.3, 102])); // wick masuk 12,5%, close di luar
+      expect(wick.status, ZStatus.touched);
+      expect(wick.wickOnly, isTrue);
+      expect(wick.depth, closeTo(0.125, 1e-9));
+      expect(wick.firstTouchPrice, closeTo(100.3, 1e-9));
+      final body = obZ(ob([103, 103, 100.0, 100.3])); // close di dalam zona, depth 50% -> partial
+      expect(body.wickOnly, isFalse);
+      expect(body.status, ZStatus.partial);
+      final part = obZ(ob([103, 103, 99.9, 102])); // wick 62,5% tanpa close di dalam
+      expect(part.status, ZStatus.partial);
+      expect(part.wickOnly, isTrue);
+      final inv = obZ(ob([103, 103, 99.0, 99.5])); // close menembus sisi jauh
+      expect(inv.status, ZStatus.invalidated);
+    });
+    test('OB invalidated tetap di riwayat tetapi tidak di daftar aktif dan tidak jadi kandidat setup', () {
+      final sm = analyzeSmc(mk(ob([103, 103, 99.0, 99.5])))!;
+      expect(sm.obs.where((z) => z.kind == 'OB'), isEmpty);
+      expect(sm.hist.where((z) => z.kind == 'OB' && z.status == ZStatus.invalidated), hasLength(1));
+      expect(sm.setup?.zone?.kind == 'OB', isNot(true));
+    });
+    test('cermin: OB bearish memakai arah penetrasi yang benar', () {
+      final w = obZ(ob([103, 103, 100.3, 102]), bear: true); // cermin: wick naik ke dalam zona
+      expect(w.status, ZStatus.touched);
+      expect(w.depth, closeTo(0.125, 1e-9));
+      expect(obZ(ob([103, 103, 99.9, 102]), bear: true).status, ZStatus.partial);
+      expect(obZ(ob([103, 103, 99.0, 99.5]), bear: true).status, ZStatus.invalidated);
+    });
+    test('OB tidak pernah FILLED (definisi FILLED hanya untuk FVG)', () {
+      expect(obZ(ob([103, 103, 99.7, 102])).status, isNot(ZStatus.filled));
+    });
+    test('EXPIRED: umur OB parameter yang dapat diubah; tetap di riwayat, tidak jadi kandidat', () {
+      final keep = SmcParams.obMaxAge;
+      try {
+        SmcParams.obMaxAge = 5;
+        final sm = analyzeSmc(mk(ob()))!;
+        final z = sm.hist.firstWhere((q) => q.kind == 'OB');
+        expect(z.status, ZStatus.expired);
+        expect(sm.setup?.zone?.kind == 'OB', isNot(true));
+      } finally {
+        SmcParams.obMaxAge = keep;
+      }
+      expect(obZ(ob()).status, ZStatus.fresh);
+    });
+
+    // ---- FVG bullish [100.5, 101] (candle tengah idx 71) lalu candle uji ----
+    List<List<double>> fv([List<double>? probe]) => [
+          ...flat(70),
+          [100, 100.5, 99.5, 100],
+          [100, 103, 99.8, 102.8],
+          [102.8, 104, 101, 103.5],
+          ...flat(6, 103),
+          if (probe != null) probe,
+          ...flat(2, 103),
+        ];
+    SmcZone fz(List<List<double>> r) => analyzeSmc(mk(r))!.hist.firstWhere((z) => z.kind == 'FVG' && z.bull && z.from == 71);
+
+    test('T-FVG-05 partial lalu full fill: status benar dan batas asli tetap', () {
+      final t = fz(fv([103, 103, 100.9, 102]));
+      expect(t.status, ZStatus.touched);
+      final p = fz(fv([103, 103, 100.7, 102])); // depth 60%
+      expect(p.status, ZStatus.partial);
+      expect(p.origLo, closeTo(100.5, 1e-9));
+      expect(p.origHi, closeTo(101, 1e-9));
+      final f = fz(fv([103, 103, 100.4, 101.5])); // wick menembus seluruh gap, close tetap di atas
+      expect(f.status, ZStatus.filled);
+      final i = fz(fv([103, 103, 99.5, 100.0])); // close menembus sisi jauh
+      expect(i.status, ZStatus.invalidated);
+      // FVG yang terisi penuh tidak aktif, tetapi tetap di riwayat
+      final sm = analyzeSmc(mk(fv([103, 103, 100.4, 101.5])))!;
+      expect(sm.fvgs.where((q) => q.kind == 'FVG' && q.bull && q.from == 71), isEmpty);
+    });
+    test('FVG partial aktif: batas aktif menyusut, batas asli tetap', () {
+      final sm = analyzeSmc(mk(fv([103, 103, 100.7, 102])))!;
+      final a = sm.fvgs.firstWhere((q) => q.kind == 'FVG' && q.bull && q.from == 71);
+      expect(a.hi, closeTo(100.7, 1e-9));
+      expect(a.origHi, closeTo(101, 1e-9));
+      expect(a.status, ZStatus.partial);
+    });
+
+    // ---- IFVG: FVG bullish lalu candle inversi (idx 74); FVG induk idx 71 ----
+    List<List<double>> iv([List<double>? after]) => [
+          ...fv().sublist(0, 73),
+          [103, 103.2, 102.8, 103],
+          [103, 103, 99, 100], // inversi: close di bawah 100.5
+          if (after != null) after,
+          ...flat(4, 100),
+        ];
+    test('T-IFVG parent dapat ditelusuri, termasuk saat induk sudah tidak aktif', () {
+      final sm = analyzeSmc(mk(iv()))!;
+      final z = sm.fvgs.firstWhere((q) => q.kind == 'IFVG');
+      expect(z.parent, 71);
+      expect(z.invIdx, 74);
+      final parent = sm.hist.where((q) => q.kind == 'FVG' && q.from == z.parent && q.bull).single;
+      expect(parent.status, ZStatus.invalidated); // induk tidak aktif
+      expect(sm.fvgs.where((q) => q.kind == 'FVG' && q.from == 71), isEmpty);
+    });
+    test('IFVG gugur: tetap di riwayat dengan parent, tidak di daftar aktif', () {
+      final sm = analyzeSmc(mk(iv([100, 102, 99.8, 101.5])))!;
+      expect(sm.fvgs.where((q) => q.kind == 'IFVG'), isEmpty);
+      final z = sm.hist.firstWhere((q) => q.kind == 'IFVG' && q.parent == 71);
+      expect(z.status, ZStatus.invalidated);
+    });
+    test('IFVG umur melewati batas: EXPIRED di riwayat', () {
+      final keep = SmcParams.ifvgMaxAge;
+      try {
+        SmcParams.ifvgMaxAge = 2;
+        final sm = analyzeSmc(mk(iv()))!;
+        expect(sm.fvgs.where((q) => q.kind == 'IFVG'), isEmpty);
+        expect(sm.hist.firstWhere((q) => q.kind == 'IFVG').status, ZStatus.expired);
+      } finally {
+        SmcParams.ifvgMaxAge = keep;
+      }
+    });
+
+    test('invarian pada data acak: status konsisten dengan touches, zona aktif tidak invalidated/filled/expired menjadi kandidat', () {
+      for (var seed = 1; seed <= 12; seed++) {
+        final sm = analyzeSmc(walk(400, seed: seed, vol: 1 + (seed % 3) * 0.5))!;
+        for (final z in [...sm.obs, ...sm.fvgs]) {
+          expect(z.status == ZStatus.invalidated || z.status == ZStatus.filled, isFalse, reason: 'seed $seed ${z.kind}');
+          if (z.status != ZStatus.expired) expect(z.status == ZStatus.fresh, z.touches == 0, reason: 'seed $seed ${z.kind}');
+        }
+        final sz = sm.setup?.zone;
+        if (sz != null) {
+          expect([ZStatus.invalidated, ZStatus.filled, ZStatus.expired].contains(sz.status), isFalse, reason: 'seed $seed');
+        }
+        for (final z in sm.hist.where((q) => q.kind == 'IFVG')) {
+          expect(z.parent, isNotNull);
+          expect(z.invIdx, isNotNull);
+        }
+      }
+    });
+  });
 }

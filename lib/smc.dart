@@ -16,6 +16,7 @@ class SmcParams {
   static double partialDepth = 0.5; // kedalaman harga di dalam zona untuk status PARTIAL
   static double fvgBodyRatio = 0.5; // FVG berkualitas: body/range candle tengah minimal
   static double fvgBodyAtr = 0.8; // FVG berkualitas: body candle tengah minimal x ATR(14)
+  static int ifvgMaxAge = 120; // umur IFVG (candle sejak inversi) sebelum EXPIRED
 }
 
 /// Siklus hidup zona. fresh: belum tersentuh; touched: harga masuk (wick/close) < partialDepth; partial: >= partialDepth;
@@ -100,9 +101,11 @@ class Smc {
   final String setupNote;
   final int trendMajor; // struktur utama (swing 10 candle) sebagai pembanding struktur internal
   final List<SmcLvl> lvls;
+  /// Riwayat zona (OB/FVG/IFVG) beserta status akhirnya, termasuk yang INVALIDATED/FILLED/EXPIRED. Hanya untuk penelusuran: bukan kandidat entry.
+  final List<SmcZone> hist;
   Smc(this.trend, this.price, this.atr, this.breaks, this.obs, this.fvgs, this.liq, this.sweep,
       this.sweepBull, this.eq, this.rangeHi, this.rangeLo, this.pd, this.setup, this.setupNote,
-      {this.trendMajor = 0, this.lvls = const []});
+      {this.trendMajor = 0, this.lvls = const [], this.hist = const []});
 
   String get trendName => trend == 1 ? 'Bullish' : (trend == -1 ? 'Bearish' : 'Belum jelas');
   String get zoneName => pd == null ? '-' : (pd! < 45 ? 'Discount' : (pd! > 55 ? 'Premium' : 'Equilibrium'));
@@ -234,18 +237,11 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false, int? force, double
     }
   }
 
-  // Order Block yang belum termitigasi (belum ditutup menembus zona)
-  final obs = <SmcZone>[];
+  // Order Block yang belum INVALIDATED (close belum menembus sisi jauh); status dihitung satu pintu oleh applyZoneStatus
   for (final z in allObs) {
-    var mit = false;
-    for (var j = z.brk + 1; j < n; j++) {
-      if (z.bull ? d[j].c < z.lo : d[j].c > z.hi) {
-        mit = true;
-        break;
-      }
-    }
-    if (!mit) obs.add(z);
+    applyZoneStatus(d, z);
   }
+  final obs = allObs.where((z) => z.status != ZStatus.invalidated).toList();
   List<SmcZone> lastN(List<SmcZone> l, bool bull, int m) {
     final x = l.where((z) => z.bull == bull).toList()..sort((a, b) => b.from.compareTo(a.from));
     return x.take(m).toList();
@@ -254,6 +250,7 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false, int? force, double
   final obsKeep = [...lastN(obs, true, 3), ...lastN(obs, false, 3)];
 
   // Fair Value Gap yang belum terisi penuh
+  final hist = <SmcZone>[...allObs];
   final fv = <SmcZone>[];
   for (var i = math.max(s0 + 2, n - 400); i < n; i++) {
     // displacement: candle tengah harus cukup besar (bukan gap kecil di pasar sepi)
@@ -269,6 +266,15 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false, int? force, double
           break;
         }
         if (d[j].l < hi) hi = d[j].l;
+      }
+      {
+        final hz = SmcZone(i - 1, i, lo, oHi, true, 'FVG')
+          ..origLo = lo
+          ..origHi = oHi
+          ..why = 'gap 3 candle bullish';
+        _fvgQuality(d, i, true, hz);
+        applyZoneStatus(d, hz);
+        hist.add(hz);
       }
       if (!filled && hi - lo >= 0.5 * minGap) {
         final z = SmcZone(i - 1, i, lo, hi, true, 'FVG')
@@ -289,6 +295,15 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false, int? force, double
           break;
         }
         if (d[j].h > lo) lo = d[j].h;
+      }
+      {
+        final hz = SmcZone(i - 1, i, oLo, hi, false, 'FVG')
+          ..origLo = oLo
+          ..origHi = hi
+          ..why = 'gap 3 candle bearish';
+        _fvgQuality(d, i, false, hz);
+        applyZoneStatus(d, hz);
+        hist.add(hz);
       }
       if (!filled && hi - lo >= 0.5 * minGap) {
         final z = SmcZone(i - 1, i, lo, hi, false, 'FVG')
@@ -318,24 +333,21 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false, int? force, double
         break;
       }
     }
-    if (inv == null || n - 1 - inv > 120) continue;
-    var dead = false; // IFVG gugur bila harga menutup kembali menembus ke arah semula
-    for (var j = inv + 1; j < n; j++) {
-      if (bullGap ? d[j].c > hi : d[j].c < lo) {
-        dead = true;
-        break;
-      }
-    }
-    if (!dead) ifv.add(SmcZone(i - 1, inv, lo, hi, !bullGap, 'IFVG'));
+    if (inv == null) continue;
+    final zi = SmcZone(i - 1, inv, lo, hi, !bullGap, 'IFVG')
+      ..origLo = lo
+      ..origHi = hi
+      ..parent = i - 1
+      ..invIdx = inv
+      ..why = 'FVG ${bullGap ? 'bullish' : 'bearish'} ditembus close di $inv (peran terbalik)';
+    applyZoneStatus(d, zi); // INVALIDATED bila harga menutup kembali melewati sisi asal
+    if (n - 1 - inv > SmcParams.ifvgMaxAge && zi.status != ZStatus.invalidated) zi.status = ZStatus.expired;
+    hist.add(zi);
+    if (zi.status != ZStatus.invalidated && zi.status != ZStatus.expired) ifv.add(zi);
   }
   final fvKeep = [...lastN(fv, true, 3), ...lastN(fv, false, 3), ...lastN(ifv, true, 2), ...lastN(ifv, false, 2)];
   for (final z in [...obsKeep, ...fvKeep]) {
-    var inside = false;
-    for (var j = z.brk + 1; j < n; j++) {
-      final ov = d[j].l <= z.hi && d[j].h >= z.lo;
-      if (ov && !inside) z.touches++;
-      inside = ov;
-    }
+    applyZoneStatus(d, z); // touches + status dari satu pemindaian (status = sumber kebenaran)
   }
   final lvls = _levels(d);
   final trendMajor = _majorTrend(d, s0, 10);
@@ -459,7 +471,7 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false, int? force, double
     note = 'Struktur bearish. Saham tidak bisa di-short oleh trader ritel: hindari beli, atau tunggu MSS bullish (balik naik).';
   } else {
     final buy = tSel == 1;
-    final zones = [...obsKeep, ...fvKeep].where((z) => z.bull == buy).toList();
+    final zones = [...obsKeep, ...fvKeep].where((z) => z.bull == buy && z.status != ZStatus.expired).toList();
     final cand = zones.where((z) => buy ? z.lo <= price : z.hi >= price).toList();
     if (cand.isEmpty) {
       note = 'Belum ada OB/FVG ${buy ? 'bullish' : 'bearish'} yang belum termitigasi ${buy ? 'di bawah' : 'di atas'} harga.';
@@ -559,7 +571,59 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false, int? force, double
 
   return Smc(trend, price, atr, breaks.length > 6 ? breaks.sublist(breaks.length - 6) : breaks, obsKeep, fvKeep,
       liq, sweep, sweepBull, eq, rHi, rLo, pd, setup, note,
-      trendMajor: trendMajor, lvls: lvls);
+      trendMajor: trendMajor, lvls: lvls, hist: hist);
+}
+
+/// Menghitung status siklus hidup zona dari candle SESUDAH candle konfirmasi (z.brk), sekaligus touches/sentuhan pertama.
+/// - Sentuhan (episode beruntun = 1) memakai batas aktif z.lo/z.hi (perilaku lama); kedalaman memakai batas ASLI (origLo/origHi).
+/// - Kedalaman = seberapa dalam harga (wick) masuk dari sisi masuk: bull dari atas (hi), bear dari bawah (lo); 0..1.
+/// - INVALIDATED: close melewati sisi jauh (bull: < lo, bear: > hi). Berlaku untuk OB, FVG, IFVG.
+/// - FILLED: khusus FVG, seluruh gap ditembus wick (depth 1) TANPA close melewati sisi jauh. Tidak berlaku untuk OB/IFVG.
+/// - EXPIRED: OB yang umurnya melewati SmcParams.obMaxAge dan belum berstatus akhir.
+/// - Selain itu: FRESH (belum tersentuh), TOUCHED (depth < partialDepth), PARTIAL (depth >= partialDepth).
+void applyZoneStatus(List<Candle> d, SmcZone z) {
+  final n = d.length;
+  final lo0 = z.origLo ?? z.lo, hi0 = z.origHi ?? z.hi;
+  final w = hi0 - lo0;
+  var touches = 0, inside = false, closeIn = false;
+  var depth = 0.0;
+  int? ft;
+  double? fp;
+  var st = ZStatus.fresh, term = false;
+  for (var j = z.brk + 1; j < n; j++) {
+    final c = d[j];
+    final ov = c.l <= z.hi && c.h >= z.lo;
+    if (ov && !inside) touches++;
+    inside = ov;
+    if (c.l <= hi0 && c.h >= lo0) {
+      if (ft == null) {
+        ft = j;
+        fp = z.bull ? math.max(c.l, lo0) : math.min(c.h, hi0);
+      }
+      if (w > 0) depth = math.max(depth, ((z.bull ? hi0 - c.l : c.h - lo0) / w).clamp(0.0, 1.0).toDouble());
+      if (c.c >= lo0 && c.c <= hi0) closeIn = true;
+    }
+    if (z.bull ? c.c < lo0 : c.c > hi0) {
+      st = ZStatus.invalidated;
+      term = true;
+      break;
+    }
+    if (z.kind == 'FVG' && depth >= 1) {
+      st = ZStatus.filled;
+      term = true;
+      break;
+    }
+  }
+  if (!term) {
+    st = touches == 0 ? ZStatus.fresh : (depth >= SmcParams.partialDepth ? ZStatus.partial : ZStatus.touched);
+    if (z.kind == 'OB' && n - 1 - z.brk > SmcParams.obMaxAge) st = ZStatus.expired;
+  }
+  z.touches = touches;
+  z.status = st;
+  z.firstTouchIdx = ft;
+  z.firstTouchPrice = fp;
+  z.wickOnly = !closeIn;
+  z.depth = depth;
 }
 
 /// ATR(14) titik-waktu (14 candle yang berakhir di [e]).
