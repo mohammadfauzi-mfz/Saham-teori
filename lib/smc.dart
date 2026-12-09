@@ -9,6 +9,20 @@ import 'theories.dart';
 /// Nama zona ala ICT: FVG bullish = BISI, FVG bearish = SIBI (OB/IFVG tetap).
 String zoneName(String ref, bool bull) => ref == 'FVG' ? (bull ? 'BISI' : 'SIBI') : ref;
 
+/// Parameter eksperimen mesin zona. Angka awal, BUKAN standar final; versi dicatat di setiap zona (algo).
+class SmcParams {
+  static const algo = 'z1';
+  static int obMaxAge = 300; // umur OB (candle sejak break) sebelum berstatus EXPIRED
+  static double partialDepth = 0.5; // kedalaman harga di dalam zona untuk status PARTIAL
+  static double fvgBodyRatio = 0.5; // FVG berkualitas: body/range candle tengah minimal
+  static double fvgBodyAtr = 0.8; // FVG berkualitas: body candle tengah minimal x ATR(14)
+}
+
+/// Siklus hidup zona. fresh: belum tersentuh; touched: harga masuk (wick/close) < partialDepth; partial: >= partialDepth;
+/// filled: (FVG) seluruh gap ditembus wick tanpa close melewati sisi jauh; invalidated: close melewati sisi jauh;
+/// expired: OB melewati umur maksimal.
+enum ZStatus { fresh, touched, partial, filled, invalidated, expired }
+
 class SmcZone {
   final int from; // candle pembentuk zona
   final int brk; // candle yang mengonfirmasi (break) / sama dengan from untuk FVG
@@ -17,6 +31,22 @@ class SmcZone {
   final String kind; // 'OB' | 'FVG' | 'IFVG'
   int touches = 0; // berapa kali harga masuk ke zona setelah terbentuk (0 = segar)
   SmcZone(this.from, this.brk, this.lo, this.hi, this.bull, this.kind);
+
+  // ---- metadata asal (Tahap 1) ----
+  int get originIdx => from;
+  int get brkIdx => brk;
+  double? swingP; // OB: swing yang ditembus
+  String why = ''; // alasan pemilihan / pembentukan
+  double? origLo, origHi; // FVG/IFVG: batas gap asli (lo/hi bisa menyusut oleh isian sebagian)
+  int? parent, invIdx; // IFVG: indeks candle tengah FVG induk, candle inversi
+  bool? quality; // FVG: lolos kriteria kualitas eksperimen (hanya metadata)
+  double qRatio = 0, qBodyAtr = 0;
+  ZStatus status = ZStatus.fresh;
+  int? firstTouchIdx;
+  double? firstTouchPrice;
+  bool wickOnly = true; // true = harga hanya menyentuh dengan wick, belum ada close di dalam zona
+  double depth = 0; // kedalaman penetrasi terdalam (0..1) dari sisi masuk
+  String algo = SmcParams.algo;
 }
 
 class SmcBreak {
@@ -169,12 +199,19 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false, int? force, double
       hBroken = true;
       var a = (lIdx >= 0 && lIdx < i) ? lIdx : math.max(s0, i - 15);
       a = math.max(a, i - 60);
+      // OB = candle bearish TERAKHIR sebelum candle penembus (displacement); tanpa fallback ke candle lain
       var best = -1;
-      for (var j = a; j < i; j++) {
-        if (d[j].c < d[j].o && (best == -1 || d[j].l <= d[best].l)) best = j;
+      for (var j = i - 1; j >= a; j--) {
+        if (d[j].c < d[j].o) {
+          best = j;
+          break;
+        }
       }
-      // tidak ada candle lawan arah di rentang: tidak membuat OB dari candle sembarang (tanpa zona)
-      if (best != -1) allObs.add(SmcZone(best, i, d[best].l, d[best].h, true, 'OB'));
+      if (best != -1) {
+        allObs.add(SmcZone(best, i, d[best].l, d[best].h, true, 'OB')
+          ..swingP = hP
+          ..why = 'candle bearish terakhir sebelum BOS bullish di $i');
+      }
     } else if (!lBroken && d[i].c < lP) {
       breaks.add(SmcBreak(lIdx, i, lP, false, trend == 1));
       trend = -1;
@@ -182,11 +219,17 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false, int? force, double
       var a = (hIdx >= 0 && hIdx < i) ? hIdx : math.max(s0, i - 15);
       a = math.max(a, i - 60);
       var best = -1;
-      for (var j = a; j < i; j++) {
-        if (d[j].c > d[j].o && (best == -1 || d[j].h >= d[best].h)) best = j;
+      for (var j = i - 1; j >= a; j--) {
+        if (d[j].c > d[j].o) {
+          best = j;
+          break;
+        }
       }
-      // tidak ada candle lawan arah di rentang: tidak membuat OB dari candle sembarang (tanpa zona)
-      if (best != -1) allObs.add(SmcZone(best, i, d[best].l, d[best].h, false, 'OB'));
+      if (best != -1) {
+        allObs.add(SmcZone(best, i, d[best].l, d[best].h, false, 'OB')
+          ..swingP = lP
+          ..why = 'candle bullish terakhir sebelum BOS bearish di $i');
+      }
     }
   }
 

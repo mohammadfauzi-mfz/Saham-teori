@@ -707,4 +707,48 @@ void main() {
       expect(zoneName('FVG', false), 'SIBI');
     });
   });
+
+  group('Tahap 1 – OB candle lawan arah terakhir + metadata', () {
+    final t0 = DateTime.utc(2026, 1, 5);
+    List<Candle> mk(List<List<double>> r) =>
+        [for (var i = 0; i < r.length; i++) Candle(t0.add(Duration(minutes: 15 * i)), r[i][0], r[i][1], r[i][2], r[i][3], 1)];
+    List<List<double>> flat(int n, [double p = 100]) => [for (var i = 0; i < n; i++) [p, p + 0.5, p - 0.5, p]];
+    List<List<double>> mir(List<List<double>> r) => [for (final c in r) [200 - c[0], 200 - c[2], 200 - c[1], 200 - c[3]]];
+    // dua candle bearish: B1 (lebih awal, low lebih rendah) dan B2 (terakhir, low lebih tinggi)
+    List<List<double>> two() => [
+          ...flat(70),
+          [100, 102, 99.8, 101], // pivot high
+          ...flat(3),
+          [100.4, 100.5, 99.2, 99.7], // B1: low terendah
+          ...flat(1),
+          [100.2, 100.4, 99.6, 99.8], // B2: bearish terakhir
+          [99.9, 103.5, 99.8, 103.2], // displacement + BOS
+          ...flat(8, 103),
+        ];
+    test('OB bullish memakai candle bearish TERAKHIR (bukan low terendah) + metadata asal', () {
+      final sm = analyzeSmc(mk(two()))!;
+      final ob = sm.obs.where((z) => z.bull && z.kind == 'OB').single;
+      expect(ob.lo, closeTo(99.6, 1e-9)); // B2
+      expect(ob.hi, closeTo(100.4, 1e-9));
+      expect(ob.originIdx, 70 + 1 + 3 + 1 + 1);
+      expect(ob.brkIdx, ob.originIdx + 1);
+      expect(ob.swingP, closeTo(102, 1e-9));
+      expect(ob.why, isNotEmpty);
+      // aturan lama (low terendah) akan memilih B1: bukti perbedaan perilaku
+      final d = mk(two());
+      var old = -1;
+      for (var j = ob.brkIdx - 15; j < ob.brkIdx; j++) {
+        if (d[j].c < d[j].o && (old == -1 || d[j].l <= d[old].l)) old = j;
+      }
+      // ignore: avoid_print
+      print('OB lama: ${d[old].l}–${d[old].h}  | OB baru: ${ob.lo}–${ob.hi}');
+      expect(old, isNot(ob.originIdx));
+    });
+    test('OB bearish memakai candle bullish TERAKHIR (cermin)', () {
+      final ob = analyzeSmc(mk(mir(two())))!.obs.where((z) => !z.bull && z.kind == 'OB').single;
+      expect(ob.lo, closeTo(99.6, 1e-9));
+      expect(ob.hi, closeTo(100.4, 1e-9));
+      expect(ob.swingP, closeTo(98, 1e-9));
+    });
+  });
 }
