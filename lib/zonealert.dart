@@ -248,7 +248,8 @@ class ZoneAlert {
     var fired = false;
     for (final z in zs) {
       final c = cx[z];
-      final k = '$code|$iv|${z.buy ? 'B' : 'S'}${c?.conf == true ? '|C' : ''}'; // konfirmasi baru memicu notifikasi kedua
+      final confOk = z.touched && c?.conf == true; // TERKONFIRMASI hanya untuk zona yang sedang tersentuh (bukan sisa konfirmasi kunjungan lama)
+      final k = '$code|$iv|${z.buy ? 'B' : 'S'}${confOk ? '|C' : ''}'; // konfirmasi baru memicu notifikasi kedua
       if (seen.containsKey(k)) continue;
       final lpNow = (recent != null && recent.isNotEmpty) ? recent.last.c : d0.last.c;
       final dec = decFor(code);
@@ -257,8 +258,8 @@ class ZoneAlert {
         await _np.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
         await NotifLog.show(_np, 
             7000 + (k.hashCode & 0xfff),
-            '📍 ZONA ${z.buy ? 'BELI' : 'JUAL'} ${z.label.toUpperCase()} ${z.buy ? '🟢' : '🔴'} $code ${tfLabel(iv)}${c?.conf == true ? ' • TERKONFIRMASI' : (z.touched ? '' : ' • mendekati')}',
-            '${f(z.lo)}–${f(z.hi)} • Entry ${f(z.ideal)} • SL ${f(z.stop)} • TP ${f(z.t1)} • ${z.score}/${z.total}${z.touched ? ' • kini ${f(lpNow)}' : ''}',
+            '📍 ZONA ${z.buy ? 'BELI' : 'JUAL'} ${z.label.toUpperCase()} ${z.buy ? '🟢' : '🔴'} $code ${tfLabel(iv)}${confOk ? ' • TERKONFIRMASI' : (z.touched ? '' : ' • mendekati')}',
+            '${f(z.lo)}–${f(z.hi)} • Entry ${f(z.ideal)} • SL ${f(z.stop)} • TP ${f(z.t1)} • ${z.score}/${z.total}${z.touched ? ' • kini ${f(lpNow)}' : ''}${c?.htfOk == false ? ' • ⚠ lawan TF besar' : ''}',
             const NotificationDetails(
                 android: AndroidNotificationDetails('zone_touch', 'Zona beli/jual tersentuh',
                     channelDescription: 'Harga menyentuh zona beli/jual dari Rekomendasi & zona',

@@ -64,6 +64,26 @@ class ZoneCtx {
       ];
 }
 
+/// Awal kunjungan TERAKHIR harga ke zona dalam [look] candle terakhir (-1 bila tak ada kunjungan).
+/// Konfirmasi (CHoCH searah) hanya dihitung sesudah kunjungan terakhir ini, bukan sesudah kunjungan lama yang sudah berlalu.
+int zoneLastVisitStart(List<Candle> ed, ZoneInfo z, {int look = 30}) {
+  final n = ed.length;
+  bool inZ(int i) => ed[i].l <= z.hi && ed[i].h >= z.lo;
+  var last = -1;
+  for (var j = n - 1; j >= (n > look ? n - look : 0); j--) {
+    if (inZ(j)) {
+      last = j;
+      break;
+    }
+  }
+  if (last < 0) return -1;
+  var s = last;
+  while (s > 0 && inZ(s - 1) && s > (n > look ? n - look : 0)) {
+    s--;
+  }
+  return s;
+}
+
 /// [zd] = candle TF zona (zona dihitung dari sini), [ed] = candle TF entry/analisis (konfirmasi dan SMC dari sini). Boleh sama.
 Future<ZoneCtx> zoneContext(String code, String iv0, ZoneInfo z, List<Candle> zd, List<Candle> ed) async {
   final bias = biasIvFor(iv0);
@@ -76,13 +96,7 @@ Future<ZoneCtx> zoneContext(String code, String iv0, ZoneInfo z, List<Candle> zd
   bool? conf;
   var smcOv = false;
   try {
-    var j0 = -1;
-    for (var j = ed.length > 30 ? ed.length - 30 : 0; j < ed.length; j++) {
-      if (ed[j].l <= z.hi && ed[j].h >= z.lo) {
-        j0 = j;
-        break;
-      }
-    }
+    final j0 = zoneLastVisitStart(ed, z);
     if (j0 >= 0) {
       final s = analyzeSmc(ed, k: 2);
       conf = s != null && s.breaks.any((b) => b.choch && b.bull == z.buy && b.to >= j0);

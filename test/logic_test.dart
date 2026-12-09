@@ -7,6 +7,7 @@ import 'package:saham_teori/decision.dart';
 import 'package:saham_teori/keylevel.dart';
 import 'package:saham_teori/aodiv.dart';
 import 'package:saham_teori/zonealert.dart';
+import 'package:saham_teori/zonectx.dart';
 import 'package:saham_teori/indicators.dart';
 import 'package:saham_teori/bollinger.dart';
 import 'package:saham_teori/near.dart';
@@ -441,6 +442,25 @@ void main() {
         s += d[i].c;
       }
       expect(ind.ma10.last, closeTo(s / 10, 1e-9));
+    });
+  });
+
+  group('Konfirmasi zona: kunjungan terakhir', () {
+    Candle k(int i, double l, double h) => Candle(DateTime(2026, 1, 1).add(Duration(minutes: 5 * i)), 100, h, l, 100, 100);
+    ZoneInfo z() => ZoneInfo(false, 110, 112, 111, 115, 105, 100, 105, false, 0, 6, 17);
+
+    test('awal kunjungan terakhir, bukan yang lama', () {
+      final d = [for (var i = 0; i < 60; i++) k(i, 100, 101)];
+      for (final i in [40, 41, 52, 53, 54]) {
+        d[i] = k(i, 109, 113); // menyentuh zona 110-112
+      }
+      expect(zoneLastVisitStart(d, z()), 52);
+    });
+
+    test('tanpa kunjungan dalam 30 candle terakhir = -1', () {
+      final d = [for (var i = 0; i < 60; i++) k(i, 100, 101)];
+      d[10] = k(10, 109, 113);
+      expect(zoneLastVisitStart(d, z()), -1);
     });
   });
 }
