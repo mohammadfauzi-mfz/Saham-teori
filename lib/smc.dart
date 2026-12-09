@@ -103,6 +103,11 @@ class Smc {
   final List<SmcLvl> lvls;
   /// Riwayat zona (OB/FVG/IFVG) beserta status akhirnya, termasuk yang INVALIDATED/FILLED/EXPIRED. Hanya untuk penelusuran: bukan kandidat entry.
   final List<SmcZone> hist;
+  /// Zona yang boleh dipakai sebagai kandidat/konteks keputusan: bukan EXPIRED/FILLED/INVALIDATED (obs/fvgs masih memuat OB EXPIRED untuk tampilan).
+  List<SmcZone> get live => [
+        for (final z in [...obs, ...fvgs])
+          if (z.status != ZStatus.expired && z.status != ZStatus.filled && z.status != ZStatus.invalidated) z
+      ];
   Smc(this.trend, this.price, this.atr, this.breaks, this.obs, this.fvgs, this.liq, this.sweep,
       this.sweepBull, this.eq, this.rangeHi, this.rangeLo, this.pd, this.setup, this.setupNote,
       {this.trendMajor = 0, this.lvls = const [], this.hist = const []});

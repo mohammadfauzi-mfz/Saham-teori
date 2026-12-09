@@ -103,7 +103,7 @@ Future<ZoneCtx> zoneContext(String code, String iv0, ZoneInfo z, List<Candle> zd
     }
     final sm = analyzeSmc(ed, idx: !isForex(code));
     if (sm != null) {
-      smcOv = [...sm.obs, ...sm.fvgs].any((q) => q.bull == z.buy && q.lo <= z.hi && q.hi >= z.lo);
+      smcOv = sm.live.any((q) => q.bull == z.buy && q.lo <= z.hi && q.hi >= z.lo);
     }
   } catch (_) {}
   var visits = 0;

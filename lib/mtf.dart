@@ -489,7 +489,7 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
   final qz = u.zone; // kualitas FVG (eksperimen): hanya dicatat untuk Uji maju, tidak memengaruhi skor/keputusan
   if (qz != null && qz.kind == 'FVG' && qz.quality != null) feats.add(qz.quality! ? 'fvg_q' : 'fvg_nq');
   // inversion baru: FVG searah setup baru saja ditembus penutupan candle (pemicu entry di video ICT: "SIBI ke-invers = buy")
-  final invNew = sm.fvgs.any((z) => z.kind == 'IFVG' && z.bull == u.buy && z.brk >= d.length - 4);
+  final invNew = sm.live.any((z) => z.kind == 'IFVG' && z.bull == u.buy && z.brk >= d.length - 4);
   if (invNew) feats.add('invnew');
   // "algo sign" ala video: harga masuk zona >=25% tetapi penutupan tidak melewati 50% (CE) -> penolakan
   var algo = false;
@@ -506,10 +506,10 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
   // HRLR ala ICT: jalur ke TP1 dipenuhi zona lawan (SIBI untuk buy / BISI untuk sell) -> jalur "berat".
   // Hanya buy/sell setelah inversion yang masuk akal di jalur seperti ini.
   final lo1 = math.min(u.entry, u.tp1), hi1 = math.max(u.entry, u.tp1);
-  final blockers = [...sm.fvgs, ...sm.obs].where((z) => z.kind != 'IFVG' && z.bull != u.buy && z.lo >= lo1 && z.hi <= hi1).length;
+  final blockers = sm.live.where((z) => z.kind != 'IFVG' && z.bull != u.buy && z.lo >= lo1 && z.hi <= hi1).length;
   final hrlr = blockers >= 2;
   if (hrlr && !invNew && u.ref != 'IFVG') feats.add('hrlr');
-  final same = [...sm.obs, ...sm.fvgs].where((z) => z.bull == u.buy).toList();
+  final same = sm.live.where((z) => z.bull == u.buy).toList();
   if (same.isNotEmpty && same.reduce((a, b) => a.from >= b.from ? a : b).lo == u.lo) feats.add('last');
   final la = await Learner.adjust(feats);
   if (la.abs() >= 0.5) {
