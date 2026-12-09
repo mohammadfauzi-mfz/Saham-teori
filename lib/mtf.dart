@@ -166,6 +166,15 @@ Future<HtfTrend?> htfTrendFor(String code, String h) async {
   }
 }
 
+/// true = setup [buy] melawan arah TF besar (struktur), false = searah/netral, null = data TF besar gagal diambil.
+Future<bool?> htfAgainst(String code, String iv, bool buy) async {
+  final b = biasIvFor(iv);
+  if (b == null) return false;
+  final h = await htfTrendFor(code, b);
+  if (h == null) return null;
+  return h.trend != 0 && h.trend != (buy ? 1 : -1);
+}
+
 class HtfTrend {
   final String iv;
   final int trend, ema; // ema: 1 = EMA50 > EMA200, -1 = di bawah, 0 = data kurang

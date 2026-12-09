@@ -383,6 +383,7 @@ class Bband {
         }
         if (!notifyOn || seen.containsKey(k)) continue;
         if (Confirm.gate(s.buy, closedOnly(d, iv0, code), d.last.c) != null || await ltfGate(code, iv0, s.buy, d.last.c, needMss: true) != null) continue; // belum terkonfirmasi searah
+        final anti = await htfAgainst(code, iv0, s.buy) == true;
         seen[k] = now;
         dirty = true;
         if (!init) {
@@ -394,7 +395,7 @@ class Bband {
         await NotifLog.show(_np, 
             30000 + (k.hashCode & 0xfff),
             '📈 BOLLINGER ${s.name} ${s.buy ? '🟢 BUY' : '🔴 SELL'} $code ${tfLabel(iv0)}',
-            'Entry ${f(s.entry)} • SL ${f(s.sl)} • TP ${f(s.tp)} • RR 1:1${r.asiaMid ? ' • ⚠ tengah range Asia' : ''}',
+            'Entry ${f(s.entry)} • SL ${f(s.sl)} • TP ${f(s.tp)} • RR 1:1${r.asiaMid ? ' • ⚠ tengah range Asia' : ''}${anti ? ' • ⚠ lawan TF besar' : ''}',
             const NotificationDetails(
                 android: AndroidNotificationDetails('bollinger', 'Setup Bollinger Band',
                     channelDescription: 'Setup Bollinger Band: pantulan sideways, breakout, pullback ke mid BB',

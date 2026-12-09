@@ -163,8 +163,14 @@ class AutoScan {
         final isNear = NearGate.near(live, u.lo, u.hi, sm.atr, lim);
         final cfD = Confirm.gate(u.buy, d, live); // + candle close searah (untuk SIAP)
         if (setupOn && st == null && isNear && (e.score ?? 0) >= minSc && e.status != 'PASAR TUTUP' && e.status != 'BENTROK HTF' && e.status != 'TAHAN: BERITA') {
-          await _show(id, '⏳ SETUP BARU $dot $side $code ${tfLabel(iv)} (skor ${e.score})', '$plan • ${u.buy ? 'Buy Limit' : 'Sell Limit'}');
-          seen[key] = ['new', nowMs];
+          // harga sudah di zona → wajib lolos konfirmasi searah; belum di zona → hanya peringatan "mendekati"
+          final okNew = !u.inZone || (cfD == null && await ltfGate(code, iv, u.buy, live) == null);
+          if (okNew) {
+            final anti = await htfAgainst(code, iv, u.buy) == true;
+            await _show(id, '⏳ SETUP BARU $dot $side $code ${tfLabel(iv)} (skor ${e.score})${u.inZone ? '' : ' • mendekati, belum entry'}',
+                '$plan • ${u.buy ? 'Buy Limit' : 'Sell Limit'}${anti ? ' • ⚠ lawan TF besar' : ''}');
+            seen[key] = ['new', nowMs];
+          }
         }
         // SIAP hanya dikirim bila lolos keputusan akhir (decide): sesi berpenalti, RR di bawah batas, atau skor < 55 = TUNGGU
         final go = decide(e, u, session: hasFxSessions(code) ? fxSession(code, DateTime.now()) : null, dayLimit: await Journal.dailyLimit()).level == 2;
@@ -173,7 +179,8 @@ class AutoScan {
         final cool = cdv is List && nowMs - (cdv[1] as num) < 3 * ivDur(iv).inMilliseconds;
         if (siapOn && !cool && e.status == 'SIAP' && go && cfD == null && (e.score ?? 0) >= minSc && isNear && st != 'siap' && !smcRules.contains('$code|$iv')) {
           if (await ltfGate(code, iv, u.buy, live) == null) {
-            await _show(id + 5000, '✅ SIAP $dot $side $code ${tfLabel(iv)}', entryPlanText(u, live, sm.atr, f));
+            final anti = await htfAgainst(code, iv, u.buy) == true;
+            await _show(id + 5000, '✅ SIAP $dot $side $code ${tfLabel(iv)}', entryPlanText(u, live, sm.atr, f) + (anti ? ' • ⚠ lawan TF besar' : ''));
             seen[key] = ['siap', nowMs];
             seen[cdk] = ['cd', nowMs];
           }
