@@ -55,6 +55,18 @@ String? zoneIvFor(String iv) {
   return (st[2] as List<String>).first;
 }
 
+/// Konfirmasi arah TF kecil: DUA candle close berurutan searah, masing-masing close-nya melewati close sebelumnya. Null = lolos.
+String? ltfDirReason(List<Candle> c, bool buy) {
+  final n = c.length;
+  if (n < 3) return 'data kurang';
+  final s = buy ? 1.0 : -1.0;
+  for (var i = n - 2; i < n; i++) {
+    if (s * (c[i].c - c[i].o) <= 0) return i == n - 1 ? 'candle terakhir belum searah' : 'butuh 2 candle searah berurutan';
+    if (s * (c[i].c - c[i - 1].c) <= 0) return 'close belum melewati close sebelumnya';
+  }
+  return null;
+}
+
 final _lgc = <String, List<Object>>{}; // cache candle close TF kecil untuk ltfGate
 
 /// Konfirmasi dari candle TERBARU di TF yang lebih kecil dari TF [iv] (M15 → M5, dst.). Null = lolos; selain itu alasan penahanan.
@@ -92,8 +104,8 @@ Future<String?> ltfGate(String code, String iv, bool buy, double live, {bool nee
   }
   if (s * (c[n - 1].c - live) >= 0.6 * atr) return 'harga live sudah lari melawan dari close $t';
   if (needDir) {
-    if (s * (c[n - 1].c - c[n - 1].o) <= 0) return 'candle close $t terakhir belum searah ${buy ? 'BUY' : 'SELL'}';
-    if (s * (c[n - 1].c - c[n - 2].c) <= 0) return 'close $t terakhir belum melewati close sebelumnya';
+    final r = ltfDirReason(c, buy);
+    if (r != null) return '$r ($t)';
   }
   var mssOn = true; // saklar di Notifikasi Sinyal ('ntf_mss'); bawaan aktif
   if (needMss) {

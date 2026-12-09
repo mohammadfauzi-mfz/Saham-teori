@@ -10,6 +10,7 @@ import 'package:saham_teori/zonealert.dart';
 import 'package:saham_teori/zonectx.dart';
 import 'package:saham_teori/sesiwita.dart';
 import 'package:saham_teori/indicators.dart';
+import 'package:saham_teori/mtf.dart';
 import 'package:saham_teori/bollinger.dart';
 import 'package:saham_teori/near.dart';
 import 'package:saham_teori/rsidiv.dart';
@@ -578,6 +579,26 @@ void main() {
       ]);
       final r = detectBb(d, gold: true);
       expect(r!.setups.where((x) => x.kind == 7), isEmpty);
+    });
+  });
+
+  group('Konfirmasi TF kecil 2 candle', () {
+    Candle k(int i, double o, double c) => Candle(DateTime.utc(2026, 1, 1, 0, i), o, math.max(o, c) + 0.1, math.min(o, c) - 0.1, c, 1);
+    test('BUY: satu hijau di tengah turun ditahan', () {
+      final c = [k(0, 10, 9.8), k(1, 9.8, 9.5), k(2, 9.5, 9.6)];
+      expect(ltfDirReason(c, true), isNotNull);
+    });
+    test('BUY: dua hijau berurutan lolos', () {
+      final c = [k(0, 10, 9.8), k(1, 9.8, 9.9), k(2, 9.9, 10.0)];
+      expect(ltfDirReason(c, true), isNull);
+    });
+    test('SELL: dua merah berurutan lolos, satu tidak', () {
+      expect(ltfDirReason([k(0, 10, 10.1), k(1, 10.1, 10.0), k(2, 10.0, 9.9)], false), isNull);
+      expect(ltfDirReason([k(0, 10, 10.1), k(1, 10.1, 10.2), k(2, 10.2, 10.1)], false), isNotNull);
+    });
+    test('hijau tapi close tak melewati close sebelumnya ditahan', () {
+      final c = [k(0, 10, 10.0), k(1, 10.3, 10.5), k(2, 9.9, 10.1)];
+      expect(ltfDirReason(c, true), isNotNull);
     });
   });
 }

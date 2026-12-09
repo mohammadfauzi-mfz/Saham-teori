@@ -223,6 +223,7 @@ class _FxOverlayState extends State<FxOverlay> {
   final colKey = GlobalKey();
   final hold = SmcHold();
   String? lockMsg;
+  String? gateNote; // alasan notifikasi SIAP ditahan / terkirim (ditampilkan di baris bawah overlay)
   String? lastStatus;
   final _np = FlutterLocalNotificationsPlugin();
 
@@ -240,20 +241,45 @@ class _FxOverlayState extends State<FxOverlay> {
     try {
       final u = sm.setup;
       if (u == null || e.status != 'SIAP') return;
+      String? hold;
       final p = await SharedPreferences.getInstance();
       await p.reload();
-      if (!(p.getBool('ns_on') ?? true)) return;
-      if ((e.score ?? 0) < (p.getInt('ns_min') ?? 60)) return;
-      if (decide(e, u, session: hasFxSessions(c) ? fxSession(c, DateTime.now()) : null, dayLimit: await Journal.dailyLimit()).level != 2) return;
+      if (!(p.getBool('ns_on') ?? true)) {
+        gateNote = 'notif: saklar SIAP mati';
+        return;
+      }
+      if ((e.score ?? 0) < (p.getInt('ns_min') ?? 60)) {
+        gateNote = 'notif ditahan: skor < minimal';
+        return;
+      }
+      if (decide(e, u, session: hasFxSessions(c) ? fxSession(c, DateTime.now()) : null, dayLimit: await Journal.dailyLimit()).level != 2) {
+        gateNote = 'notif ditahan: keputusan akhir bukan MASUK';
+        return;
+      }
       final live = snap?.price ?? nd.last.c;
-      if (!NearGate.near(live, u.lo, u.hi, sm.atr, await NearGate.lim())) return;
-      if (Confirm.gate(u.buy, nd, live) != null) return;
-      if (await ltfGate(c, i0, u.buy, live) != null) return;
+      if (!NearGate.near(live, u.lo, u.hi, sm.atr, await NearGate.lim())) {
+        gateNote = 'notif ditahan: harga jauh dari zona';
+        return;
+      }
+      hold = Confirm.gate(u.buy, nd, live);
+      if (hold != null) {
+        gateNote = 'notif ditahan: $hold';
+        return;
+      }
+      hold = await ltfGate(c, i0, u.buy, live);
+      if (hold != null) {
+        gateNote = 'notif ditahan: $hold';
+        return;
+      }
       final key = '$c|$i0|${u.buy ? 'B' : 'S'}';
       final now = DateTime.now().millisecondsSinceEpoch;
       final last = _siapAt[key];
-      if (last != null && now - last < ivDur(i0).inMilliseconds * 3) return;
+      if (last != null && now - last < ivDur(i0).inMilliseconds * 3) {
+        gateNote = 'notif: pendinginan 3 candle';
+        return;
+      }
       _siapAt[key] = now;
+      gateNote = 'notif SIAP terkirim ${hms(DateTime.now())}';
       await _alertSiap(c, i0, e, u, live, sm.atr);
     } catch (_) {
     } finally {
@@ -751,7 +777,7 @@ class _FxOverlayState extends State<FxOverlay> {
                     ...rows,
                     Row(children: [
                       Expanded(
-                          child: Text(lockMsg ?? '${hms(s.at)} • tiap $sec dtk${dSrc != null ? ' • $dSrc' : ''}${err != null ? ' • ⚠ $err' : ''}',
+                          child: Text(lockMsg ?? '${hms(s.at)} • tiap $sec dtk${dSrc != null ? ' • $dSrc' : ''}${err != null ? ' • ⚠ $err' : ''}${gateNote != null ? ' • $gateNote' : ''}',
                               style: TextStyle(fontSize: 10, color: lockMsg != null ? Colors.greenAccent : Colors.white54))),
                       if (s.sm?.setup != null)
                         Builder(builder: (_) {
