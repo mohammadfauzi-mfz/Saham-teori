@@ -520,4 +520,64 @@ void main() {
       }
     });
   });
+
+  group('Setup S7 sweep Asia (terarah)', () {
+    // 200 candle M15 datar; candle terakhir (forming) pukul 09:00 UTC = 17.00 WITA (London). Range Asia = 99.5-100.5.
+    List<Candle> series(List<List<double>> tail) {
+      final out = <Candle>[];
+      final tEnd = DateTime.utc(2026, 1, 6, 9);
+      for (var i = 0; i < 200; i++) {
+        final tt = tEnd.subtract(Duration(minutes: 15 * (199 - i)));
+        final c = 100.0 + 0.1 * ((i % 3) - 1);
+        out.add(Candle(tt, 100, 100.5, 99.5, c, 100));
+      }
+      // tail: [o,h,l,c] untuk indeks 197 (sweep), 198 (konfirmasi), 199 (berjalan)
+      for (var q = 0; q < 3; q++) {
+        final i = 197 + q;
+        out[i] = Candle(out[i].t, tail[q][0], tail[q][1], tail[q][2], tail[q][3], 100);
+      }
+      return out;
+    }
+
+    test('sweep Asian Low lalu close di atas high candle sweep = BUY kind 7', () {
+      final d = series([
+        [99.9, 100.0, 98.8, 99.8], // wick menembus 99.5, close kembali di dalam
+        [99.9, 100.5, 99.8, 100.4], // close > high candle sweep (100.0)
+        [100.4, 100.6, 100.3, 100.45],
+      ]);
+      final r = detectBb(d, gold: true);
+      expect(r, isNotNull);
+      final s = r!.setups.where((x) => x.kind == 7).toList();
+      expect(s, isNotEmpty);
+      expect(s.first.buy, isTrue);
+      expect(s.first.entry, closeTo(100.4, 1e-9));
+      expect(s.first.sl, lessThan(98.8));
+      expect(s.first.tp, greaterThan(100.4));
+      expect(detectBb(d)!.setups.where((x) => x.kind == 7), isEmpty); // bukan gold: tidak ada
+    });
+
+    test('sweep Asian High lalu close di bawah low candle sweep = SELL kind 7', () {
+      final d = series([
+        [100.1, 101.2, 100.0, 100.2],
+        [100.1, 100.2, 99.5, 99.6],
+        [99.6, 99.7, 99.5, 99.55],
+      ]);
+      final r = detectBb(d, gold: true);
+      final s = r!.setups.where((x) => x.kind == 7).toList();
+      expect(s, isNotEmpty);
+      expect(s.first.buy, isFalse);
+      expect(s.first.sl, greaterThan(101.2));
+      expect(s.first.tp, lessThan(99.6));
+    });
+
+    test('tanpa konfirmasi (close tidak melewati high sweep) = tidak ada S7', () {
+      final d = series([
+        [99.9, 100.0, 98.8, 99.8],
+        [99.8, 99.95, 99.6, 99.9],
+        [99.9, 100.0, 99.8, 99.95],
+      ]);
+      final r = detectBb(d, gold: true);
+      expect(r!.setups.where((x) => x.kind == 7), isEmpty);
+    });
+  });
 }
