@@ -39,6 +39,8 @@ List<String> _htfFor(String iv) {
   return _htfOf[iv] ?? const <String>[];
 }
 
+String? ltfFor(String iv) => _ltfFor(iv); // TF kecil untuk konfirmasi (publik untuk teks notifikasi)
+
 String? _ltfFor(String iv) {
   final st = tradeStyles[Settings.style];
   if (st != null && st[1] == iv) return st[3] as String;

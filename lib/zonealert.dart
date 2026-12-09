@@ -258,8 +258,10 @@ class ZoneAlert {
         await _np.initialize(const InitializationSettings(android: AndroidInitializationSettings('@mipmap/ic_launcher')));
         await NotifLog.show(_np, 
             7000 + (k.hashCode & 0xfff),
-            '📍 ZONA ${z.buy ? 'BELI' : 'JUAL'} ${z.label.toUpperCase()} ${z.buy ? '🟢' : '🔴'} $code ${tfLabel(iv)}${confOk ? ' • TERKONFIRMASI' : (z.touched ? '' : ' • mendekati')}',
-            '${f(z.lo)}–${f(z.hi)} • Entry ${f(z.ideal)} • SL ${f(z.stop)} • TP ${f(z.t1)} • ${z.score}/${z.total}${z.touched ? ' • kini ${f(lpNow)}' : ''}${c?.htfOk == false ? ' • ⚠ lawan TF besar' : ''}',
+            '${z.touched ? '📍' : '⏳'} ZONA ${z.buy ? 'BELI' : 'JUAL'} ${z.label.toUpperCase()} ${z.buy ? '🟢' : '🔴'} $code ${tfLabel(iv)}${confOk ? ' • TERKONFIRMASI' : (z.touched ? '' : ' • mendekati, belum entry')}',
+            !z.touched
+                ? '${f(z.lo)}–${f(z.hi)} • ${z.score}/${z.total} • tunggu konfirmasi ${tfLabel(ltfFor(iv0) ?? iv0)}${c?.htfOk == false ? ' • ⚠ lawan TF besar' : ''}'
+                : '${f(z.lo)}–${f(z.hi)} • Entry ${f(z.ideal)} • SL ${f(z.stop)} • TP ${f(z.t1)} • ${z.score}/${z.total}${z.touched ? ' • kini ${f(lpNow)}' : ''}${c?.htfOk == false ? ' • ⚠ lawan TF besar' : ''}',
             const NotificationDetails(
                 android: AndroidNotificationDetails('zone_touch', 'Zona beli/jual tersentuh',
                     channelDescription: 'Harga menyentuh zona beli/jual dari Rekomendasi & zona',
