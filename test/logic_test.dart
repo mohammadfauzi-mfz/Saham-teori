@@ -79,8 +79,8 @@ void main() {
       expect(Confirm.gate(false, d, 1006.0), isNotNull);
     });
 
-    test('data kurang (<25 candle) tidak menahan', () {
-      expect(Confirm.gate(true, calm(10), 1000), isNull);
+    test('data kurang (<25 candle) menahan, bukan meloloskan', () {
+      expect(Confirm.gate(true, calm(10), 1000), isNotNull);
     });
   });
 

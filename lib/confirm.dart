@@ -11,14 +11,14 @@ class Confirm {
   /// [d] = candle close (tanpa yang berjalan), [live] = harga real-time. Null = lolos; selain itu alasan penahanan.
   static String? gate(bool buy, List<Candle> d, double live, {bool needDir = true}) {
     final n = d.length;
-    if (n < 25) return null; // data kurang untuk menilai: jangan menahan
+    if (n < 25) return 'data kurang untuk konfirmasi'; // tidak bisa dinilai = belum terkonfirmasi (bukan lolos)
     final s = buy ? 1.0 : -1.0; // s * (naik) > 0 = searah
     var atr = 0.0;
     for (var i = n - 14; i < n; i++) {
       atr += math.max(d[i].h - d[i].l, math.max((d[i].h - d[i - 1].c).abs(), (d[i].l - d[i - 1].c).abs()));
     }
     atr /= 14;
-    if (atr <= 0) return null;
+    if (atr <= 0) return 'tanpa pergerakan (ATR nol)';
     final last = d[n - 1], prev = d[n - 2];
     // 1) candle impulsif melawan dalam 2 candle close terakhir
     for (final c in [last, prev]) {
