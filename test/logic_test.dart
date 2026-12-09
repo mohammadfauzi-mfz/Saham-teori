@@ -1084,4 +1084,155 @@ void main() {
       expect(all[ob.brkIdx].c, greaterThan(ob.swingP!));
     });
   });
+
+  group('Tahap 2A – BOS dan INIT (metadata, tanpa mengubah sinyal)', () {
+    final t0 = DateTime.utc(2026, 1, 5);
+    List<Candle> mk(List<List<double>> r) =>
+        [for (var i = 0; i < r.length; i++) Candle(t0.add(Duration(minutes: 15 * i)), r[i][0], r[i][1], r[i][2], r[i][3], 1)];
+    List<List<double>> flat(int n, [double p = 100]) => [for (var i = 0; i < n; i++) [p, p + 0.5, p - 0.5, p]];
+    // pivot high 102 (idx 70); break pertama (INIT) idx 74; pivot high 104 (idx 78); BOS idx 82; pivot low 102 (idx 86); CHoCH idx 90
+    List<List<double>> full() => [
+          ...flat(70),
+          [100, 102, 99.8, 101], // 70 pivot high
+          ...flat(3),
+          [99.9, 103.5, 99.8, 103.2], // 74 INIT (close > 102)
+          ...flat(3, 103),
+          [103, 104, 102.8, 103.5], // 78 pivot high 104
+          ...flat(3, 103),
+          [103.2, 105.2, 103.1, 105], // 82 BOS (close > 104)
+          ...flat(3, 105),
+          [105, 105.1, 102, 102.5], // 86 pivot low 102
+          ...flat(3, 104),
+          [103.5, 103.6, 100.5, 101], // 90 CHoCH (close < 102)
+          ...flat(2, 101),
+        ];
+    test('urutan INIT -> BOS -> CHoCH dengan prevTrend, level, close, dan konfirmasi pivot', () {
+      final sm = analyzeSmc(mk(full()))!;
+      final b = sm.breaks;
+      expect(b.map((e) => e.kind).toList(), [BreakKind.init, BreakKind.bos, BreakKind.choch]);
+      expect(b.map((e) => e.prevTrend).toList(), [0, 1, 1]);
+      expect(b.map((e) => e.bull).toList(), [true, true, false]);
+      expect(b.map((e) => e.to).toList(), [74, 82, 90]);
+      expect(b.map((e) => e.pivotIdx).toList(), [70, 78, 86]);
+      expect(b.map((e) => e.pivotConfirmedAt).toList(), [73, 81, 89]); // pivot + k (k=3)
+      expect(b[0].p, closeTo(102, 1e-9));
+      expect(b[1].p, closeTo(104, 1e-9));
+      expect(b[2].p, closeTo(102, 1e-9));
+      expect(b[0].closeP, closeTo(103.2, 1e-9));
+      expect(b[1].closeP, closeTo(105, 1e-9));
+      expect(b[2].closeP, closeTo(101, 1e-9));
+    });
+    test('INIT bukan BOS terkonfirmasi dan bukan MSS; label UI tidak berubah', () {
+      final b = analyzeSmc(mk(full()))!.breaks;
+      expect(b[0].isBos, isFalse);
+      expect(b[0].choch, isFalse);
+      expect(b[0].label, 'BOS'); // tampilan lama dipertahankan
+      expect(b[1].isBos, isTrue);
+      expect(b[1].label, 'BOS');
+      expect(b[2].isBos, isFalse);
+      expect(b[2].choch, isTrue);
+      expect(b[2].label, 'MSS');
+    });
+    test('close tepat di level bukan break; wick tanpa close bukan break (strict)', () {
+      List<List<double>> one(double close, double high) => [
+            ...flat(70),
+            [100, 102, 99.8, 101],
+            ...flat(3),
+            [99.9, high, 99.8, close],
+            ...flat(4, 101),
+          ];
+      expect(analyzeSmc(mk(one(102.0, 103)))!.breaks, isEmpty); // close == level
+      expect(analyzeSmc(mk(one(101.5, 105)))!.breaks, isEmpty); // wick jauh, close di bawah
+      expect(analyzeSmc(mk(one(102.01, 103)))!.breaks, hasLength(1));
+    });
+    test('k=2 mengubah konfirmasi pivot (pivot + k)', () {
+      final b = analyzeSmc(mk(full()), k: 2)!.breaks;
+      expect(b.first.pivotConfirmedAt, b.first.pivotIdx + 2);
+    });
+    test('tanpa regresi: bull/choch/level/indeks identik dengan algoritma lama pada data acak', () {
+      // referensi: salinan logika break lama (tanpa metadata baru)
+      List<List<Object>> ref(List<Candle> d, int k) {
+        final n = d.length, s0 = math.max(0, n - 600);
+        final isH = List<bool>.filled(n, false), isL = List<bool>.filled(n, false);
+        for (var i = s0 + k; i < n - k; i++) {
+          var hh = true, ll = true;
+          for (var j = i - k; j <= i + k; j++) {
+            if (j == i) continue;
+            if (j < i ? d[j].h >= d[i].h : d[j].h > d[i].h) hh = false;
+            if (j < i ? d[j].l <= d[i].l : d[j].l < d[i].l) ll = false;
+          }
+          isH[i] = hh;
+          isL[i] = ll;
+        }
+        var trend = 0, hIdx = -1, lIdx = -1;
+        var hP = 0.0, lP = 0.0, hB = true, lB = true;
+        final out = <List<Object>>[];
+        for (var i = s0; i < n; i++) {
+          final pi = i - k;
+          if (pi >= s0 + k) {
+            if (isH[pi]) {
+              hIdx = pi;
+              hP = d[pi].h;
+              hB = false;
+            }
+            if (isL[pi]) {
+              lIdx = pi;
+              lP = d[pi].l;
+              lB = false;
+            }
+          }
+          if (!hB && d[i].c > hP) {
+            out.add([hIdx, i, hP, true, trend == -1]);
+            trend = 1;
+            hB = true;
+          } else if (!lB && d[i].c < lP) {
+            out.add([lIdx, i, lP, false, trend == 1]);
+            trend = -1;
+            lB = true;
+          }
+        }
+        return out.length > 6 ? out.sublist(out.length - 6) : out;
+      }
+
+      var total = 0;
+      for (var seed = 1; seed <= 12; seed++) {
+        for (final k in [2, 3]) {
+          final d = walk(350, seed: seed, vol: 1 + (seed % 3) * 0.5);
+          final got = analyzeSmc(d, k: k)!.breaks;
+          final want = ref(d, k);
+          expect(got.length, want.length, reason: 'seed $seed k $k');
+          for (var i = 0; i < got.length; i++) {
+            expect([got[i].from, got[i].to, got[i].p, got[i].bull, got[i].choch], want[i], reason: 'seed $seed k $k #$i');
+          }
+          // kind konsisten dengan bendera lama
+          for (final b in got) {
+            if (b.kind == BreakKind.choch) expect(b.choch, isTrue);
+            if (b.kind == BreakKind.bos || b.kind == BreakKind.init) expect(b.choch, isFalse);
+          }
+          total += got.length;
+        }
+      }
+      expect(total, greaterThan(20)); // tes bermakna: ada break yang dibandingkan
+    });
+    test('tanpa repaint: candle berjalan dibuang closedOnly sehingga tidak ada break dari candle yang belum selesai', () {
+      final now = DateTime.now().toUtc();
+      final base = <Candle>[
+        for (var i = 0; i < 80; i++) Candle(now.subtract(Duration(minutes: 15 * (90 - i))), 100, 100.5, 99.5, 100, 1),
+      ];
+      // pivot high 102 lalu 3 candle rendah, semuanya sudah close
+      base[70] = Candle(base[70].t, 100, 102, 99.8, 101, 1);
+      final closed = analyzeSmc(closedOnly(base, '15m', 'XAUUSD'))!;
+      expect(closed.breaks, isEmpty);
+      // candle berjalan (open 1 menit lalu) yang CLOSE sementara di atas 102 harus diabaikan
+      final forming = [...base, Candle(now.subtract(const Duration(minutes: 1)), 100, 104, 99.9, 103.5, 1)];
+      final cut = closedOnly(forming, '15m', 'XAUUSD');
+      expect(cut.length, base.length);
+      expect(analyzeSmc(cut)!.breaks, isEmpty);
+      // tanpa pemotongan, struktur akan berubah: inilah repaint yang dicegah closedOnly
+      expect(analyzeSmc(forming)!.breaks, isNotEmpty);
+      // setelah candle itu selesai (15 menit berlalu) barulah break sah
+      final done = [...base, Candle(now.subtract(const Duration(minutes: 16)), 100, 104, 99.9, 103.5, 1)];
+      expect(closedOnly(done, '15m', 'XAUUSD').length, done.length);
+    });
+  });
 }

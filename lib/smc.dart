@@ -50,12 +50,25 @@ class SmcZone {
   String algo = SmcParams.algo;
 }
 
+/// Jenis break struktur. init: break pertama dari trend 0 (belum ada tren sebelumnya; BUKAN BOS/MSS terkonfirmasi);
+/// bos: break searah tren sebelumnya (kelanjutan); choch: break pertama melawan tren sebelumnya.
+enum BreakKind { init, bos, choch }
+
 class SmcBreak {
   final int from, to; // indeks swing yang ditembus -> candle penembus
   final double p;
   final bool bull, choch;
-  SmcBreak(this.from, this.to, this.p, this.bull, this.choch);
-  String get label => choch ? 'MSS' : 'BOS';
+  // ---- metadata (Tahap 2A) ----
+  final int prevTrend; // trend sebelum break (1 / -1 / 0)
+  final double closeP; // close candle penembus
+  final int pivotConfirmedAt; // candle saat pivot yang ditembus sah (pivot + k candle kanan)
+  SmcBreak(this.from, this.to, this.p, this.bull, this.choch, {this.prevTrend = 0, this.closeP = 0, this.pivotConfirmedAt = -1});
+  int get pivotIdx => from;
+  int get breakIdx => to;
+  BreakKind get kind => prevTrend == 0 ? BreakKind.init : (choch ? BreakKind.choch : BreakKind.bos);
+  /// BOS terkonfirmasi: kelanjutan searah tren yang sudah ada (INIT tidak dihitung).
+  bool get isBos => kind == BreakKind.bos;
+  String get label => choch ? 'MSS' : 'BOS'; // label UI tidak berubah (INIT tampil seperti BOS)
 }
 
 class SmcLiq {
@@ -203,7 +216,7 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false, int? force, double
       }
     }
     if (!hBroken && d[i].c > hP) {
-      breaks.add(SmcBreak(hIdx, i, hP, true, trend == -1));
+      breaks.add(SmcBreak(hIdx, i, hP, true, trend == -1, prevTrend: trend, closeP: d[i].c, pivotConfirmedAt: hIdx + k));
       trend = 1;
       hBroken = true;
       var a = (lIdx >= 0 && lIdx < i) ? lIdx : math.max(s0, i - 15);
@@ -222,7 +235,7 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false, int? force, double
           ..why = 'candle bearish terakhir sebelum BOS bullish di $i');
       }
     } else if (!lBroken && d[i].c < lP) {
-      breaks.add(SmcBreak(lIdx, i, lP, false, trend == 1));
+      breaks.add(SmcBreak(lIdx, i, lP, false, trend == 1, prevTrend: trend, closeP: d[i].c, pivotConfirmedAt: lIdx + k));
       trend = -1;
       lBroken = true;
       var a = (hIdx >= 0 && hIdx < i) ? hIdx : math.max(s0, i - 15);
