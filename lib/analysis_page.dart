@@ -1545,8 +1545,10 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                 style: st),
           Text('Order Block bullish: ${zl(near(s.obs, true))}', style: st),
           Text('Order Block bearish: ${zl(near(s.obs, false))}', style: st),
-          Text('BISI (FVG bullish): ${zl(near(s.fvgs, true))}', style: st),
-          Text('SIBI (FVG bearish): ${zl(near(s.fvgs, false))}', style: st),
+          Text('BISI (FVG bullish): ${zl(near(s.fvgs.where((z) => z.kind == 'FVG').toList(), true))}', style: st),
+          Text('SIBI (FVG bearish): ${zl(near(s.fvgs.where((z) => z.kind == 'FVG').toList(), false))}', style: st),
+          if (s.fvgs.any((z) => z.kind == 'IFVG'))
+            Text('IFVG bullish: ${zl(near(s.fvgs.where((z) => z.kind == 'IFVG').toList(), true))} • IFVG bearish: ${zl(near(s.fvgs.where((z) => z.kind == 'IFVG').toList(), false))}', style: st),
           Text(
               'Likuiditas: EQH ${up.isEmpty ? '-' : f0(up.first.p)} • EQL ${dn.isEmpty ? '-' : f0(dn.first.p)}',
               style: st),

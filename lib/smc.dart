@@ -173,11 +173,7 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false, int? force, double
       for (var j = a; j < i; j++) {
         if (d[j].c < d[j].o && (best == -1 || d[j].l <= d[best].l)) best = j;
       }
-      if (best == -1) {
-        for (var j = a; j < i; j++) {
-          if (best == -1 || d[j].l <= d[best].l) best = j;
-        }
-      }
+      // tidak ada candle lawan arah di rentang: tidak membuat OB dari candle sembarang (tanpa zona)
       if (best != -1) allObs.add(SmcZone(best, i, d[best].l, d[best].h, true, 'OB'));
     } else if (!lBroken && d[i].c < lP) {
       breaks.add(SmcBreak(lIdx, i, lP, false, trend == 1));
@@ -189,11 +185,7 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false, int? force, double
       for (var j = a; j < i; j++) {
         if (d[j].c > d[j].o && (best == -1 || d[j].h >= d[best].h)) best = j;
       }
-      if (best == -1) {
-        for (var j = a; j < i; j++) {
-          if (best == -1 || d[j].h >= d[best].h) best = j;
-        }
-      }
+      // tidak ada candle lawan arah di rentang: tidak membuat OB dari candle sembarang (tanpa zona)
       if (best != -1) allObs.add(SmcZone(best, i, d[best].l, d[best].h, false, 'OB'));
     }
   }

@@ -601,4 +601,110 @@ void main() {
       expect(ltfDirReason(c, true), isNotNull);
     });
   });
+
+  group('Mesin SMC deterministik (OB, FVG, IFVG, struktur)', () {
+    final t0 = DateTime.utc(2026, 1, 5);
+    // candle: [o, h, l, c]
+    List<Candle> mk(List<List<double>> r) =>
+        [for (var i = 0; i < r.length; i++) Candle(t0.add(Duration(minutes: 15 * i)), r[i][0], r[i][1], r[i][2], r[i][3], 1)];
+    List<List<double>> flat(int n, [double p = 100]) => [for (var i = 0; i < n; i++) [p, p + 0.5, p - 0.5, p]];
+    // cermin harga (naik <-> turun) untuk menguji arah berlawanan dengan data yang sama
+    List<List<double>> mir(List<List<double>> r) => [for (final c in r) [200 - c[0], 200 - c[2], 200 - c[1], 200 - c[3]]];
+    // pivot high 102 lalu (opsional) candle bearish, lalu candle displacement yang close-nya menembus 102
+    List<List<double>> obLeg({required bool opposing, double dispClose = 103.2, double tailP = 103}) => [
+          ...flat(70),
+          [100, 102, 99.8, 101], // pivot high (P)
+          ...flat(3),
+          if (opposing) [100.3, 100.4, 99.6, 99.8], // candle bearish (lawan arah)
+          [99.9, 103.5, 99.8, dispClose], // displacement
+          ...flat(8, tailP),
+        ];
+
+    test('T-OB-01 bullish OB dari candle bearish, batas zona tepat', () {
+      final sm = analyzeSmc(mk(obLeg(opposing: true)))!;
+      final ob = sm.obs.where((z) => z.bull && z.kind == 'OB').toList();
+      expect(ob, hasLength(1));
+      expect(ob.first.lo, closeTo(99.6, 1e-9));
+      expect(ob.first.hi, closeTo(100.4, 1e-9));
+    });
+    test('T-OB-02 bearish OB dari candle bullish (cermin)', () {
+      final sm = analyzeSmc(mk(mir(obLeg(opposing: true))))!;
+      final ob = sm.obs.where((z) => !z.bull && z.kind == 'OB').toList();
+      expect(ob, hasLength(1));
+      expect(ob.first.lo, closeTo(99.6, 1e-9));
+      expect(ob.first.hi, closeTo(100.4, 1e-9));
+    });
+    test('T-OB-03 tanpa candle lawan arah: tidak ada OB palsu (bullish dan bearish)', () {
+      expect(analyzeSmc(mk(obLeg(opposing: false)))!.obs, isEmpty);
+      expect(analyzeSmc(mk(mir(obLeg(opposing: false))))!.obs, isEmpty);
+    });
+    test('T-STR-01/02 wick menembus swing tanpa close = bukan BOS; close menembus = BOS', () {
+      final wick = analyzeSmc(mk(obLeg(opposing: true, dispClose: 101.5, tailP: 101)))!;
+      expect(wick.breaks, isEmpty);
+      final close = analyzeSmc(mk(obLeg(opposing: true)))!;
+      expect(close.breaks, hasLength(1));
+      expect(close.breaks.first.bull, isTrue);
+    });
+
+    // FVG bullish: candle1 high 100.5, candle3 low = gapTop; candle tengah besar
+    List<List<double>> fvgSeq(double gapTop) => [
+          ...flat(70),
+          [100, 100.5, 99.5, 100], // c1
+          [100, 103, 99.8, 102.8], // c2 (displacement)
+          [102.8, 104, gapTop, 103.5], // c3
+          ...flat(6, 103),
+        ];
+    test('T-FVG-01/02 FVG bullish dan bearish (cermin) dengan batas tepat', () {
+      final b = analyzeSmc(mk(fvgSeq(101)))!.fvgs.where((z) => z.kind == 'FVG').toList();
+      expect(b.where((z) => z.bull), hasLength(1));
+      expect(b.firstWhere((z) => z.bull).lo, closeTo(100.5, 1e-9));
+      expect(b.firstWhere((z) => z.bull).hi, closeTo(101, 1e-9));
+      final s = analyzeSmc(mk(mir(fvgSeq(101))))!.fvgs.where((z) => z.kind == 'FVG' && !z.bull).toList();
+      expect(s, hasLength(1));
+      expect(s.first.lo, closeTo(99, 1e-9));
+      expect(s.first.hi, closeTo(99.5, 1e-9));
+    });
+    test('T-FVG-03 batas sama persis bukan gap', () {
+      final z = analyzeSmc(mk(fvgSeq(100.5)))!.fvgs.where((z) => z.kind == 'FVG' && z.bull);
+      expect(z, isEmpty);
+    });
+
+    // FVG bullish lalu candle inversi; [tail] = candle sesudahnya
+    List<List<double>> ifvgSeq(List<double> inv, {int tail = 5}) => [
+          ...fvgSeq(101).sublist(0, 73),
+          [103, 103.2, 102.8, 103], // c4 tenang
+          inv, // candle inversi / uji
+          ...flat(tail, 100),
+        ];
+    test('T-IFVG-01/02 FVG bullish yang ditembus close = IFVG bearish; cermin = IFVG bullish', () {
+      final z = analyzeSmc(mk(ifvgSeq([103, 103, 99, 100])))!.fvgs.where((z) => z.kind == 'IFVG').toList();
+      expect(z, hasLength(1));
+      expect(z.first.bull, isFalse);
+      expect(z.first.lo, closeTo(100.5, 1e-9));
+      expect(z.first.hi, closeTo(101, 1e-9));
+      final m = analyzeSmc(mk(mir(ifvgSeq([103, 103, 99, 100]))))!.fvgs.where((z) => z.kind == 'IFVG').toList();
+      expect(m, hasLength(1));
+      expect(m.first.bull, isTrue);
+    });
+    test('T-IFVG-03 wick menembus tanpa close = tidak ada IFVG', () {
+      final z = analyzeSmc(mk(ifvgSeq([103, 103, 99, 100.8])))!.fvgs.where((z) => z.kind == 'IFVG');
+      expect(z, isEmpty);
+    });
+    test('T-IFVG-04 close kembali menembus sisi asal = IFVG gugur', () {
+      final seq = ifvgSeq([103, 103, 99, 100], tail: 0)..add([100, 102, 99.8, 101.5])..addAll(flat(3, 101.5));
+      final z = analyzeSmc(mk(seq))!.fvgs.where((z) => z.kind == 'IFVG');
+      expect(z, isEmpty);
+    });
+    test('T-IFVG-05 umur: 120 candle masih ada, 121 hilang', () {
+      int cnt(int tail) => analyzeSmc(mk(ifvgSeq([103, 103, 99, 100], tail: tail)))!.fvgs.where((z) => z.kind == 'IFVG').length;
+      expect(cnt(120), 1);
+      expect(cnt(121), 0);
+    });
+    test('T-UI-01 IFVG tetap berjenis IFVG dan terpisah dari FVG (BISI/SIBI)', () {
+      final z = analyzeSmc(mk(ifvgSeq([103, 103, 99, 100])))!.fvgs;
+      expect(z.where((q) => q.kind == 'IFVG').every((q) => zoneName(q.kind, q.bull) == 'IFVG'), isTrue);
+      expect(zoneName('FVG', true), 'BISI');
+      expect(zoneName('FVG', false), 'SIBI');
+    });
+  });
 }
