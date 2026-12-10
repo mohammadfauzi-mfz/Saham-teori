@@ -2556,12 +2556,6 @@ void main() {
         expect(r.status, LiqStatus.confirmed);
         expect(r.kind, 'mss');
       });
-      test('jalur FVG: CHoCH diketahui di 43, displacement baru di 44 -> status ditetapkan di 43 sebagai choch (tidak di-upgrade)', () {
-        final r = f([brk(43, bull: false, fvg: true)]);
-        expect(r.status, LiqStatus.confirmed);
-        expect(r.kind, 'choch');
-        expect(r.confirmIdx, 43);
-      });
       test('arah salah (break bullish setelah sweep high) tidak mengonfirmasi -> expired pada batas jendela', () {
         final r = f([brk(43, bull: true)]);
         expect(r.status, LiqStatus.expired);
@@ -2616,6 +2610,69 @@ void main() {
       test('batas jendela: break di candle ke-10 sesudah konfirmasi masih dihitung, ke-11 tidak', () {
         expect(f([brk(50, bull: false)]).status, LiqStatus.confirmed);
         expect(f([brk(51, bull: false)]).status, LiqStatus.expired);
+      });
+      test('CHoCH tanpa displacement: confirmed di 43, klasifikasi menunggu satu candle lalu final choch', () {
+        var r = f([brk(43, bull: false)], n: 44); // data berakhir di candle break
+        expect(r.status, LiqStatus.confirmed);
+        expect(r.confirmIdx, 43);
+        expect(r.kind, isNull);
+        expect(r.kindFinal, false);
+        r = f([brk(43, bull: false)], n: 45);
+        expect(r.kind, 'choch');
+        expect(r.kindFinal, true);
+        expect(r.confirmIdx, 43);
+        expect(r.classifiedIdx, 44);
+      });
+      test('CHoCH dengan displacement (ATR+ratio) pada candle yang sama: mss final langsung di 43', () {
+        final r = f([brk(43, bull: false, mss: true)], n: 44);
+        expect(r.kind, 'mss');
+        expect(r.kindFinal, true);
+        expect(r.confirmIdx, 43);
+        expect(r.classifiedIdx, 43);
+      });
+      test('FVG baru memenuhi kriteria pada candle berikutnya: confirmed di 43, mss final di 44 (tidak terkunci sebagai choch)', () {
+        var r = f([brk(43, bull: false, fvg: true)], n: 44);
+        expect(r.status, LiqStatus.confirmed);
+        expect(r.kind, isNull);
+        expect(r.kindFinal, false);
+        r = f([brk(43, bull: false, fvg: true)], n: 45);
+        expect(r.kind, 'mss');
+        expect(r.confirmIdx, 43);
+        expect(r.classifiedIdx, 44);
+      });
+      test('prefix vs data penuh: tampilan break pada potongan (FVG menunggu) lalu data penuh memberi klasifikasi yang konsisten', () {
+        final pre = brk(43, bull: false); // pada n=44: displacement FVG belum diketahui
+        final full = brk(43, bull: false, fvg: true); // tampilan penuh: displacement diketahui di 44
+        for (var n = 44; n <= 70; n++) {
+          final r = f([n == 44 ? pre : full], n: n);
+          expect(r.status, LiqStatus.confirmed, reason: 'n=$n');
+          expect(r.confirmIdx, 43, reason: 'n=$n');
+          if (n == 44) {
+            expect(r.kindFinal, false);
+          } else {
+            expect(r.kind, 'mss', reason: 'n=$n');
+          }
+        }
+        // break yang tidak pernah memenuhi displacement: final choch sejak n=45 dan tetap
+        for (var n = 45; n <= 70; n++) {
+          expect(f([brk(43, bull: false)], n: n).kind, 'choch', reason: 'n=$n');
+        }
+      });
+      test('klasifikasi boleh memakai satu candle di luar jendela, konfirmasi tidak: break di candle ke-10 -> final di candle ke-11', () {
+        var r = f([brk(50, bull: false, fvg: true)], n: 51);
+        expect(r.status, LiqStatus.confirmed);
+        expect(r.kindFinal, false);
+        r = f([brk(50, bull: false, fvg: true)], n: 52);
+        expect(r.kind, 'mss');
+        expect(f([brk(51, bull: false, fvg: true)], n: 70).status, LiqStatus.expired);
+      });
+      test('close di luar ekstrem pada candle klasifikasi tidak membatalkan konfirmasi yang sudah ada', () {
+        final a = bars(80);
+        put(a, 40, h: 101.4, c: 100.2);
+        put(a, 44, c: 101.9);
+        final r = liqFollowUp(a, [brk(43, bull: false, fvg: true)], high: true, extreme: 101.4, confirmedIdx: 40);
+        expect(r.status, LiqStatus.confirmed);
+        expect(r.kind, 'mss');
       });
       test('tanpa backdating: status pada potongan data = pending sampai candle pengetahuan, lalu sama dengan data penuh', () {
         final bs = [brk(43, bull: false)];
@@ -2906,6 +2963,70 @@ void main() {
       expect(b.up, a.up);
       expect(b.dn, a.dn);
       expect(b.first1, a.first1);
+    });
+
+    test('sampel: klasifikasi CHoCH/MSS menunggu satu candle lalu terkunci; waktu konfirmasi tidak berubah; final tidak berubah lagi', () {
+      final d = base(220);
+      put(d, 100, h: 101.4, c: 100.2);
+      final pre = [brk(103, bull: false)]; // tampilan pada n=104: belum ada displacement
+      final s = liqSampleFromEvent('XAUUSD', '5m', ev1(d.sublist(0, 104)), d.sublist(0, 104), pre)!;
+      expect(s.status, LiqStatus.confirmed);
+      expect(s.confirmMs, _msOf(d[103].t));
+      expect(s.kindDone, false);
+      expect(s.confirmKind, isNull);
+      expect(s.isFinal, false);
+      final full = [brk(103, bull: false, fvg: true)]; // candle 104 memenuhi FVG -> MSS
+      expect(evaluateSample(s, d.sublist(0, 105), full), true);
+      expect(s.confirmKind, 'mss');
+      expect(s.kindDone, true);
+      expect(s.classMs, _msOf(d[104].t));
+      expect(s.confirmMs, _msOf(d[103].t)); // waktu konfirmasi struktur tidak bergeser
+      // data lain sesudahnya tidak mengubah klasifikasi final
+      evaluateSample(s, d, [brk(103, bull: false)]);
+      expect(s.confirmKind, 'mss');
+      // tanpa displacement: choch
+      final s2 = liqSampleFromEvent('XAUUSD', '5m', ev1(d.sublist(0, 104)), d.sublist(0, 104), pre)!;
+      evaluateSample(s2, d.sublist(0, 105), pre);
+      expect(s2.confirmKind, 'choch');
+      expect(s2.kindDone, true);
+    });
+
+    test('sampel: klasifikasi menunggu lalu data terpotong -> kind lost (bukan choch), status confirmed tetap', () {
+      final d = base(220);
+      put(d, 100, h: 101.4, c: 100.2);
+      final s = liqSampleFromEvent('XAUUSD', '5m', ev1(d.sublist(0, 104)), d.sublist(0, 104), [brk(103, bull: false)])!;
+      expect(s.kindDone, false);
+      evaluateSample(s, d.sublist(102), [brk(1, bull: false)]); // jendela mulai sesudah candle konfirmasi sweep
+      expect(s.status, LiqStatus.confirmed);
+      expect(s.confirmKind, 'lost');
+      expect(s.kindDone, true);
+    });
+
+    test('statistik: lost dan pending tidak dihitung sebagai failed/kerugian dan tidak masuk penyebut tingkat konfirmasi', () {
+      LiqSample mk(LiqStatus st) {
+        final x = LiqSample.fromJson({'v': 1, 'code': 'X', 'iv': '5m', 'id': 'LIQ:${st.index}:H'})!;
+        x.status = st;
+        return x;
+      }
+
+      final xs = [mk(LiqStatus.confirmed), mk(LiqStatus.confirmed), mk(LiqStatus.failed), mk(LiqStatus.expired), mk(LiqStatus.lost), mk(LiqStatus.lost), mk(LiqStatus.pending)];
+      final c = liqStatusCounts(xs);
+      expect(c, {'pending': 1, 'confirmed': 2, 'failed': 1, 'expired': 1, 'lost': 2});
+      expect(liqConfirmRate(xs), closeTo(2 / 4, 1e-12)); // penyebut = confirmed+failed+expired
+      expect(liqConfirmRate([mk(LiqStatus.lost), mk(LiqStatus.pending)]), isNull);
+      expect(mk(LiqStatus.lost).statusUsable, false);
+      expect(mk(LiqStatus.pending).statusUsable, false);
+      expect(mk(LiqStatus.failed).statusUsable, true);
+      final lostOut = mk(LiqStatus.confirmed)..outcomeLost = true;
+      expect(lostOut.outcomeUsable, false);
+      // lost hanya berasal dari evaluateSample (data tidak cukup), tidak pernah dari aturan failed
+      final d = base(220);
+      put(d, 100, h: 101.4, c: 100.2);
+      final p = liqSampleFromEvent('XAUUSD', '5m', ev1(d.sublist(0, 105)), d.sublist(0, 105), const [])!;
+      evaluateSample(p, d.sublist(101), const []);
+      expect(p.status, LiqStatus.lost);
+      expect(p.failMs, isNull);
+      expect(p.statusUsable, false);
     });
 
     test('JSON: bolak-balik utuh, kunci hilang ditoleransi, skema asing diabaikan', () {

@@ -70,18 +70,31 @@ LiqCtx liqContextAt(List<Candle> d, int idx) {
 }
 
 /// Tindak lanjut struktur sesudah kejadian.
+/// Definisi status (konsisten, saling lepas):
+/// - confirmed: struktur berbalik sesuai arah yang diharapkan (CHoCH/MSS berlawanan sisi yang disapu) dalam jendela konfirmasi.
+/// - failed: close melanggar ekstrem wick sesuai aturan kegagalan sebelum ada konfirmasi.
+/// - expired: jendela konfirmasi habis tanpa keduanya (data cukup).
+/// - lost: data historis tidak cukup untuk menentukan (hanya diberikan oleh [evaluateSample]); BUKAN kegagalan dan tidak masuk statistik.
+/// - pending: belum bisa ditentukan (jendela belum habis).
 class LiqFollow {
   final LiqStatus status;
-  final String? kind; // 'choch' | 'mss' (apa yang sudah DIKETAHUI saat status confirmed; tidak di-upgrade sesudahnya)
+  final String? kind; // 'choch' | 'mss'; null selama klasifikasi belum final (kindFinal=false) atau status bukan confirmed
   final int? confirmIdx, failIdx, resolvedIdx;
   final bool chochOnConfirm; // ada CHoCH berlawanan pada candle konfirmasi itu sendiri (metadata; tidak dihitung sebagai konfirmasi)
-  const LiqFollow(this.status, this.kind, this.confirmIdx, this.failIdx, this.resolvedIdx, this.chochOnConfirm);
+  final bool kindFinal; // klasifikasi CHoCH vs MSS sudah final
+  final int? classifiedIdx; // candle saat klasifikasi final
+  const LiqFollow(this.status, this.kind, this.confirmIdx, this.failIdx, this.resolvedIdx, this.chochOnConfirm,
+      {this.kindFinal = true, this.classifiedIdx});
 }
 
 /// Status tindak lanjut dari candle SESUDAH [confirmedIdx] sampai maksimal sweepConfirmN candle (hanya d[0..n-1]).
 /// - confirmed: CHoCH/MSS berlawanan arah sisi yang disapu (sweep high -> bearish, sweep low -> bullish) yang SUDAH DIKETAHUI pada candle q > confirmedIdx
-///   (CHoCH: candle break; MSS: candle displacement terkonfirmasi, [SmcBreak.confirmedAt]).
+///   (CHoCH: candle break; MSS: candle displacement terkonfirmasi, [SmcBreak.confirmedAt]). Waktu konfirmasi = q.
+/// - Klasifikasi CHoCH vs MSS dikunci terpisah: displacement jalur FVG baru diketahui satu candle sesudah candle break, jadi bila pada q belum ada
+///   displacement, klasifikasi menunggu candle q+1. Selama menunggu: confirmed, kind null, kindFinal false. Candle q+1 hanya dipakai untuk
+///   menggolongkan break yang SAMA (bukan konfirmasi baru) dan boleh jatuh satu candle di luar jendela. Tidak ada informasi di luar data yang ada.
 /// - failed: close melewati ekstrem wick (high: close > extreme; low: close < extreme). Pada candle yang sama failed didahulukan (konservatif).
+///   Setelah confirmed, close di luar ekstrem tidak membatalkan.
 /// - expired: jendela habis tanpa keduanya. pending: jendela belum habis dan data belum cukup.
 /// Untuk breakout (kontrol) aturan sama: arah "berlawanan" = berlawanan dengan sisi yang ditembus.
 LiqFollow liqFollowUp(List<Candle> d, List<SmcBreak> breaks,
@@ -89,22 +102,30 @@ LiqFollow liqFollowUp(List<Candle> d, List<SmcBreak> breaks,
   final n = d.length;
   final end = confirmedIdx + SmcParams.sweepConfirmN;
   final last = math.min(n - 1, end);
-  final ev = <List<Object>>[]; // [idx, 'choch'|'mss']
+  final ev = <List<Object>>[]; // [idx, 'choch'|'mss', break]
   var onConfirm = false;
   for (final b in breaks) {
     if (b.kind != BreakKind.choch || b.bull == high) continue; // butuh CHoCH berlawanan arah sisi yang disapu
     if (b.to == confirmedIdx) onConfirm = true;
-    if (b.to > confirmedIdx) ev.add([b.to, 'choch']);
-    if (b.isMss && b.confirmedAt != null && b.confirmedAt! > confirmedIdx) ev.add([b.confirmedAt!, 'mss']);
+    if (b.to > confirmedIdx) ev.add([b.to, 'choch', b]);
+    if (b.isMss && b.confirmedAt != null && b.confirmedAt! > confirmedIdx) ev.add([b.confirmedAt!, 'mss', b]);
   }
+  int? mssAt(SmcBreak b) => b.isMss ? b.confirmedAt : null;
   for (var q = confirmedIdx + 1; q <= last; q++) {
     if (high ? d[q].c > extreme : d[q].c < extreme) {
       return LiqFollow(LiqStatus.failed, null, null, q, q, onConfirm);
     }
     final at = ev.where((e) => e[0] == q).toList();
     if (at.isNotEmpty) {
-      final k = at.any((e) => e[1] == 'mss') ? 'mss' : 'choch';
-      return LiqFollow(LiqStatus.confirmed, k, q, null, q, onConfirm);
+      final bs = at.map((e) => e[2] as SmcBreak).toSet();
+      if (bs.any((b) => mssAt(b) != null && mssAt(b)! <= q)) {
+        return LiqFollow(LiqStatus.confirmed, 'mss', q, null, q, onConfirm, classifiedIdx: q);
+      }
+      if (n - 1 >= q + 1) {
+        final k = bs.any((b) => mssAt(b) == q + 1) ? 'mss' : 'choch';
+        return LiqFollow(LiqStatus.confirmed, k, q, null, q, onConfirm, classifiedIdx: q + 1);
+      }
+      return LiqFollow(LiqStatus.confirmed, null, q, null, q, onConfirm, kindFinal: false);
     }
   }
   if (n - 1 >= end) return LiqFollow(LiqStatus.expired, null, null, null, end, onConfirm);
@@ -191,8 +212,9 @@ class LiqSample {
   final LiqCtx eventCtx, confirmedCtx;
   // ---- tindak lanjut struktur ----
   LiqStatus status = LiqStatus.pending;
-  String? confirmKind;
-  int? confirmMs, failMs, resolvedMs;
+  String? confirmKind; // 'choch' | 'mss' | 'lost' (klasifikasi tak dapat ditentukan); null selama kindDone=false
+  bool kindDone = true; // false hanya saat status confirmed tetapi CHoCH vs MSS belum final
+  int? confirmMs, failMs, resolvedMs, classMs;
   bool chochOnConfirm = false;
   // ---- hasil ----
   List<double?> up, dn;
@@ -214,14 +236,18 @@ class LiqSample {
   bool get statusFinal => status != LiqStatus.pending;
   bool get outcomeFinal => outcomeDone || outcomeLost;
   /// Sampel lengkap: tidak ada lagi yang perlu dihitung ulang (aman dibuang dari daftar pending).
-  bool get isFinal => statusFinal && outcomeFinal && backDone;
+  bool get isFinal => statusFinal && kindDone && outcomeFinal && backDone;
+  /// Boleh masuk statistik tindak lanjut: confirmed/failed/expired. pending dan LOST tidak pernah dihitung (lost bukan kegagalan).
+  bool get statusUsable => status == LiqStatus.confirmed || status == LiqStatus.failed || status == LiqStatus.expired;
+  /// Boleh masuk statistik hasil (ekskursi): horizon terakhir lengkap dan tidak lost.
+  bool get outcomeUsable => outcomeDone && !outcomeLost;
 
   Map<String, dynamic> toJson() => {
         'v': schema, 'algo': LiqParams.algo, 'code': code, 'iv': iv, 'id': id, 'ev': eventMs, 'cf': confirmedMs, 'seen': seenMs, 'lag': seenLag,
         'kind': kind, 'high': high, 'src': source, 'tag': tag, 'mrg': merged, 'lvl': level, 'ext': extreme, 'wd': wickDepth, 'wda': wickDepthAtr,
         'cd': closeDist, 'cda': closeDistAtr, 'atr': atrAt, 'atrc': atrConf, 'anc': anchorMs, 'age': levelAge, 'l2c': lagToClose,
         'par': params, 'ctxE': eventCtx.toJson(), 'ctxC': confirmedCtx.toJson(),
-        'st': status.name, 'ck': confirmKind, 'cm': confirmMs, 'fm': failMs, 'rm': resolvedMs, 'coc': chochOnConfirm,
+        'st': status.name, 'ck': confirmKind, 'kd': kindDone, 'cls': classMs, 'cm': confirmMs, 'fm': failMs, 'rm': resolvedMs, 'coc': chochOnConfirm,
         'up': up, 'dn': dn, 'f1': first1, 'od': outcomeDone, 'ol': outcomeLost, 'bl': backLag, 'bd': backDone,
       };
 
@@ -248,6 +274,8 @@ class LiqSample {
         gi('anc'), gi('age'), gi('l2c'), j['par'] is Map ? Map<String, dynamic>.from(j['par'] as Map) : <String, dynamic>{}, ctx('ctxE'), ctx('ctxC'));
     s.status = LiqStatus.values.firstWhere((e) => e.name == j['st'], orElse: () => LiqStatus.pending);
     s.confirmKind = j['ck'] as String?;
+    s.kindDone = (j['kd'] as bool?) ?? true;
+    s.classMs = (j['cls'] as num?)?.toInt();
     s.confirmMs = (j['cm'] as num?)?.toInt();
     s.failMs = (j['fm'] as num?)?.toInt();
     s.resolvedMs = (j['rm'] as num?)?.toInt();
@@ -312,6 +340,11 @@ bool evaluateSample(LiqSample s, List<Candle> d, List<SmcBreak> breaks) {
         s.status = LiqStatus.lost;
         ch = true;
       }
+      if (!s.kindDone) {
+        s.confirmKind = 'lost'; // status confirmed tetap; hanya klasifikasi CHoCH/MSS yang tak dapat ditentukan
+        s.kindDone = true;
+        ch = true;
+      }
       if (!s.outcomeFinal) {
         s.outcomeLost = true;
         ch = true;
@@ -328,10 +361,27 @@ bool evaluateSample(LiqSample s, List<Candle> d, List<SmcBreak> breaks) {
     if (f.status != LiqStatus.pending) {
       s.status = f.status;
       s.confirmKind = f.kind;
+      s.kindDone = f.status != LiqStatus.confirmed || f.kindFinal;
+      s.classMs = f.classifiedIdx == null ? null : _ms(d[f.classifiedIdx!].t);
       s.confirmMs = f.confirmIdx == null ? null : _ms(d[f.confirmIdx!].t);
       s.failMs = f.failIdx == null ? null : _ms(d[f.failIdx!].t);
       s.resolvedMs = f.resolvedIdx == null ? null : _ms(d[f.resolvedIdx!].t);
       s.chochOnConfirm = f.chochOnConfirm;
+      ch = true;
+    }
+  } else if (s.status == LiqStatus.confirmed && !s.kindDone) {
+    // status sudah final; hanya klasifikasi CHoCH/MSS yang menunggu satu candle. Status/waktu konfirmasi tidak diubah.
+    final f = liqFollowUp(d, breaks, high: s.high, extreme: s.extreme, confirmedIdx: ci);
+    if (f.status == LiqStatus.confirmed && f.confirmIdx != null && _ms(d[f.confirmIdx!].t) == s.confirmMs) {
+      if (f.kindFinal) {
+        s.confirmKind = f.kind;
+        s.kindDone = true;
+        s.classMs = _ms(d[f.classifiedIdx!].t);
+        ch = true;
+      }
+    } else {
+      s.confirmKind = 'lost'; // data/analisis berikutnya tidak lagi mendukung konfirmasi yang sama: tidak ditebak
+      s.kindDone = true;
       ch = true;
     }
   }
@@ -370,4 +420,20 @@ bool evaluateSample(LiqSample s, List<Candle> d, List<SmcBreak> breaks) {
     }
   }
   return ch;
+}
+
+/// Hitungan status untuk statistik. 'lost' dan 'pending' dilaporkan terpisah dan TIDAK masuk penyebut tingkat konfirmasi.
+Map<String, int> liqStatusCounts(Iterable<LiqSample> xs) {
+  final m = {for (final k in LiqStatus.values) k.name: 0};
+  for (final x in xs) {
+    m[x.status.name] = m[x.status.name]! + 1;
+  }
+  return m;
+}
+
+/// Tingkat konfirmasi = confirmed / (confirmed + failed + expired). lost dan pending dikecualikan; null bila penyebut 0.
+double? liqConfirmRate(Iterable<LiqSample> xs) {
+  final c = liqStatusCounts(xs);
+  final den = c['confirmed']! + c['failed']! + c['expired']!;
+  return den == 0 ? null : c['confirmed']! / den;
 }
