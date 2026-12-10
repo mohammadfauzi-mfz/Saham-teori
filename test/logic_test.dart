@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -3433,6 +3434,138 @@ void main() {
       final l2 = await lg().load();
       expect(l2.unknown.single['v'], 7);
       expect(l2.samples.length, 2);
+    });
+
+    LiqLog lk2({Duration stale = const Duration(milliseconds: 250), Duration hb = Duration.zero, Future<void> Function()? br, Duration wait = const Duration(seconds: 10)}) =>
+        LiqLog(tmp.path, staleLock: stale, heartbeat: hb, lockWait: wait, beforeRename: br);
+
+    test('kunci: penulisan lebih lama dari batas basi tidak diambil alih selama heartbeat berjalan; kedua penulis selesai tanpa kehilangan', () async {
+      final a = mk(100), b = mk(60);
+      var first = true;
+      final A = lk2(hb: const Duration(milliseconds: 40), br: () async {
+        if (first) {
+          first = false;
+          await Future.delayed(const Duration(milliseconds: 900)); // 3,6x batas basi
+        }
+      });
+      final B = lk2(hb: const Duration(milliseconds: 40));
+      final fa = A.upsert([a]);
+      await Future.delayed(const Duration(milliseconds: 100));
+      final fb = B.upsert([b]); // harus menunggu A, bukan mengambil alih
+      final r = await Future.wait([fa, fb]);
+      expect(r.every((x) => x.ok), true);
+      expect(r[0].error, isNull);
+      final l = await lg().load();
+      expect(l.samples.length, 2);
+      expect(tmp.listSync().whereType<File>().where((f) => f.path.contains('.tmp.') || f.path.contains('.stale.')).length, 0);
+      expect(File(lg().lockPath).existsSync(), false);
+    });
+
+    test('kunci: A beku (tanpa heartbeat) diambil alih B; A bangun tidak menimpa hasil B, tidak melepas kunci B, lalu menggabung ulang; semua sampel utuh', () async {
+      final a = mk(100), b = mk(60);
+      final compA = Completer<void>(), compB = Completer<void>();
+      var firstA = true;
+      final A = lk2(br: () async {
+        if (firstA) {
+          firstA = false;
+          await compA.future; // A "beku" di antara menulis temp dan rename
+        }
+      });
+      final B = lk2(br: () async => await compB.future);
+      final fa = A.upsert([a]);
+      await Future.delayed(const Duration(milliseconds: 600)); // > batas basi 250 ms, tanpa heartbeat
+      final fb = B.upsert([b]); // mengambil alih kunci basi A
+      await Future.delayed(const Duration(milliseconds: 300));
+      expect(File(lg().lockPath).existsSync(), true);
+      final tokenB = File(lg().lockPath).readAsStringSync();
+      compA.complete(); // A bangun: kepemilikan sudah hilang
+      await Future.delayed(const Duration(milliseconds: 300));
+      expect(File(lg().mainPath).existsSync(), false, reason: 'A tidak boleh menulis berkas utama');
+      expect(File(lg().lockPath).existsSync(), true, reason: 'A tidak boleh melepas kunci milik B');
+      expect(File(lg().lockPath).readAsStringSync(), tokenB);
+      compB.complete(); // B menyelesaikan penulisan
+      final rb = await fb;
+      expect(rb.ok, true);
+      final ra = await fa; // A mengulang setelah B selesai: menggabung, bukan menimpa
+      expect(ra.ok, true);
+      final l = await lg().load();
+      expect(l.samples.length, 2);
+      expect({for (final s in l.samples) s.key}, {a.key, b.key});
+      expect(File(lg().lockPath).existsSync(), false);
+    });
+
+    test('kunci: berkas utama diubah penulis lain sesudah A membaca -> A membatalkan rename dan menggabung ulang (hasil B tidak hilang)', () async {
+      final a = mk(100), b = mk(60);
+      var firstA = true;
+      final A = LiqLog(tmp.path, beforeRename: () async {
+        if (firstA) {
+          firstA = false;
+          // penulis lain menyelesaikan penulisan sementara A tertunda (di sini langsung menulis berkas utama)
+          File(lg().mainPath).writeAsStringSync('{"liqlog":1,"saved":1,"n":1,"samples":[\n${jsonEncode(b.toJson())}\n]}');
+        }
+      });
+      final r = await A.upsert([a]);
+      expect(r.ok, true);
+      final l = await lg().load();
+      expect({for (final s in l.samples) s.key}, {a.key, b.key});
+    });
+
+    test('kunci: dua pengambil alih kunci basi bersamaan (4 instans + 3 isolate) -> semua sukses, tidak ada sampel hilang/ganda, kunci bersih', () async {
+      File(lg().lockPath)
+        ..writeAsStringSync('mati')
+        ..setLastModifiedSync(DateTime.now().subtract(const Duration(minutes: 5)));
+      final xs = [for (var i = 0; i < 4; i++) mk(40 + i * 5)];
+      final r1 = Future.wait([for (final x in xs) LiqLog(tmp.path).upsert([x])]);
+      final r1v = await r1;
+      expect(r1v.every((x) => x.ok), true);
+      expect((await lg().load()).samples.length, 4);
+      // ulang dengan isolate nyata
+      File(lg().lockPath)
+        ..writeAsStringSync('mati')
+        ..setLastModifiedSync(DateTime.now().subtract(const Duration(minutes: 5)));
+      final ys = [for (var i = 0; i < 3; i++) [mk(80 + i * 5), mk(81 + i * 5)]];
+      Future<bool> run(List<LiqSample> p) async {
+        final rp = ReceivePort();
+        await Isolate.spawn(_liqIsoEntry, [rp.sendPort, tmp.path, p.map((s) => jsonEncode(s.toJson())).toList()]);
+        final r = await rp.first;
+        rp.close();
+        return r == true;
+      }
+
+      expect(await Future.wait([for (final p in ys) run(p)]), [true, true, true]);
+      final l = await lg().load();
+      expect(l.samples.length, 4 + 6);
+      expect({for (final s in l.samples) s.key}.length, 10);
+      expect(File(lg().lockPath).existsSync(), false);
+      expect(tmp.listSync().whereType<File>().where((f) => f.path.contains('.stale.')).length, 0);
+    });
+
+    test('kunci: setiap kunci berisi token unik; pelepasan hanya oleh pemilik', () async {
+      final toks = <String>{};
+      final hold = Completer<void>();
+      final A = LiqLog(tmp.path, beforeRename: () async => await hold.future);
+      final fa = A.upsert([mk(100)]);
+      await Future.delayed(const Duration(milliseconds: 150));
+      toks.add(File(lg().lockPath).readAsStringSync());
+      // pihak asing mengganti isi kunci -> A tidak boleh menghapusnya saat selesai
+      File(lg().lockPath).writeAsStringSync('milik-orang-lain');
+      hold.complete();
+      final r = await fa;
+      expect(r.ok, false);
+      expect(r.error, 'lost'); // kepemilikan hilang -> batal, tidak menulis
+      expect(File(lg().mainPath).existsSync(), false);
+      expect(File(lg().lockPath).readAsStringSync(), 'milik-orang-lain');
+      expect(toks.single.isNotEmpty && toks.single != 'milik-orang-lain', true);
+      // dua kunci berurutan memakai token berbeda
+      File(lg().lockPath).deleteSync();
+      final h2 = Completer<void>();
+      final B = LiqLog(tmp.path, beforeRename: () async => await h2.future);
+      final fb = B.upsert([mk(60)]);
+      await Future.delayed(const Duration(milliseconds: 150));
+      toks.add(File(lg().lockPath).readAsStringSync());
+      h2.complete();
+      await fb;
+      expect(toks.length, 2);
     });
 
     test('observe: sampel dari Smc.liqEvents disimpan sekali dan digabung pada pemanggilan berikutnya', () async {

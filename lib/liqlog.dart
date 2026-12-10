@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -22,7 +23,7 @@ import 'smc.dart';
 class LiqWrite {
   final bool ok;
   final int added, updated, trimmed, rejected;
-  final String? error; // 'lock' | 'unsupported' | 'io' | 'verify'
+  final String? error; // 'lock' | 'lost' (kepemilikan kunci hilang / ada penulis lain, penulisan dibatalkan) | 'unsupported' | 'io' | 'verify'
   final String loadStatus;
   const LiqWrite(this.ok, this.added, this.updated, this.trimmed, this.rejected, this.error, this.loadStatus);
 }
@@ -156,6 +157,8 @@ class _State {
   final List<Map<String, dynamic>> unknown = [];
   String loadStatus = 'ok';
   bool unsupported = false;
+  String? mainText; // isi berkas utama saat dibaca (null = tidak ada); dipakai untuk mendeteksi penulis lain sebelum commit
+  bool mainOk = false; // berkas utama utuh (layak disalin menjadi cadangan)
   int added = 0, updated = 0, trimmed = 0, rejected = 0;
 }
 
@@ -164,7 +167,8 @@ class LiqLog {
   final int maxFinal; // sampel FINAL yang disimpan; yang tertua (eventMs) dibuang lebih dulu. Sampel belum final tidak pernah dibuang.
   final int maxTotal; // batas keras total; sampel BARU ditolak (dihitung rejected) bila terlampaui. Yang sudah ada tidak dihapus.
   final Duration lockWait; // lama menunggu kunci
-  final Duration staleLock; // kunci yang tak disentuh selama ini dianggap peninggalan proses yang mati (bukan umur sampel)
+  final Duration staleLock; // kunci yang tak disentuh (tanpa heartbeat) selama ini dianggap peninggalan proses yang mati/beku (bukan umur sampel)
+  final Duration heartbeat; // pemilik kunci menyentuh berkas kunci tiap interval ini selama bekerja (Duration.zero = mati, hanya untuk tes proses beku)
   final Future<void> Function()? beforeRename; // hanya untuk pengujian (simulasi terputus)
 
   LiqLog(String dirPath,
@@ -172,6 +176,7 @@ class LiqLog {
       this.maxTotal = 5000,
       this.lockWait = const Duration(seconds: 5),
       this.staleLock = const Duration(seconds: 30),
+      this.heartbeat = const Duration(seconds: 5),
       this.beforeRename})
       : dir = Directory(dirPath);
 
@@ -233,6 +238,7 @@ class LiqLog {
       st.loadStatus = 'unrecoverable';
       return st;
     }
+    st.mainText = mainText;
     final m = _parse(mainText);
     if (m.unsupported) {
       st.unsupported = true;
@@ -240,6 +246,7 @@ class LiqLog {
       return st;
     }
     if (m.ok) {
+      st.mainOk = true;
       _put(st, m);
       st.loadStatus = m.version == 0 ? 'legacy' : (st.map.isEmpty && st.unknown.isEmpty ? 'empty' : 'ok');
       return st;
@@ -336,6 +343,7 @@ class LiqLog {
     for (var attempt = 0; attempt < 3; attempt++) {
       final lk = await _acquire();
       if (lk == null) return LiqWrite(false, 0, 0, 0, 0, 'lock', last.loadStatus);
+      final hb = _startHeartbeat(lk);
       try {
         await dir.create(recursive: true);
         _cleanTmp();
@@ -344,7 +352,11 @@ class LiqLog {
         final before = st.map.keys.toSet();
         fn(st);
         _trim(st);
-        await _write(st);
+        if (!await _write(st, lk)) {
+          // kepemilikan kunci hilang atau berkas utama berubah oleh penulis lain: tulis dibatalkan, ulangi dari data terbaru
+          last = LiqWrite(false, 0, 0, 0, 0, 'lost', st.loadStatus);
+          continue;
+        }
         // verifikasi: semua kunci yang seharusnya ada memang ada di berkas
         final chk = await _readState(quarantine: false);
         final want = st.map.keys.toSet();
@@ -358,6 +370,7 @@ class LiqLog {
         last = LiqWrite(false, 0, 0, 0, 0, 'io', last.loadStatus);
         return last; // berkas lama tetap utuh (rename belum/tidak terjadi); pemanggil boleh mengulang (idempoten)
       } finally {
+        hb?.cancel();
         await _release(lk);
       }
     }
@@ -387,24 +400,51 @@ class LiqLog {
     return '{"liqlog":${_LiqConst.fileVersion},"saved":${DateTime.now().millisecondsSinceEpoch},"n":${lines.length},"samples":[\n${lines.join(',\n')}\n]}';
   }
 
-  Future<void> _write(_State st) async {
+  /// true = tertulis. false = dibatalkan (kepemilikan kunci hilang atau berkas utama sudah diubah pihak lain); berkas utama tidak disentuh.
+  Future<bool> _write(_State st, String token) async {
     final tmp = File('$mainPath.tmp.${_rnd()}');
     await tmp.writeAsString(_serialize(st), flush: true);
     if (beforeRename != null) await beforeRename!(); // pengujian: berhenti di sini = berkas utama belum disentuh
-    final main = File(mainPath);
-    if (await main.exists()) {
+    Future<bool> still() async => await _owns(token) && (await _read(mainPath)) == st.mainText;
+    if (!await still()) {
       try {
-        await main.copy(bakPath); // cadangan = versi utuh sebelumnya
+        await tmp.delete();
+      } catch (_) {}
+      return false;
+    }
+    if (st.mainOk) {
+      try {
+        await File(mainPath).copy(bakPath); // cadangan = versi utuh sebelumnya (berkas rusak tidak pernah menjadi cadangan)
       } catch (_) {}
     }
+    // pemeriksaan terakhir tepat sebelum rename (jendela tersisa hanya beberapa mikrodetik antara pemeriksaan dan rename)
+    if (!await still()) {
+      try {
+        await tmp.delete();
+      } catch (_) {}
+      return false;
+    }
     await tmp.rename(mainPath);
+    return true;
+  }
+
+  Future<bool> _owns(String token) async => (await _read(lockPath)) == token;
+
+  Timer? _startHeartbeat(String token) {
+    if (heartbeat == Duration.zero) return null;
+    return Timer.periodic(heartbeat, (_) {
+      try {
+        final f = File(lockPath);
+        if (f.existsSync() && f.readAsStringSync() == token) f.setLastModifiedSync(DateTime.now()); // hanya menyentuh kunci miliknya sendiri
+      } catch (_) {}
+    });
   }
 
   void _cleanTmp() {
     // di dalam kunci: hanya pemegang kunci yang membuat berkas sementara, jadi sisa lama = peninggalan penulisan terputus
     try {
       for (final f in dir.listSync().whereType<File>()) {
-        if (f.path.contains('liq_log.json.tmp.')) f.deleteSync();
+        if (f.path.contains('liq_log.json.tmp.') || f.path.contains('liq_log.lock.stale.')) f.deleteSync();
       }
     } catch (_) {}
   }
@@ -430,9 +470,27 @@ class LiqLog {
         try {
           final age = DateTime.now().difference(f.lastModifiedSync());
           if (age > staleLock) {
-            final cur = await f.readAsString();
-            // hanya hapus bila isinya belum berganti (bukan kunci baru milik pihak lain)
-            if (File(lockPath).existsSync() && (await f.readAsString()) == cur) await f.delete();
+            // pengambilalihan atomik: rename memindahkan berkas kunci ke nama unik; hanya SATU pengambil yang berhasil (yang lain gagal "tidak ada")
+            final moved = File('$lockPath.stale.${_rnd()}');
+            final seen = f.readAsStringSync();
+            f.renameSync(moved.path);
+            String got = '';
+            try {
+              got = moved.readAsStringSync();
+            } catch (_) {}
+            if (got != seen) {
+              // yang terambil ternyata kunci baru milik pihak lain: kembalikan bila tempatnya masih kosong
+              // (bila gagal, pemilik asli akan mendeteksi kehilangan kepemilikan sebelum rename dan membatalkan tulisannya)
+              try {
+                if (!File(lockPath).existsSync()) {
+                  await File(lockPath).create(exclusive: true);
+                  await File(lockPath).writeAsString(got, flush: true);
+                }
+              } catch (_) {}
+            }
+            try {
+              moved.deleteSync();
+            } catch (_) {}
           }
         } catch (_) {}
       }
