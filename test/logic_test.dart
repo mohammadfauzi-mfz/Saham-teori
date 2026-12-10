@@ -15,6 +15,7 @@ import 'package:saham_teori/bollinger.dart';
 import 'package:saham_teori/near.dart';
 import 'package:saham_teori/rsidiv.dart';
 import 'package:saham_teori/smc.dart';
+import 'package:saham_teori/theories.dart' show f0;
 
 /// Candle buatan: jalan acak bertren [drift] per candle dengan volatilitas [vol].
 List<Candle> walk(int n, {int seed = 1, double start = 1000, double drift = 0, double vol = 1}) {
@@ -1815,6 +1816,411 @@ void main() {
           }
         }
       }
+    });
+  });
+
+  group('Tahap 3B – sweep cepat/lambat, breakout (metadata)', () {
+    List<Candle> bars(int n) {
+      final t0 = DateTime.utc(2026, 1, 1);
+      return [for (var i = 0; i < n; i++) Candle(t0.add(Duration(minutes: 5 * i)), 100, 100.5, 99.5, 100, 100)];
+    }
+
+    void put(List<Candle> d, int i, {double? h, double? l, double? c}) =>
+        d[i] = Candle(d[i].t, d[i].o, h ?? d[i].h, l ?? d[i].l, c ?? d[i].c, d[i].v);
+
+    // swing high 101,0 di indeks 10 (atau swing low 99,0), tanpa klaster EQ.
+    List<LiqEvent> ev(List<Candle> d, {bool high = true, int piv = 10}) =>
+        buildLiqEvents(d, 3, high ? [piv] : [], high ? [] : [piv], const [], const []);
+
+    List<Candle> hi() => bars(60)..[10] = Candle(DateTime.utc(2026, 1, 1), 100, 101.0, 99.5, 100, 100);
+    List<Candle> lo() => bars(60)..[10] = Candle(DateTime.utc(2026, 1, 1), 100, 100.5, 99.0, 100, 100);
+
+    test('sweep cepat bearish (sweep high): wick + close kembali di candle yang sama', () {
+      final d = hi();
+      put(d, 30, h: 101.4, c: 100.2);
+      final r = ev(d);
+      expect(r.length, 1);
+      final e = r.first;
+      expect(e.kind, LiqKind.fast);
+      expect(e.isSweep, true);
+      expect(e.source, 'swing');
+      expect(e.tag, 'SWH');
+      expect(e.eventIdx, 30);
+      expect(e.confirmedAt, 30);
+      expect(e.reversalBull, false);
+      expect(e.wickDepth, closeTo(0.4, 1e-9));
+      expect(e.wickDepthAtr, closeTo(0.4, 1e-9));
+      expect(e.closeDist, closeTo(0.8, 1e-9));
+      expect(e.extremeIdx, 30);
+      expect(e.slowOpen, false);
+    });
+
+    test('sweep cepat bullish (sweep low) – cermin', () {
+      final d = lo();
+      put(d, 30, l: 98.6, c: 99.8);
+      final e = ev(d, high: false).single;
+      expect(e.kind, LiqKind.fast);
+      expect(e.tag, 'SWL');
+      expect(e.reversalBull, true);
+      expect(e.wickDepth, closeTo(0.4, 1e-9));
+      expect(e.closeDist, closeTo(0.8, 1e-9));
+    });
+
+    test('sweep lambat bearish: breach close di luar, candle berikutnya close kembali; eventIdx dan confirmedAt terpisah', () {
+      final d = hi();
+      put(d, 30, h: 101.4, c: 101.2);
+      put(d, 31, h: 101.7, c: 100.9); // ekstrem wick di candle kedua
+      final e = ev(d).single;
+      expect(e.kind, LiqKind.slow);
+      expect(e.eventIdx, 30);
+      expect(e.confirmedAt, 31);
+      expect(e.extremeIdx, 31);
+      expect(e.extreme, 101.7);
+      expect(e.wickDepth, closeTo(0.7, 1e-9));
+      expect(e.closeDist, closeTo(0.1, 1e-9));
+      expect(e.reversalBull, false);
+    });
+
+    test('sweep lambat bullish – cermin, close kembali di candle ke-3 setelah breach (batas jendela)', () {
+      final d = lo();
+      put(d, 30, l: 98.7, c: 98.8);
+      put(d, 31, l: 98.6, c: 98.9);
+      put(d, 32, l: 98.8, c: 98.95);
+      put(d, 33, l: 98.9, c: 99.3); // breach + 3 = batas
+      final e = ev(d, high: false).single;
+      expect(e.kind, LiqKind.slow);
+      expect(e.eventIdx, 30);
+      expect(e.confirmedAt, 33);
+      expect(e.extreme, 98.6);
+      expect(e.reversalBull, true);
+    });
+
+    test('close kembali di luar jendela (breach+4) = breakout, dan tidak menjadi kejadian kedua', () {
+      final d = hi();
+      for (var i = 30; i <= 33; i++) {
+        put(d, i, h: 101.5, c: 101.3);
+      }
+      put(d, 34, h: 101.5, c: 100.5); // close kembali terlambat
+      final r = ev(d);
+      expect(r.length, 1);
+      expect(r.single.kind, LiqKind.breakout);
+      expect(r.single.isSweep, false);
+      expect(r.single.reversalBull, isNull);
+      expect(r.single.slowOpen, false);
+      expect(r.single.closeDist, lessThan(0));
+    });
+
+    test('breakout murni dan tidak ikut sweepEvents', () {
+      final d = hi();
+      for (var i = 30; i < 60; i++) {
+        put(d, i, h: 102.0, c: 101.8);
+      }
+      final r = ev(d);
+      expect(r.single.kind, LiqKind.breakout);
+      expect(r.where((e) => e.isSweep), isEmpty);
+    });
+
+    test('tanpa backdating: breach di candle terakhir = breakout slowOpen; sweep lambat baru ada setelah candle close kembali selesai', () {
+      final d = hi().sublist(0, 31);
+      put(d, 30, h: 101.4, c: 101.2);
+      final a = ev(d).single;
+      expect(a.kind, LiqKind.breakout);
+      expect(a.slowOpen, true);
+      final d2 = [...d, after(d.last, 101.2, 100.8)];
+      final b = ev(d2).single;
+      expect(b.id, a.id); // identitas kejadian sama
+      expect(b.kind, LiqKind.slow);
+      expect(b.confirmedAt, 31);
+      expect(b.eventIdx, 30);
+    });
+
+    test('satu level = satu kejadian: wick berulang sesudah breach pertama tidak membuat kejadian baru', () {
+      final d = hi();
+      put(d, 30, h: 101.4, c: 100.2);
+      put(d, 35, h: 101.6, c: 100.1);
+      put(d, 45, h: 101.3, c: 100.3);
+      final r = ev(d);
+      expect(r.length, 1);
+      expect(r.single.eventIdx, 30);
+    });
+
+    test('breach lebih lama dari sweepLookback tidak dicatat', () {
+      final d = bars(120)..[10] = Candle(DateTime.utc(2026, 1, 1), 100, 101.0, 99.5, 100, 100);
+      put(d, 30, h: 101.4, c: 100.2);
+      expect(ev(d), isEmpty);
+    });
+
+    test('klaster EQ: anggota tidak dihitung ganda sebagai swing; sweep lambat tetap terdeteksi walau status 3A = broken', () {
+      final d = bars(70);
+      put(d, 10, h: 101.0);
+      put(d, 25, h: 101.0);
+      put(d, 40, h: 101.4, c: 101.2);
+      put(d, 41, h: 101.3, c: 100.8);
+      final eqs = buildEqLevels(d, [10, 25], true, 3);
+      expect(eqs.single.status, EqStatus.broken); // 3A: candle breach close di luar
+      final r = buildLiqEvents(d, 3, [10, 25], const [], eqs, const []);
+      expect(r.length, 1);
+      expect(r.single.source, 'eq');
+      expect(r.single.tag, 'EQH');
+      expect(r.single.kind, LiqKind.slow);
+      expect(r.single.eventIdx, 40);
+      expect(r.single.confirmedAt, 41);
+      expect(eqs.single.breachIdx, 40); // riwayat breach pertama tetap tersimpan
+    });
+
+    test('klaster EQL – sweep cepat bullish', () {
+      final d = bars(70);
+      put(d, 10, l: 99.0);
+      put(d, 25, l: 99.0);
+      put(d, 40, l: 98.6, c: 99.7);
+      final eqs = buildEqLevels(d, [10, 25], false, 3);
+      final r = buildLiqEvents(d, 3, const [], [10, 25], eqs, const []);
+      expect(r.length, 1);
+      expect(r.single.tag, 'EQL');
+      expect(r.single.kind, LiqKind.fast);
+      expect(r.single.reversalBull, true);
+    });
+
+    test('breach EQ sebelum klaster terkonfirmasi (<= confirmedAt) tidak menghasilkan kejadian', () {
+      final d = bars(70);
+      put(d, 10, h: 101.0);
+      put(d, 25, h: 100.95);
+      put(d, 27, h: 101.3, c: 100.2); // sebelum confirmedAt = 28
+      final eqs = buildEqLevels(d, [10, 25], true, 3);
+      expect(eqs.length, 1);
+      expect(buildLiqEvents(d, 3, [10, 25], const [], eqs, const []), isEmpty);
+    });
+
+    test('eqMaxAge: klaster tua kedaluwarsa (tetap di riwayat, bukan likuiditas aktif, tanpa kejadian)', () {
+      final d = bars(400);
+      put(d, 10, h: 101.0);
+      put(d, 25, h: 101.0);
+      put(d, 390, h: 101.4, c: 100.2);
+      final eqs = buildEqLevels(d, [10, 25], true, 3);
+      expect(eqs.length, 1); // tetap tercatat sebagai riwayat
+      expect(eqs.single.age, 374);
+      expect(eqs.single.expired, true);
+      expect(buildLiqEvents(d, 3, const [], const [], eqs, const []), isEmpty);
+      final d2 = bars(200);
+      put(d2, 10, h: 101.0);
+      put(d2, 25, h: 101.0);
+      final e2 = buildEqLevels(d2, [10, 25], true, 3).single;
+      expect(e2.expired, false);
+    });
+
+    test('Smc.eqActive hanya memuat klaster belum kedaluwarsa dan belum disentuh wick (data acak, n=420)', () {
+      for (var seed = 1; seed <= 15; seed++) {
+        final sm = analyzeSmc(walk(420, seed: seed, vol: 1 + (seed % 3) * 0.4))!;
+        for (final e in sm.eqLevels) {
+          expect(e.expired, e.age > SmcParams.eqMaxAge);
+        }
+        for (final e in sm.eqActive) {
+          expect(e.expired, false);
+          expect(e.status, EqStatus.active);
+        }
+      }
+    });
+
+    test('sumber level harian/pekan/Asia', () {
+      final d = bars(60);
+      put(d, 30, h: 101.4, c: 100.2);
+      final r = buildLiqEvents(d, 3, const [], const [], const [], [SmcLvl('PDH', 101.0, true, 5, false)]);
+      expect(r.single.source, 'lvl');
+      expect(r.single.tag, 'PDH');
+      expect(r.single.kind, LiqKind.fast);
+    });
+
+    test('invarian pada data acak: id unik, jarak eventIdx-confirmedAt sesuai jenis, kedalaman > 0', () {
+      for (var seed = 1; seed <= 40; seed++) {
+        final d = walk(260, seed: seed, vol: 1 + (seed % 3) * 0.4);
+        final sm = analyzeSmc(d, k: seed.isEven ? 3 : 2)!;
+        final ids = <String>{};
+        for (final e in sm.liqEvents) {
+          expect(ids.add(e.id), true, reason: 'seed $seed id ganda ${e.id}');
+          expect(e.confirmedAt, lessThanOrEqualTo(d.length - 1));
+          expect(e.eventIdx, greaterThanOrEqualTo(d.length - SmcParams.sweepLookback));
+          expect(e.wickDepth, greaterThan(0));
+          if (e.kind == LiqKind.fast) {
+            expect(e.confirmedAt, e.eventIdx);
+            expect(e.closeDist, greaterThan(0));
+          } else if (e.kind == LiqKind.slow) {
+            expect(e.confirmedAt - e.eventIdx, inInclusiveRange(1, SmcParams.sweepSlowMax));
+            expect(e.closeDist, greaterThan(0));
+          } else {
+            expect(e.confirmedAt, e.eventIdx);
+            expect(e.closeDist, lessThanOrEqualTo(0));
+          }
+        }
+        expect(sm.sweepEvents.length + sm.breakouts.length, sm.liqEvents.length);
+      }
+    });
+
+    test('tanpa backdating pada data acak: kejadian swing fast/slow yang sudah terkonfirmasi di potongan data tidak berubah di data penuh', () {
+      var checked = 0;
+      for (var seed = 1; seed <= 30; seed++) {
+        final d = walk(260, seed: seed, vol: 1 + (seed % 3) * 0.4);
+        final full = analyzeSmc(d)!;
+        for (final m in [200, 230, 250]) {
+          final pre = analyzeSmc(d.sublist(0, m + 1))!;
+          final pm = {for (final e in pre.liqEvents) e.id: e};
+          for (final f in full.liqEvents.where((e) => e.source == 'swing' && e.isSweep && e.confirmedAt <= m && e.eventIdx >= m - SmcParams.sweepLookback)) {
+            final e = pm[f.id];
+            expect(e, isNotNull, reason: 'seed $seed m $m ${f.id}');
+            expect(e!.kind, f.kind);
+            expect(e.eventIdx, f.eventIdx);
+            expect(e.confirmedAt, f.confirmedAt);
+            checked++;
+          }
+          final fm = {for (final e in full.liqEvents) e.id: e};
+          for (final e in pre.liqEvents.where((e) => e.source == 'swing' && !e.isSweep && !e.slowOpen)) {
+            final f = fm[e.id];
+            if (f != null) expect(f.kind, LiqKind.breakout, reason: 'seed $seed m $m ${e.id}');
+          }
+        }
+      }
+      expect(checked, greaterThan(0));
+    });
+  });
+
+  group('Tahap 3B – regresi: liq, sweep, sweepBull identik dengan algoritma lama', () {
+    // Salinan algoritma lama (sebelum EQH/EQL klaster dan kejadian likuiditas ditambahkan).
+    Map<String, Object?> oldLiq(List<Candle> d, int k, Smc sm) {
+      final n = d.length;
+      final s0 = math.max(0, n - 600);
+      final isH = List<bool>.filled(n, false), isL = List<bool>.filled(n, false);
+      for (var i = s0 + k; i < n - k; i++) {
+        var hh = true, ll = true;
+        for (var j = i - k; j <= i + k; j++) {
+          if (j == i) continue;
+          if (j < i ? d[j].h >= d[i].h : d[j].h > d[i].h) hh = false;
+          if (j < i ? d[j].l <= d[i].l : d[j].l < d[i].l) ll = false;
+        }
+        isH[i] = hh;
+        isL[i] = ll;
+      }
+      final pivH = <int>[], pivL = <int>[];
+      for (var pi = s0 + k; pi <= n - 1 - k; pi++) {
+        if (isH[pi]) pivH.add(pi);
+        if (isL[pi]) pivL.add(pi);
+      }
+      final atr = sm.atr;
+      final tol = 0.15 * atr;
+      final liq = <List<Object>>[];
+      final pH = pivH.where((i) => i >= n - 300).toList();
+      final pL = pivL.where((i) => i >= n - 300).toList();
+      for (var x = 0; x < pH.length; x++) {
+        for (var y = x + 1; y < pH.length; y++) {
+          final a = pH[x], b = pH[y];
+          if (b - a < 5 || (d[a].h - d[b].h).abs() > tol) continue;
+          final lvl = math.max(d[a].h, d[b].h);
+          var swept = false;
+          for (var j = b + 1; j < n; j++) {
+            if (d[j].h > lvl) {
+              swept = true;
+              break;
+            }
+          }
+          if (!swept && !liq.any((q) => q[2] == true && ((q[1] as double) - lvl).abs() <= tol)) liq.add([b, lvl, true]);
+        }
+      }
+      for (var x = 0; x < pL.length; x++) {
+        for (var y = x + 1; y < pL.length; y++) {
+          final a = pL[x], b = pL[y];
+          if (b - a < 5 || (d[a].l - d[b].l).abs() > tol) continue;
+          final lvl = math.min(d[a].l, d[b].l);
+          var swept = false;
+          for (var j = b + 1; j < n; j++) {
+            if (d[j].l < lvl) {
+              swept = true;
+              break;
+            }
+          }
+          if (!swept && !liq.any((q) => q[2] == false && ((q[1] as double) - lvl).abs() <= tol)) liq.add([b, lvl, false]);
+        }
+      }
+      String? sweep;
+      bool? sweepBull;
+      for (var j = n - 1; j >= n - 6 && sweep == null; j--) {
+        for (final p in pivH.reversed) {
+          if (p >= j - 1) continue;
+          final lvl = d[p].h;
+          if (d[j].h > lvl && d[j].c < lvl) {
+            var prior = false;
+            for (var q = p + 1; q < j; q++) {
+              if (d[q].h > lvl) {
+                prior = true;
+                break;
+              }
+            }
+            if (!prior) {
+              sweep = 'Sweep high ${f0(lvl)} (${n - 1 - j} candle lalu): likuiditas atas diambil, waspada reversal turun';
+              sweepBull = false;
+              break;
+            }
+          }
+        }
+        if (sweep != null) break;
+        for (final p in pivL.reversed) {
+          if (p >= j - 1) continue;
+          final lvl = d[p].l;
+          if (d[j].l < lvl && d[j].c > lvl) {
+            var prior = false;
+            for (var q = p + 1; q < j; q++) {
+              if (d[q].l < lvl) {
+                prior = true;
+                break;
+              }
+            }
+            if (!prior) {
+              sweep = 'Sweep low ${f0(lvl)} (${n - 1 - j} candle lalu): likuiditas bawah diambil, waspada reversal naik';
+              sweepBull = true;
+              break;
+            }
+          }
+        }
+      }
+      if (sweep == null) {
+        for (var j = n - 1; j >= n - 6 && sweep == null; j--) {
+          for (final lv in sm.lvls) {
+            if (j < lv.from) continue;
+            var prior = false;
+            for (var q = lv.from; q < j; q++) {
+              if (lv.high ? d[q].h > lv.p : d[q].l < lv.p) {
+                prior = true;
+                break;
+              }
+            }
+            if (prior) continue;
+            if (lv.high ? (d[j].h > lv.p && d[j].c < lv.p) : (d[j].l < lv.p && d[j].c > lv.p)) {
+              sweep = 'Sweep ${lv.tag} ${f0(lv.p)} (${n - 1 - j} candle lalu): likuiditas ${lv.high ? 'atas' : 'bawah'} diambil, waspada reversal ${lv.high ? 'turun' : 'naik'}';
+              sweepBull = !lv.high;
+              break;
+            }
+          }
+        }
+      }
+      return {'liq': liq, 'sweep': sweep, 'sweepBull': sweepBull};
+    }
+
+    test('liq, sweep, sweepBull sama persis dengan algoritma lama pada 80 data acak (k=2 dan 3), termasuk data yang berakhir tepat sesudah sweep', () {
+      var withLiq = 0, withSweep = 0;
+      for (var seed = 1; seed <= 80; seed++) {
+        final k = seed.isEven ? 3 : 2;
+        final d = walk(180 + (seed % 5) * 40, seed: seed, vol: 1 + (seed % 4) * 0.3, drift: (seed % 3 - 1) * 0.1);
+        for (final cut in [d.length, d.length - 3]) {
+          final dd = d.sublist(0, cut);
+          final sm = analyzeSmc(dd, k: k)!;
+          final o = oldLiq(dd, k, sm);
+          final nl = [for (final q in sm.liq) [q.i, q.p, q.high]];
+          expect(nl.toString(), (o['liq'] as List).toString(), reason: 'liq seed $seed');
+          expect(sm.sweep, o['sweep'], reason: 'sweep seed $seed');
+          expect(sm.sweepBull, o['sweepBull'], reason: 'sweepBull seed $seed');
+          if (nl.isNotEmpty) withLiq++;
+          if (sm.sweep != null) withSweep++;
+        }
+      }
+      expect(withLiq, greaterThan(0));
+      expect(withSweep, greaterThan(0));
     });
   });
 }

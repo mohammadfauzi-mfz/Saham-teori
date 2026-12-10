@@ -22,6 +22,8 @@ class SmcParams {
   static double eqTolAtr = 0.15; // EQH/EQL: selisih maksimum seluruh klaster x ATR(14) titik-waktu (candle sebelum pivot yang bergabung)
   static int eqMinGap = 5; // EQH/EQL: jarak minimum (candle) antar pivot anggota klaster
   static int eqMaxAge = 300; // EQH/EQL: hanya pivot dalam sekian candle terakhir
+  static int sweepSlowMax = 3; // sweep lambat: close kembali harus terjadi paling lambat sekian candle setelah breach pertama
+  static int sweepLookback = 60; // kejadian sweep/breakout dicatat bila breach pertamanya dalam sekian candle terakhir
   static int sweepConfirmN = 10; // sweep: jendela (candle) menunggu CHoCH/MSS searah reversal (dipakai Tahap 3C)
   static int ifvgMaxAge = 120; // umur IFVG (candle sejak inversi) sebelum EXPIRED
 }
@@ -115,6 +117,8 @@ class EqLevel {
   final int k; // lebar fraktal pivot
   EqStatus status = EqStatus.active;
   int? breachIdx; // candle pertama yang melewati level
+  int age = 0; // candle sejak anggota terakhir sampai candle terakhir
+  bool expired = false; // age > eqMaxAge: tetap di riwayat, bukan level likuiditas aktif
   int touchesAfter = 0; // episode harga mendekati level (dalam tol) sesudah anggota terakhir, sebelum breach
   EqLevel(this.high, this.level, this.members, this.tol, this.k);
   int get count => members.length;
@@ -132,7 +136,7 @@ List<EqLevel> buildEqLevels(List<Candle> d, List<int> pivs, bool high, int k) {
   final ms = <List<int>>[];
   final lv = <double>[], edge = <double>[], tl = <double>[];
   for (final p in pivs) {
-    if (p < n - SmcParams.eqMaxAge || p < 2) continue;
+    if (p < 2) continue;
     final tol = SmcParams.eqTolAtr * _atrAt(d, p - 1);
     var best = -1;
     var bd = double.infinity;
@@ -171,6 +175,8 @@ List<EqLevel> buildEqLevels(List<Candle> d, List<int> pivs, bool high, int k) {
   for (var c = 0; c < ms.length; c++) {
     if (ms[c].length < 2) continue;
     final e = EqLevel(high, lv[c], ms[c], tl[c], k);
+    e.age = n - 1 - e.lastIdx;
+    e.expired = e.age > SmcParams.eqMaxAge;
     var near = false;
     for (var j = e.lastIdx + 1; j < n; j++) {
       final past = high ? d[j].h > e.level : d[j].l < e.level;
@@ -185,6 +191,113 @@ List<EqLevel> buildEqLevels(List<Candle> d, List<int> pivs, bool high, int k) {
     }
     out.add(e);
   }
+  return out;
+}
+
+/// Jenis kejadian di sekitar level likuiditas (Tahap 3B). fast: wick melewati level dan candle yang SAMA close kembali di dalam;
+/// slow: candle breach close di luar, lalu salah satu dari sweepSlowMax candle berikutnya close kembali di dalam;
+/// breakout: close tetap di luar (bukan sweep).
+enum LiqKind { fast, slow, breakout }
+
+/// Satu kejadian per level: identitas [id] = sumber:tag:indeks-level:arah. Hanya BREACH PERTAMA sebuah level yang dicatat;
+/// candle berikutnya yang melewati level yang sama tidak membuat kejadian baru. Metadata saja (bukan skor/keputusan).
+class LiqEvent {
+  final String id, source, tag; // source: 'eq' | 'swing' | 'lvl'
+  final bool high; // true = likuiditas atas (high) yang disapu -> reversal turun
+  final double level;
+  final int levelIdx; // jangkar level (anggota terakhir klaster / pivot / awal level harian)
+  final LiqKind kind;
+  final int eventIdx; // candle breach pertama (wick pertama melewati level)
+  final int confirmedAt; // fast: = eventIdx; slow: candle yang close kembali; breakout: = eventIdx
+  final int extremeIdx;
+  final double extreme; // ekstrem wick sampai confirmedAt (breakout: sampai akhir jendela pengamatan)
+  final double wickDepth, wickDepthAtr; // kedalaman wick melewati level (harga, x ATR titik-waktu)
+  final double closeDist, closeDistAtr; // jarak close (candle confirmedAt) dari level: + di dalam, - di luar (breakout)
+  final double atrAt; // ATR(14) dari candle sebelum breach
+  final bool slowOpen; // breakout yang jendela sweep lambatnya belum selesai (masih bisa menjadi slow)
+  LiqEvent(this.id, this.source, this.tag, this.high, this.level, this.levelIdx, this.kind, this.eventIdx, this.confirmedAt,
+      this.extremeIdx, this.extreme, this.wickDepth, this.wickDepthAtr, this.closeDist, this.closeDistAtr, this.atrAt, this.slowOpen);
+  bool get isSweep => kind != LiqKind.breakout;
+  /// Arah reversal yang diharapkan bila sweep: true = naik (sweep low), false = turun (sweep high); null untuk breakout.
+  bool? get reversalBull => isSweep ? !high : null;
+}
+
+LiqEvent? _liqEvent(List<Candle> d, String source, String tag, bool high, double level, int levelIdx,
+    {required int scanFrom, required int validFrom}) {
+  final n = d.length;
+  bool past(int i) => high ? d[i].h > level : d[i].l < level;
+  bool inside(int i) => high ? d[i].c < level : d[i].c > level;
+  var j = -1;
+  for (var i = math.max(0, scanFrom); i < n; i++) {
+    if (past(i)) {
+      j = i;
+      break;
+    }
+  }
+  if (j < 0 || j < validFrom || j < 2 || j < n - SmcParams.sweepLookback) return null;
+  final atrB = _atrAt(d, j - 1);
+  var kind = LiqKind.breakout;
+  var conf = j;
+  var end = math.min(j + SmcParams.sweepSlowMax, n - 1);
+  if (inside(j)) {
+    kind = LiqKind.fast;
+    end = j;
+  } else {
+    for (var q = j + 1; q <= end; q++) {
+      if (inside(q)) {
+        kind = LiqKind.slow;
+        conf = q;
+        end = q;
+        break;
+      }
+    }
+  }
+  var ex = j;
+  for (var i = j; i <= end; i++) {
+    if (high ? d[i].h > d[ex].h : d[i].l < d[ex].l) ex = i;
+  }
+  final exP = high ? d[ex].h : d[ex].l;
+  final wd = high ? exP - level : level - exP;
+  final cd = high ? level - d[conf].c : d[conf].c - level;
+  final slowOpen = kind == LiqKind.breakout && j + SmcParams.sweepSlowMax > n - 1;
+  return LiqEvent('$source:$tag:$levelIdx:${high ? 'H' : 'L'}', source, tag, high, level, levelIdx, kind, j, conf, ex, exP, wd,
+      atrB > 0 ? wd / atrB : 0, cd, atrB > 0 ? cd / atrB : 0, atrB, slowOpen);
+}
+
+/// Kejadian sweep/breakout dari tiga sumber: klaster EQH/EQL, pivot swing (selain anggota klaster, agar tidak ganda), dan level
+/// harian/pekan/Asia. Satu candle bisa menyentuh beberapa level berbeda (beberapa kejadian dengan id berbeda).
+List<LiqEvent> buildLiqEvents(List<Candle> d, int k, List<int> pivH, List<int> pivL, List<EqLevel> eqs, List<SmcLvl> lvls) {
+  final out = <LiqEvent>[];
+  void add(LiqEvent? e) {
+    if (e != null) out.add(e);
+  }
+
+  final inEq = <String>{};
+  for (final e in eqs) {
+    for (final m in e.members) {
+      inEq.add('${e.high}$m');
+    }
+    if (e.expired) continue; // kedaluwarsa: riwayat saja
+    final ev = _liqEvent(d, 'eq', e.high ? 'EQH' : 'EQL', e.high, e.level, e.lastIdx,
+        scanFrom: e.lastIdx + 1, validFrom: e.confirmedAt + 1);
+    if (ev != null && ev.eventIdx - e.lastIdx > SmcParams.eqMaxAge) continue;
+    add(ev);
+  }
+  for (final p in pivH) {
+    if (inEq.contains('true$p')) continue;
+    add(_liqEvent(d, 'swing', 'SWH', true, d[p].h, p, scanFrom: p + 1, validFrom: p + 1));
+  }
+  for (final p in pivL) {
+    if (inEq.contains('false$p')) continue;
+    add(_liqEvent(d, 'swing', 'SWL', false, d[p].l, p, scanFrom: p + 1, validFrom: p + 1));
+  }
+  for (final lv in lvls) {
+    add(_liqEvent(d, 'lvl', lv.tag, lv.high, lv.p, lv.from, scanFrom: lv.from, validFrom: lv.from));
+  }
+  out.sort((a, b) {
+    final c = a.eventIdx.compareTo(b.eventIdx);
+    return c != 0 ? c : a.id.compareTo(b.id);
+  });
   return out;
 }
 
@@ -219,6 +332,12 @@ class Smc {
   final List<SmcLiq> liq;
   /// Klaster EQH/EQL (Tahap 3A, metadata; `liq` lama tidak berubah).
   final List<EqLevel> eqLevels;
+  /// Klaster EQ yang masih menjadi level likuiditas aktif: belum kedaluwarsa (eqMaxAge) dan belum ada wick melewatinya.
+  List<EqLevel> get eqActive => [for (final e in eqLevels) if (!e.expired && e.status == EqStatus.active) e];
+  /// Kejadian likuiditas (Tahap 3B): sweep cepat/lambat dan breakout, satu kejadian per level (metadata; tidak dipakai keputusan).
+  final List<LiqEvent> liqEvents;
+  List<LiqEvent> get sweepEvents => [for (final e in liqEvents) if (e.isSweep) e];
+  List<LiqEvent> get breakouts => [for (final e in liqEvents) if (!e.isSweep) e];
   final String? sweep;
   final bool? sweepBull; // true = sweep low (bullish), false = sweep high (bearish)
   final double? eq, rangeHi, rangeLo, pd; // pd = posisi harga dalam range (0 = dasar, 100 = puncak)
@@ -242,7 +361,7 @@ class Smc {
       ];
   Smc(this.trend, this.price, this.atr, this.breaks, this.obs, this.fvgs, this.liq, this.sweep,
       this.sweepBull, this.eq, this.rangeHi, this.rangeLo, this.pd, this.setup, this.setupNote,
-      {this.trendMajor = 0, this.lvls = const [], this.hist = const [], this.eqLevels = const []});
+      {this.trendMajor = 0, this.lvls = const [], this.hist = const [], this.eqLevels = const [], this.liqEvents = const []});
 
   String get trendName => trend == 1 ? 'Bullish' : (trend == -1 ? 'Bearish' : 'Belum jelas');
   String get zoneName => pd == null ? '-' : (pd! < 45 ? 'Discount' : (pd! > 55 ? 'Premium' : 'Equilibrium'));
@@ -710,10 +829,11 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false, int? force, double
     }
   }
 
+  final eqAll = [...buildEqLevels(d, pivH, true, k), ...buildEqLevels(d, pivL, false, k)]..sort((a, b) => a.lastIdx.compareTo(b.lastIdx));
   return Smc(trend, price, atr, breaks.length > 6 ? breaks.sublist(breaks.length - 6) : breaks, obsKeep, fvKeep,
       liq, sweep, sweepBull, eq, rHi, rLo, pd, setup, note,
       trendMajor: trendMajor, lvls: lvls, hist: hist,
-      eqLevels: [...buildEqLevels(d, pivH, true, k), ...buildEqLevels(d, pivL, false, k)]..sort((a, b) => a.lastIdx.compareTo(b.lastIdx)));
+      eqLevels: eqAll, liqEvents: buildLiqEvents(d, k, pivH, pivL, eqAll, lvls));
 }
 
 /// Menghitung status siklus hidup zona dari candle SESUDAH candle konfirmasi (z.brk), sekaligus touches/sentuhan pertama.
