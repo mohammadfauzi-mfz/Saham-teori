@@ -2082,6 +2082,105 @@ void main() {
     });
   });
 
+  group('Tahap 3B – identitas kejadian stabil (berbasis waktu)', () {
+    List<Candle> bars(int n) {
+      final t0 = DateTime.utc(2026, 1, 1);
+      return [for (var i = 0; i < n; i++) Candle(t0.add(Duration(minutes: 5 * i)), 100, 100.5, 99.5, 100, 100)];
+    }
+
+    void put(List<Candle> d, int i, {double? h, double? l, double? c}) =>
+        d[i] = Candle(d[i].t, d[i].o, h ?? d[i].h, l ?? d[i].l, c ?? d[i].c, d[i].v);
+
+    test('A. pivot baru bergabung ke klaster SESUDAH sweep: id, level, dan jumlah kejadian tidak berubah', () {
+      final d = bars(100);
+      put(d, 10, h: 101.0);
+      put(d, 25, h: 100.95);
+      put(d, 40, h: 101.12, c: 100.2); // sweep cepat di dalam toleransi
+      put(d, 60, h: 101.05); // pivot ketiga, bergabung sesudah sweep
+      // data sampai sebelum pivot ketiga
+      final pre = d.sublist(0, 55);
+      final eqPre = buildEqLevels(pre, [10, 25], true, 3);
+      final evPre = buildLiqEvents(pre, 3, [10, 25], const [], eqPre, const []);
+      // data penuh dengan pivot ketiga
+      final eqFull = buildEqLevels(d, [10, 25, 60], true, 3);
+      final evFull = buildLiqEvents(d, 3, [10, 25, 60], const [], eqFull, const []);
+      expect(eqPre.single.members, [10, 25]);
+      expect(eqFull.single.members, [10, 25, 60]); // pivot ketiga memang bergabung
+      expect(eqFull.single.level, 101.05); // level klaster berubah ...
+      expect(eqFull.single.id, eqPre.single.id); // ... tetapi identitas klaster tetap
+      expect(evPre.length, 1);
+      expect(evFull.length, 1); // tidak tercatat ulang, tidak ada kejadian swing ganda
+      expect(evFull.single.id, evPre.single.id);
+      expect(evFull.single.level, 101.0); // level saat kejadian (titik-waktu)
+      expect(evFull.single.kind, LiqKind.fast);
+      expect(evFull.single.eventIdx, 40);
+      expect(evFull.single.anchorT, d[10].t);
+      expect(evFull.single.eventT, d[40].t);
+      expect(evFull.single.confirmedT, d[40].t);
+    });
+
+    test('A2. id tidak memuat indeks: dua jalur (EQ dan swing) pada candle yang sama punya id berbeda tetapi masing-masing stabil', () {
+      final d = bars(200);
+      put(d, 40, h: 101.0);
+      put(d, 55, h: 101.0);
+      put(d, 90, h: 100.8);
+      put(d, 160, h: 101.4, c: 100.2);
+      final eqs = buildEqLevels(d, [40, 55], true, 3);
+      final r = buildLiqEvents(d, 3, [40, 55, 90], const [], eqs, const []);
+      expect(r.length, 2);
+      expect(r.map((e) => e.source).toSet(), {'eq', 'swing'});
+      expect(r.map((e) => e.id).toSet().length, 2);
+      for (final e in r) {
+        expect(e.id.contains(':${e.anchorT.toUtc().millisecondsSinceEpoch}:'), true);
+      }
+    });
+
+    test('B. pergeseran jendela: buang 20 candle awal -> kejadian historis tetap dikenali lewat id waktu (indeks bergeser)', () {
+      final d = bars(200);
+      put(d, 40, h: 101.0);
+      put(d, 55, h: 101.0);
+      put(d, 90, h: 100.8);
+      put(d, 160, h: 101.4, c: 100.2);
+      final eqs = buildEqLevels(d, [40, 55], true, 3);
+      final a = buildLiqEvents(d, 3, [40, 55, 90], const [], eqs, const []);
+      const cut = 20;
+      final d2 = d.sublist(cut);
+      final eqs2 = buildEqLevels(d2, [40 - cut, 55 - cut], true, 3);
+      final b = buildLiqEvents(d2, 3, [40 - cut, 55 - cut, 90 - cut], const [], eqs2, const []);
+      expect(b.length, a.length);
+      final bm = {for (final e in b) e.id: e};
+      for (final e in a) {
+        final f = bm[e.id];
+        expect(f, isNotNull, reason: e.id);
+        expect(f!.kind, e.kind);
+        expect(f.eventIdx, e.eventIdx - cut);
+        expect(f.confirmedAt, e.confirmedAt - cut);
+        expect(f.level, e.level);
+        expect(f.anchorT, e.anchorT);
+        expect(f.eventT, e.eventT);
+      }
+      expect(eqs2.single.id, eqs.single.id);
+    });
+
+    test('B2. data acak: kejadian swing sweep tetap dikenali setelah 15 candle awal dibuang (id sama, indeks bergeser)', () {
+      var checked = 0;
+      for (var seed = 1; seed <= 25; seed++) {
+        final d = walk(260, seed: seed, vol: 1 + (seed % 3) * 0.4);
+        final a = analyzeSmc(d)!;
+        final b = analyzeSmc(d.sublist(15))!;
+        final bm = {for (final e in b.liqEvents) e.id: e};
+        for (final e in a.liqEvents.where((e) => e.source == 'swing' && e.isSweep && e.levelIdx >= 40)) {
+          final f = bm[e.id];
+          expect(f, isNotNull, reason: 'seed $seed ${e.id}');
+          expect(f!.eventIdx, e.eventIdx - 15);
+          expect(f.kind, e.kind);
+          checked++;
+        }
+      }
+      expect(checked, greaterThan(0));
+    });
+  });
+
   group('Tahap 3B – regresi: liq, sweep, sweepBull identik dengan algoritma lama', () {
     // Salinan algoritma lama (sebelum EQH/EQL klaster dan kejadian likuiditas ditambahkan).
     Map<String, Object?> oldLiq(List<Candle> d, int k, Smc sm) {

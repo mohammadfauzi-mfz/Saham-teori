@@ -117,6 +117,8 @@ class EqLevel {
   final int k; // lebar fraktal pivot
   EqStatus status = EqStatus.active;
   int? breachIdx; // candle pertama yang melewati level
+  DateTime? anchorT; // waktu candle anggota PERTAMA: identitas klaster yang tidak berubah saat pivot baru bergabung
+  String get id => '${high ? 'EQH' : 'EQL'}@${anchorT?.toUtc().millisecondsSinceEpoch}';
   int age = 0; // candle sejak anggota terakhir sampai candle terakhir
   bool expired = false; // age > eqMaxAge: tetap di riwayat, bukan level likuiditas aktif
   int touchesAfter = 0; // episode harga mendekati level (dalam tol) sesudah anggota terakhir, sebelum breach
@@ -175,6 +177,7 @@ List<EqLevel> buildEqLevels(List<Candle> d, List<int> pivs, bool high, int k) {
   for (var c = 0; c < ms.length; c++) {
     if (ms[c].length < 2) continue;
     final e = EqLevel(high, lv[c], ms[c], tl[c], k);
+    e.anchorT = d[e.firstIdx].t;
     e.age = n - 1 - e.lastIdx;
     e.expired = e.age > SmcParams.eqMaxAge;
     var near = false;
@@ -202,10 +205,14 @@ enum LiqKind { fast, slow, breakout }
 /// Satu kejadian per level: identitas [id] = sumber:tag:indeks-level:arah. Hanya BREACH PERTAMA sebuah level yang dicatat;
 /// candle berikutnya yang melewati level yang sama tidak membuat kejadian baru. Metadata saja (bukan skor/keputusan).
 class LiqEvent {
+  /// Identitas stabil berbasis WAKTU candle jangkar (bukan indeks): sumber:tag:ms-epoch-UTC-jangkar:arah. Jangkar: anggota PERTAMA klaster EQ
+  /// (tidak berubah saat pivot baru bergabung), candle pivot swing, atau candle awal level harian/pekan/Asia. Dipakai untuk menghapus duplikat sampel.
   final String id, source, tag; // source: 'eq' | 'swing' | 'lvl'
+  final DateTime anchorT; // waktu candle jangkar
+  final DateTime eventT, confirmedT; // waktu candle breach pertama dan candle konfirmasi (metadata; id tidak bergantung indeks)
   final bool high; // true = likuiditas atas (high) yang disapu -> reversal turun
   final double level;
-  final int levelIdx; // jangkar level (anggota terakhir klaster / pivot / awal level harian)
+  final int levelIdx; // metadata indeks: anggota terakhir klaster yang sudah terkonfirmasi saat kejadian / pivot / awal level harian (bukan identitas)
   final LiqKind kind;
   final int eventIdx; // candle breach pertama (wick pertama melewati level)
   final int confirmedAt; // fast: = eventIdx; slow: candle yang close kembali; breakout: = eventIdx
@@ -215,14 +222,14 @@ class LiqEvent {
   final double closeDist, closeDistAtr; // jarak close (candle confirmedAt) dari level: + di dalam, - di luar (breakout)
   final double atrAt; // ATR(14) dari candle sebelum breach
   final bool slowOpen; // breakout yang jendela sweep lambatnya belum selesai (masih bisa menjadi slow)
-  LiqEvent(this.id, this.source, this.tag, this.high, this.level, this.levelIdx, this.kind, this.eventIdx, this.confirmedAt,
+  LiqEvent(this.id, this.anchorT, this.eventT, this.confirmedT, this.source, this.tag, this.high, this.level, this.levelIdx, this.kind, this.eventIdx, this.confirmedAt,
       this.extremeIdx, this.extreme, this.wickDepth, this.wickDepthAtr, this.closeDist, this.closeDistAtr, this.atrAt, this.slowOpen);
   bool get isSweep => kind != LiqKind.breakout;
   /// Arah reversal yang diharapkan bila sweep: true = naik (sweep low), false = turun (sweep high); null untuk breakout.
   bool? get reversalBull => isSweep ? !high : null;
 }
 
-LiqEvent? _liqEvent(List<Candle> d, String source, String tag, bool high, double level, int levelIdx,
+LiqEvent? _liqEvent(List<Candle> d, String source, String tag, bool high, double level, int levelIdx, int anchorIdx,
     {required int scanFrom, required int validFrom}) {
   final n = d.length;
   bool past(int i) => high ? d[i].h > level : d[i].l < level;
@@ -260,13 +267,14 @@ LiqEvent? _liqEvent(List<Candle> d, String source, String tag, bool high, double
   final wd = high ? exP - level : level - exP;
   final cd = high ? level - d[conf].c : d[conf].c - level;
   final slowOpen = kind == LiqKind.breakout && j + SmcParams.sweepSlowMax > n - 1;
-  return LiqEvent('$source:$tag:$levelIdx:${high ? 'H' : 'L'}', source, tag, high, level, levelIdx, kind, j, conf, ex, exP, wd,
+  return LiqEvent('$source:$tag:${d[anchorIdx].t.toUtc().millisecondsSinceEpoch}:${high ? 'H' : 'L'}', d[anchorIdx].t, d[j].t, d[conf].t, source, tag, high, level, levelIdx, kind, j, conf, ex, exP, wd,
       atrB > 0 ? wd / atrB : 0, cd, atrB > 0 ? cd / atrB : 0, atrB, slowOpen);
 }
 
 /// Kejadian sweep/breakout dari tiga sumber: klaster EQH/EQL, pivot swing (selain anggota klaster, agar tidak ganda), dan level
 /// harian/pekan/Asia. Satu candle bisa menyentuh beberapa level berbeda (beberapa kejadian dengan id berbeda).
 List<LiqEvent> buildLiqEvents(List<Candle> d, int k, List<int> pivH, List<int> pivL, List<EqLevel> eqs, List<SmcLvl> lvls) {
+  final n = d.length;
   final out = <LiqEvent>[];
   void add(LiqEvent? e) {
     if (e != null) out.add(e);
@@ -278,21 +286,35 @@ List<LiqEvent> buildLiqEvents(List<Candle> d, int k, List<int> pivH, List<int> p
       inEq.add('${e.high}$m');
     }
     if (e.expired) continue; // kedaluwarsa: riwayat saja
-    final ev = _liqEvent(d, 'eq', e.high ? 'EQH' : 'EQL', e.high, e.level, e.lastIdx,
-        scanFrom: e.lastIdx + 1, validFrom: e.confirmedAt + 1);
-    if (ev != null && ev.eventIdx - e.lastIdx > SmcParams.eqMaxAge) continue;
-    add(ev);
+    // Titik-waktu: pada tiap candle j, level klaster hanya dari anggota yang sudah terkonfirmasi sebelum j (m + k < j). Pivot yang
+    // bergabung SESUDAH kejadian tidak mengubah level maupun identitas kejadian (id dari anggota pertama).
+    var cnt = 0;
+    var lv = 0.0;
+    for (var j = e.members[1] + e.k + 1; j < n; j++) {
+      while (cnt < e.members.length && e.members[cnt] + e.k < j) {
+        final v = e.high ? d[e.members[cnt]].h : d[e.members[cnt]].l;
+        lv = cnt == 0 ? v : (e.high ? math.max(lv, v) : math.min(lv, v));
+        cnt++;
+      }
+      if (cnt < 2) continue;
+      if (e.high ? d[j].h > lv : d[j].l < lv) {
+        if (j - e.members[cnt - 1] <= SmcParams.eqMaxAge) {
+          add(_liqEvent(d, 'eq', e.high ? 'EQH' : 'EQL', e.high, lv, e.members[cnt - 1], e.firstIdx, scanFrom: j, validFrom: j));
+        }
+        break; // breach pertama = satu-satunya kejadian klaster ini
+      }
+    }
   }
   for (final p in pivH) {
     if (inEq.contains('true$p')) continue;
-    add(_liqEvent(d, 'swing', 'SWH', true, d[p].h, p, scanFrom: p + 1, validFrom: p + 1));
+    add(_liqEvent(d, 'swing', 'SWH', true, d[p].h, p, p, scanFrom: p + 1, validFrom: p + 1));
   }
   for (final p in pivL) {
     if (inEq.contains('false$p')) continue;
-    add(_liqEvent(d, 'swing', 'SWL', false, d[p].l, p, scanFrom: p + 1, validFrom: p + 1));
+    add(_liqEvent(d, 'swing', 'SWL', false, d[p].l, p, p, scanFrom: p + 1, validFrom: p + 1));
   }
   for (final lv in lvls) {
-    add(_liqEvent(d, 'lvl', lv.tag, lv.high, lv.p, lv.from, scanFrom: lv.from, validFrom: lv.from));
+    add(_liqEvent(d, 'lvl', lv.tag, lv.high, lv.p, lv.from, lv.from, scanFrom: lv.from, validFrom: lv.from));
   }
   out.sort((a, b) {
     final c = a.eventIdx.compareTo(b.eventIdx);
