@@ -1235,4 +1235,177 @@ void main() {
       expect(closedOnly(done, '15m', 'XAUUSD').length, done.length);
     });
   });
+
+  group('Tahap 2B – CHoCH vs MSS (displacement sebagai metadata)', () {
+    final t0 = DateTime.utc(2026, 1, 5);
+    List<Candle> mk(List<List<double>> r) =>
+        [for (var i = 0; i < r.length; i++) Candle(t0.add(Duration(minutes: 15 * i)), r[i][0], r[i][1], r[i][2], r[i][3], 1)];
+    List<List<double>> flat(int n, [double p = 100]) => [for (var i = 0; i < n; i++) [p, p + 0.5, p - 0.5, p]];
+    List<List<double>> mir(List<List<double>> r) => [for (final c in r) [200 - c[0], 200 - c[2], 200 - c[1], 200 - c[3]]];
+    // INIT bullish (idx 74) -> pivot low 102 (idx 91) -> candle break [brk] idx 95 -> [next] idx 96
+    List<List<double>> cho(List<double> brk, List<double> next) => [
+          ...flat(70),
+          [100, 102, 99.8, 101],
+          ...flat(3),
+          [99.9, 103.5, 99.8, 103.2],
+          ...flat(16, 103),
+          [103, 103.5, 102, 102.5],
+          ...flat(3, 103),
+          brk,
+          next,
+          ...flat(3, 101.5),
+        ];
+    const noFvg = [101.0, 102.6, 100.8, 101.2]; // high >= low candle sebelum break (102.5): tidak ada gap
+    SmcBreak last(List<List<double>> r) => analyzeSmc(mk(r))!.breaks.last;
+    double atrBefore(List<Candle> d, int i) {
+      var s = 0.0;
+      for (var j = i - 14; j < i; j++) {
+        s += math.max(d[j].h - d[j].l, math.max((d[j].h - d[j - 1].c).abs(), (d[j].l - d[j - 1].c).abs()));
+      }
+      return s / 14;
+    }
+
+    test('MSS bearish: ATR dan body/range terpenuhi, FVG tidak; metadata tiap kriteria terpisah', () {
+      final d = mk(cho([103, 103.1, 100.0, 100.2], noFvg));
+      final b = analyzeSmc(d)!.breaks.last;
+      expect(b.kind, BreakKind.choch);
+      expect(b.to, 95);
+      expect(b.dispBodyAtr, isTrue);
+      expect(b.dispRatio, isTrue);
+      expect(b.dirOk, isTrue);
+      expect(b.dispFvg, isFalse);
+      expect(b.displacement, isTrue);
+      expect(b.isMss, isTrue);
+      expect(b.typeName, 'MSS');
+      expect(b.label, 'MSS'); // label UI lama tidak berubah
+      expect(b.dispWhy, contains('FVG ✗'));
+    });
+    test('ATR dihitung dari 14 candle SEBELUM break candle (tidak memasukkan break candle)', () {
+      final d = mk(cho([103, 103.1, 100.0, 100.2], noFvg));
+      final b = analyzeSmc(d)!.breaks.last;
+      expect(b.atrPrev, closeTo(atrBefore(d, 95), 1e-9));
+      // bila break candle ikut dihitung, ATR akan lebih besar: membuktikan ia memang dikeluarkan
+      var incl = 0.0;
+      for (var j = 95 - 13; j <= 95; j++) {
+        incl += math.max(d[j].h - d[j].l, math.max((d[j].h - d[j - 1].c).abs(), (d[j].l - d[j - 1].c).abs()));
+      }
+      expect(b.atrPrev, lessThan(incl / 14));
+      expect(b.bodyAtr, closeTo(2.8 / b.atrPrev, 1e-9));
+      expect(b.bodyRatio, closeTo(2.8 / 3.1, 1e-9));
+    });
+    test('MSS bullish (cermin)', () {
+      final b = last(mir(cho([103, 103.1, 100.0, 100.2], noFvg)));
+      expect(b.bull, isTrue);
+      expect(b.kind, BreakKind.choch);
+      expect(b.isMss, isTrue);
+      expect(b.dirOk, isTrue);
+    });
+    test('body besar dengan wick panjang (ATR ✓, body/range ✗): CHoCH biasa', () {
+      final b = last(cho([102.9, 106, 100.0, 101.0], noFvg));
+      expect(b.dispBodyAtr, isTrue);
+      expect(b.dispRatio, isFalse);
+      expect(b.isMss, isFalse);
+      expect(b.typeName, 'CHoCH');
+    });
+    test('ATR terpenuhi, body/range sedikit di bawah 0,6: CHoCH biasa; parameter eksperimen dapat diubah', () {
+      final r = cho([102.9, 103.0, 99.8, 101.0], noFvg); // body 1,9 / range 3,2 = 0,59375
+      final b = last(r);
+      expect(b.dispBodyAtr, isTrue);
+      expect(b.dispRatio, isFalse);
+      expect(b.isMss, isFalse);
+      final keep = SmcParams.mssBodyRatio;
+      try {
+        SmcParams.mssBodyRatio = 0.55;
+        expect(last(r).isMss, isTrue);
+      } finally {
+        SmcParams.mssBodyRatio = keep;
+      }
+    });
+    test('body/range terpenuhi tetapi ATR tidak: CHoCH biasa', () {
+      final b = last(cho([102.5, 102.6, 101.6, 101.8], [101.8, 102.6, 101.7, 101.9]));
+      expect(b.dispRatio, isTrue);
+      expect(b.dispBodyAtr, isFalse);
+      expect(b.dispFvg, isFalse);
+      expect(b.isMss, isFalse);
+    });
+    test('FVG terbentuk tetapi ATR/ratio tidak: tetap MSS lewat kriteria FVG saja', () {
+      final b = last(cho([102.4, 102.5, 101.5, 101.9], [101.0, 101.2, 100.5, 101.0]));
+      expect(b.dispBodyAtr, isFalse);
+      expect(b.dispRatio, isFalse);
+      expect(b.dispFvg, isTrue);
+      expect(b.isMss, isTrue);
+    });
+    test('hanya salah satu kriteria dan tanpa FVG: bukan MSS (CHoCH biasa)', () {
+      final b = last(cho([102.4, 102.5, 101.5, 101.9], [101.9, 102.6, 101.5, 101.9]));
+      expect(b.dispBodyAtr, isFalse);
+      expect(b.dispRatio, isFalse);
+      expect(b.dispFvg, isFalse);
+      expect(b.isMss, isFalse);
+      expect(b.kind, BreakKind.choch);
+      expect(b.typeName, 'CHoCH');
+    });
+    test('body berlawanan arah break: displacement ATR/ratio tidak sah', () {
+      final b = last(cho([99.0, 101.9, 98.9, 101.0], noFvg)); // break turun tetapi body bullish
+      expect(b.dispBodyAtr, isTrue);
+      expect(b.dispRatio, isTrue);
+      expect(b.dirOk, isFalse);
+      expect(b.isMss, isFalse);
+    });
+    test('BOS dan INIT dengan displacement kuat tetap BOS/INIT, bukan MSS', () {
+      final d = mk(cho([103, 103.1, 100.0, 100.2], noFvg));
+      final init = analyzeSmc(d)!.breaks.first;
+      expect(init.kind, BreakKind.init); // break pertama setelah kondisi sideways
+      expect(init.displacement, isTrue);
+      expect(init.isMss, isFalse);
+      expect(init.typeName, 'INIT');
+      // BOS searah dengan candle displacement
+      final r = <List<double>>[
+        ...flat(70),
+        [100, 102, 99.8, 101],
+        ...flat(3),
+        [99.9, 103.5, 99.8, 103.2],
+        ...flat(3, 103),
+        [103, 104, 102.8, 103.5],
+        ...flat(3, 103),
+        [103.2, 105.2, 103.1, 105],
+        ...flat(3, 105),
+      ];
+      final bos = analyzeSmc(mk(r))!.breaks.last;
+      expect(bos.kind, BreakKind.bos);
+      expect(bos.displacement, isTrue);
+      expect(bos.isMss, isFalse);
+      expect(bos.typeName, 'BOS');
+    });
+    test('candle sesudah break belum ada: FVG menunggu; klasifikasi hanya berubah setelah candle berikut SELESAI', () {
+      final full = cho([102.4, 102.5, 101.5, 101.9], [101.0, 101.2, 100.5, 101.0]);
+      final pend = analyzeSmc(mk(full.sublist(0, 96)))!.breaks.last; // break candle = candle terakhir
+      expect(pend.to, 95);
+      expect(pend.fvgPending, isTrue);
+      expect(pend.dispFvg, isFalse);
+      expect(pend.isMss, isFalse);
+      expect(pend.dispWhy, contains('menunggu'));
+      final done = analyzeSmc(mk(full.sublist(0, 97)))!.breaks.last;
+      expect(done.fvgPending, isFalse);
+      expect(done.isMss, isTrue);
+    });
+    test('candle break yang belum selesai dibuang closedOnly: tidak ada CHoCH/MSS dari candle berjalan', () {
+      final r = cho([103, 103.1, 100.0, 100.2], noFvg).sublist(0, 95); // sampai sebelum break
+      final base = mk(r);
+      final now = DateTime.now().toUtc();
+      final forming = [...base, Candle(now.subtract(const Duration(minutes: 1)), 103, 103.1, 100.0, 100.2, 1)];
+      final cut = closedOnly(forming, '15m', 'XAUUSD');
+      expect(cut.length, base.length);
+      expect(analyzeSmc(cut)!.breaks.where((b) => b.kind == BreakKind.choch), isEmpty);
+      expect(analyzeSmc(forming)!.breaks.where((b) => b.kind == BreakKind.choch), isNotEmpty); // repaint yang dicegah
+    });
+    test('tanpa regresi: bendera lama (choch/bull/level) tidak berubah oleh klasifikasi baru', () {
+      for (var seed = 1; seed <= 12; seed++) {
+        for (final b in analyzeSmc(walk(350, seed: seed, vol: 1 + (seed % 3) * 0.5))!.breaks) {
+          expect(b.label, b.choch ? 'MSS' : 'BOS');
+          if (b.isMss) expect(b.choch, isTrue);
+          if (b.kind != BreakKind.choch) expect(b.isMss, isFalse);
+        }
+      }
+    });
+  });
 }

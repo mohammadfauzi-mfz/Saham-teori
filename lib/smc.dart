@@ -16,6 +16,9 @@ class SmcParams {
   static double partialDepth = 0.5; // kedalaman harga di dalam zona untuk status PARTIAL
   static double fvgBodyRatio = 0.5; // FVG berkualitas: body/range candle tengah minimal
   static double fvgBodyAtr = 0.8; // FVG berkualitas: body candle tengah minimal x ATR(14)
+  static double mssBodyAtr = 1.0; // displacement MSS: body break candle >= x ATR(14) dari candle SEBELUM break
+  static double mssBodyRatio = 0.6; // displacement MSS: body/range break candle minimal
+  static double mssFvgGap = 0.15; // displacement MSS: gap FVG minimal x rata-rata range 100 candle sebelum break
   static int ifvgMaxAge = 120; // umur IFVG (candle sejak inversi) sebelum EXPIRED
 }
 
@@ -63,6 +66,20 @@ class SmcBreak {
   final double closeP; // close candle penembus
   final int pivotConfirmedAt; // candle saat pivot yang ditembus sah (pivot + k candle kanan)
   SmcBreak(this.from, this.to, this.p, this.bull, this.choch, {this.prevTrend = 0, this.closeP = 0, this.pivotConfirmedAt = -1});
+  // ---- displacement (Tahap 2B): HANYA metadata eksperimen; tidak memengaruhi skor/gerbang/keputusan ----
+  double atrPrev = 0, bodyAtr = 0, bodyRatio = 0; // ATR(14) dari candle sebelum break, body/ATR, body/range
+  bool dirOk = false; // body break candle searah break
+  bool dispBodyAtr = false; // body >= mssBodyAtr x ATR(14)
+  bool dispRatio = false; // body/range >= mssBodyRatio
+  bool dispFvg = false; // break candle (sebagai candle tengah) meninggalkan FVG searah
+  bool fvgPending = false; // candle sesudah break belum ada: kriteria FVG belum dapat dinilai
+  String dispWhy = '';
+  /// Displacement = (body searah, >= ATR, dan body/range cukup) ATAU break candle menghasilkan FVG searah.
+  bool get displacement => (dirOk && dispBodyAtr && dispRatio) || dispFvg;
+  /// MSS = CHoCH yang memenuhi kriteria displacement. (Label UI tetap memakai bendera choch lama.)
+  bool get isMss => kind == BreakKind.choch && displacement;
+  /// 'INIT' | 'BOS' | 'CHoCH' | 'MSS'
+  String get typeName => kind == BreakKind.init ? 'INIT' : (kind == BreakKind.bos ? 'BOS' : (isMss ? 'MSS' : 'CHoCH'));
   int get pivotIdx => from;
   int get breakIdx => to;
   BreakKind get kind => prevTrend == 0 ? BreakKind.init : (choch ? BreakKind.choch : BreakKind.bos);
@@ -253,6 +270,10 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false, int? force, double
           ..why = 'candle bullish terakhir sebelum BOS bearish di $i');
       }
     }
+  }
+
+  for (final b in breaks) {
+    _evalDisp(d, b);
   }
 
   // Order Block yang belum INVALIDATED (close belum menembus sisi jauh); status dihitung satu pintu oleh applyZoneStatus
@@ -642,6 +663,33 @@ void applyZoneStatus(List<Candle> d, SmcZone z) {
   z.firstTouchPrice = fp;
   z.wickOnly = !closeIn;
   z.depth = depth;
+}
+
+/// Menilai kriteria displacement pada candle break [b] (metadata eksperimen). ATR(14) dihitung dari candle SEBELUM break.
+void _evalDisp(List<Candle> d, SmcBreak b) {
+  final i = b.to, n = d.length;
+  final m = d[i];
+  final rg = m.h - m.l, body = (m.c - m.o).abs();
+  b.atrPrev = _atrAt(d, i - 1);
+  b.bodyAtr = b.atrPrev > 0 ? body / b.atrPrev : 0;
+  b.bodyRatio = rg > 0 ? body / rg : 0;
+  b.dirOk = b.bull ? m.c > m.o : m.c < m.o;
+  b.dispBodyAtr = b.atrPrev > 0 && b.bodyAtr >= SmcParams.mssBodyAtr;
+  b.dispRatio = rg > 0 && b.bodyRatio >= SmcParams.mssBodyRatio;
+  if (i + 1 < n && i >= 1) {
+    final i0 = math.max(0, i - 100);
+    var rs = 0.0;
+    for (var j = i0; j < i; j++) {
+      rs += d[j].h - d[j].l;
+    }
+    final minGap = SmcParams.mssFvgGap * rs / (i - i0);
+    b.dispFvg = b.bull ? d[i + 1].l - d[i - 1].h > minGap : d[i - 1].l - d[i + 1].h > minGap;
+  } else {
+    b.fvgPending = true;
+  }
+  String yn(bool v) => v ? '✓' : '✗';
+  b.dispWhy = 'body/ATR ${b.bodyAtr.toStringAsFixed(2)} ${yn(b.dispBodyAtr)}, body/range ${b.bodyRatio.toStringAsFixed(2)} ${yn(b.dispRatio)}, '
+      'searah ${yn(b.dirOk)}, FVG ${b.fvgPending ? 'menunggu candle berikut' : yn(b.dispFvg)}';
 }
 
 /// ATR(14) titik-waktu (14 candle yang berakhir di [e]).
