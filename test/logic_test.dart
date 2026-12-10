@@ -1981,14 +1981,19 @@ void main() {
       expect(r.single.reversalBull, true);
     });
 
-    test('breach EQ sebelum klaster terkonfirmasi (<= confirmedAt) tidak menghasilkan kejadian', () {
+    test('breach sebelum klaster dikenal (< confirmedAt): dicatat sekali sebagai sweep swing, bukan kejadian EQ (tanpa hitung ganda)', () {
       final d = bars(70);
       put(d, 10, h: 101.0);
       put(d, 25, h: 100.95);
       put(d, 27, h: 101.3, c: 100.2); // sebelum confirmedAt = 28
       final eqs = buildEqLevels(d, [10, 25], true, 3);
       expect(eqs.length, 1);
-      expect(buildLiqEvents(d, 3, [10, 25], const [], eqs, const []), isEmpty);
+      final r = buildLiqEvents(d, 3, [10, 25], const [], eqs, const []);
+      expect(r.length, 1);
+      expect(r.single.source, 'swing');
+      expect(r.single.level, 101.0); // level terluar
+      expect(r.single.eventIdx, 27);
+      expect(r.single.merged, isEmpty); // pivot 25 (100,95) belum terkonfirmasi saat candle 27 (25+3=28): tidak dipakai
     });
 
     test('eqMaxAge: klaster tua kedaluwarsa (tetap di riwayat, bukan likuiditas aktif, tanpa kejadian)', () {
@@ -2040,6 +2045,10 @@ void main() {
           expect(e.confirmedAt, lessThanOrEqualTo(d.length - 1));
           expect(e.eventIdx, greaterThanOrEqualTo(d.length - SmcParams.sweepLookback));
           expect(e.wickDepth, greaterThan(0));
+          if (e.source != 'lvl') {
+            // tidak ada look-ahead: pivot terakhir yang dipakai sudah terkonfirmasi saat kejadian
+            expect(e.levelIdx + (seed.isEven ? 3 : 2), lessThanOrEqualTo(e.eventIdx), reason: 'seed $seed ${e.id}');
+          }
           if (e.kind == LiqKind.fast) {
             expect(e.confirmedAt, e.eventIdx);
             expect(e.closeDist, greaterThan(0));
@@ -2055,7 +2064,7 @@ void main() {
       }
     });
 
-    test('tanpa backdating pada data acak: kejadian swing fast/slow yang sudah terkonfirmasi di potongan data tidak berubah di data penuh', () {
+    test('tanpa backdating pada data acak: sweep yang sudah terkonfirmasi di potongan data identik (id, indeks, jenis, level) di data penuh', () {
       var checked = 0;
       for (var seed = 1; seed <= 30; seed++) {
         final d = walk(260, seed: seed, vol: 1 + (seed % 3) * 0.4);
@@ -2063,18 +2072,22 @@ void main() {
         for (final m in [200, 230, 250]) {
           final pre = analyzeSmc(d.sublist(0, m + 1))!;
           final pm = {for (final e in pre.liqEvents) e.id: e};
-          for (final f in full.liqEvents.where((e) => e.source == 'swing' && e.isSweep && e.confirmedAt <= m && e.eventIdx >= m - SmcParams.sweepLookback)) {
+          for (final f in full.liqEvents.where((e) => e.isSweep && e.confirmedAt <= m && e.eventIdx >= m - SmcParams.sweepLookback)) {
             final e = pm[f.id];
             expect(e, isNotNull, reason: 'seed $seed m $m ${f.id}');
-            expect(e!.kind, f.kind);
-            expect(e.eventIdx, f.eventIdx);
-            expect(e.confirmedAt, f.confirmedAt);
+            expect(e!.eventIdx, f.eventIdx);
+            final lvl = f.source == 'lvl' || e.source == 'lvl' || f.merged.any((x) => x.startsWith('lvl')) || e.merged.any((x) => x.startsWith('lvl'));
+            if (!lvl) {
+              expect(e.kind, f.kind);
+              expect(e.confirmedAt, f.confirmedAt);
+              expect(e.level, f.level);
+            }
             checked++;
           }
           final fm = {for (final e in full.liqEvents) e.id: e};
-          for (final e in pre.liqEvents.where((e) => e.source == 'swing' && !e.isSweep && !e.slowOpen)) {
+          for (final e in pre.liqEvents.where((e) => !e.isSweep && !e.slowOpen && e.source != 'lvl')) {
             final f = fm[e.id];
-            if (f != null) expect(f.kind, LiqKind.breakout, reason: 'seed $seed m $m ${e.id}');
+            if (f != null && f.source != 'lvl') expect(f.kind, LiqKind.breakout, reason: 'seed $seed m $m ${e.id}');
           }
         }
       }
@@ -2119,7 +2132,7 @@ void main() {
       expect(evFull.single.confirmedT, d[40].t);
     });
 
-    test('A2. id tidak memuat indeks: dua jalur (EQ dan swing) pada candle yang sama punya id berbeda tetapi masing-masing stabil', () {
+    test('A2. id = waktu candle breach: EQ dan swing yang disapu candle yang sama menjadi satu kejadian (level terluar)', () {
       final d = bars(200);
       put(d, 40, h: 101.0);
       put(d, 55, h: 101.0);
@@ -2127,12 +2140,12 @@ void main() {
       put(d, 160, h: 101.4, c: 100.2);
       final eqs = buildEqLevels(d, [40, 55], true, 3);
       final r = buildLiqEvents(d, 3, [40, 55, 90], const [], eqs, const []);
-      expect(r.length, 2);
-      expect(r.map((e) => e.source).toSet(), {'eq', 'swing'});
-      expect(r.map((e) => e.id).toSet().length, 2);
-      for (final e in r) {
-        expect(e.id.contains(':${e.anchorT.toUtc().millisecondsSinceEpoch}:'), true);
-      }
+      expect(r.length, 1); // satu candle + satu sisi = satu kejadian
+      expect(r.single.source, 'eq'); // level terluar 101,0 (EQH) vs swing 100,8
+      expect(r.single.level, 101.0);
+      expect(r.single.merged, ['swing:SWH']);
+      expect(r.single.id, 'LIQ:${d[160].t.toUtc().millisecondsSinceEpoch}:H');
+      expect(r.single.anchorT, d[40].t);
     });
 
     test('B. pergeseran jendela: buang 20 candle awal -> kejadian historis tetap dikenali lewat id waktu (indeks bergeser)', () {
@@ -2178,6 +2191,105 @@ void main() {
         }
       }
       expect(checked, greaterThan(0));
+    });
+  });
+
+  group('Tahap 3B – anchor terbuang dan look-ahead', () {
+    List<Candle> bars(int n) {
+      final t0 = DateTime.utc(2026, 1, 1);
+      return [for (var i = 0; i < n; i++) Candle(t0.add(Duration(minutes: 5 * i)), 100, 100.5, 99.5, 100, 100)];
+    }
+
+    void put(List<Candle> d, int i, {double? h, double? l, double? c}) =>
+        d[i] = Candle(d[i].t, d[i].o, h ?? d[i].h, l ?? d[i].l, c ?? d[i].c, d[i].v);
+
+    List<LiqEvent> run(List<Candle> d, List<int> ph, List<int> pl) => buildLiqEvents(
+        d, 3, ph, pl, [...buildEqLevels(d, ph, true, 3), ...buildEqLevels(d, pl, false, 3)], const []);
+
+    test('anchor klaster (anggota pertama, level tertinggi) terbuang dari jendela: kejadian sama, bukan kejadian baru', () {
+      final d = bars(200);
+      put(d, 40, h: 101.0);
+      put(d, 55, h: 100.95);
+      put(d, 70, h: 100.97);
+      put(d, 160, h: 101.4, c: 100.2);
+      final a = run(d, [40, 55, 70], const []).single;
+      expect(a.source, 'eq');
+      expect(a.anchorT, d[40].t);
+      const cut = 45; // candle idx 40 (anchor) ikut terbuang
+      final d2 = d.sublist(cut);
+      final b = run(d2, [55 - cut, 70 - cut], const []).single;
+      expect(b.id, a.id);
+      expect(b.eventT, a.eventT);
+      expect(b.kind, a.kind);
+      expect(b.eventIdx, a.eventIdx - cut);
+      expect(b.anchorT, d[55].t); // anchor bergeser (metadata), identitas tidak
+      expect(b.level, 100.97); // level mengikuti anggota yang tersisa (metadata, bukan identitas)
+    });
+
+    test('klaster dua anggota kehilangan anchor: tinggal satu pivot, kejadian yang sama muncul sebagai swing dengan id yang sama', () {
+      final d = bars(200);
+      put(d, 40, h: 101.0);
+      put(d, 55, h: 101.0);
+      put(d, 160, h: 101.4, c: 100.2);
+      final a = run(d, [40, 55], const []).single;
+      expect(a.source, 'eq');
+      const cut = 45;
+      final b = run(d.sublist(cut), [55 - cut], const []).single;
+      expect(b.source, 'swing'); // klaster hilang; label sumber berubah
+      expect(b.id, a.id); // tetapi identitas kejadian sama -> tidak dihitung kejadian baru
+      expect(b.eventT, a.eventT);
+    });
+
+    test('look-ahead: pivot idx 100 (terkonfirmasi 103) tidak dipakai untuk sweep di idx 101 dan 102; sweep di 103 memakai klaster', () {
+      for (final s in [101, 102, 103, 104]) {
+        final d = bars(130);
+        put(d, 40, h: 101.0);
+        put(d, 100, h: 100.9);
+        put(d, s, h: 101.4, c: 100.2);
+        final eqs = buildEqLevels(d, [40, 100], true, 3);
+        expect(eqs.single.confirmedAt, 103);
+        final r = buildLiqEvents(d, 3, [40, 100], const [], eqs, const []);
+        expect(r.length, 1, reason: 's=$s');
+        final e = r.single;
+        expect(e.eventIdx, s);
+        expect(e.levelIdx + 3, lessThanOrEqualTo(e.eventIdx)); // pivot terakhir yang dipakai sudah terkonfirmasi
+        if (s < 103) {
+          expect(e.source, 'swing', reason: 's=$s');
+          expect(e.levelIdx, 40);
+          expect(e.level, 101.0);
+          expect(e.merged, isEmpty); // pivot 100 tidak ikut disapu secara resmi (belum terkonfirmasi)
+        } else {
+          expect(e.source, 'eq', reason: 's=$s');
+          expect(e.levelIdx, 100);
+          expect(e.level, 101.0);
+        }
+        // prefix (hanya data dan pivot yang sudah ada saat kejadian) memberi hasil yang sama
+        final pre = d.sublist(0, s + 1);
+        final ph = [40, if (s >= 103) 100];
+        final preEv = buildLiqEvents(pre, 3, ph, const [], buildEqLevels(pre, ph, true, 3), const []);
+        expect(preEv.length, 1, reason: 'prefix s=$s');
+        expect(preEv.single.id, e.id);
+        expect(preEv.single.level, e.level);
+        expect(preEv.single.source, e.source);
+        expect(preEv.single.kind, e.kind);
+      }
+    });
+
+    test('eventT dan confirmedT dibedakan: slow = breach di eventT, close kembali di confirmedT', () {
+      final d = bars(80);
+      put(d, 10, h: 101.0);
+      put(d, 50, h: 101.4, c: 101.2);
+      put(d, 51, h: 101.3, c: 100.8);
+      final e = run(d, [10], const []).single;
+      expect(e.kind, LiqKind.slow);
+      expect(e.eventT, d[50].t);
+      expect(e.confirmedT, d[51].t);
+      expect(e.confirmedT.isAfter(e.eventT), true);
+      final f = (d..[50] = Candle(d[50].t, 100, 101.4, 99.5, 100.2, 100));
+      final fast = run(f, [10], const []).single;
+      expect(fast.kind, LiqKind.fast);
+      expect(fast.confirmedT, fast.eventT);
+      expect(fast.id, e.id); // jenis berubah (breakout->slow/fast) tetapi identitas = candle breach, sama
     });
   });
 

@@ -205,10 +205,12 @@ enum LiqKind { fast, slow, breakout }
 /// Satu kejadian per level: identitas [id] = sumber:tag:indeks-level:arah. Hanya BREACH PERTAMA sebuah level yang dicatat;
 /// candle berikutnya yang melewati level yang sama tidak membuat kejadian baru. Metadata saja (bukan skor/keputusan).
 class LiqEvent {
-  /// Identitas stabil berbasis WAKTU candle jangkar (bukan indeks): sumber:tag:ms-epoch-UTC-jangkar:arah. Jangkar: anggota PERTAMA klaster EQ
-  /// (tidak berubah saat pivot baru bergabung), candle pivot swing, atau candle awal level harian/pekan/Asia. Dipakai untuk menghapus duplikat sampel.
-  final String id, source, tag; // source: 'eq' | 'swing' | 'lvl'
-  final DateTime anchorT; // waktu candle jangkar
+  /// Identitas stabil berbasis WAKTU candle breach pertama (bukan indeks, bukan anggota klaster): 'LIQ:ms-epoch-UTC:arah'. Tidak bergantung pada
+  /// jendela data, pada anggota pertama klaster yang terbuang, maupun pada sumber level; satu candle yang menyapu beberapa level di sisi yang sama
+  /// = SATU kejadian (level terluar dipilih, sisanya di [merged]). Dipakai untuk menghapus duplikat sampel.
+  final String id, source, tag; // source: 'eq' | 'swing' | 'lvl' (level terluar yang disapu)
+  final List<String> merged = []; // 'sumber:tag' level lain yang disapu candle yang sama (tergabung ke kejadian ini)
+  final DateTime anchorT; // waktu candle jangkar level (metadata; dapat berubah bila candle awal terbuang dari jendela data)
   final DateTime eventT, confirmedT; // waktu candle breach pertama dan candle konfirmasi (metadata; id tidak bergantung indeks)
   final bool high; // true = likuiditas atas (high) yang disapu -> reversal turun
   final double level;
@@ -267,7 +269,7 @@ LiqEvent? _liqEvent(List<Candle> d, String source, String tag, bool high, double
   final wd = high ? exP - level : level - exP;
   final cd = high ? level - d[conf].c : d[conf].c - level;
   final slowOpen = kind == LiqKind.breakout && j + SmcParams.sweepSlowMax > n - 1;
-  return LiqEvent('$source:$tag:${d[anchorIdx].t.toUtc().millisecondsSinceEpoch}:${high ? 'H' : 'L'}', d[anchorIdx].t, d[j].t, d[conf].t, source, tag, high, level, levelIdx, kind, j, conf, ex, exP, wd,
+  return LiqEvent('LIQ:${d[j].t.toUtc().millisecondsSinceEpoch}:${high ? 'H' : 'L'}', d[anchorIdx].t, d[j].t, d[conf].t, source, tag, high, level, levelIdx, kind, j, conf, ex, exP, wd,
       atrB > 0 ? wd / atrB : 0, cd, atrB > 0 ? cd / atrB : 0, atrB, slowOpen);
 }
 
@@ -280,47 +282,81 @@ List<LiqEvent> buildLiqEvents(List<Candle> d, int k, List<int> pivH, List<int> p
     if (e != null) out.add(e);
   }
 
-  final inEq = <String>{};
+  // Titik-waktu: informasi pada candle j hanya dari pivot yang sudah terkonfirmasi (indeks pivot + k <= j).
+  final cl = <String, EqLevel>{};
   for (final e in eqs) {
     for (final m in e.members) {
-      inEq.add('${e.high}$m');
+      cl['${e.high}$m'] = e;
     }
     if (e.expired) continue; // kedaluwarsa: riwayat saja
-    // Titik-waktu: pada tiap candle j, level klaster hanya dari anggota yang sudah terkonfirmasi sebelum j (m + k < j). Pivot yang
-    // bergabung SESUDAH kejadian tidak mengubah level maupun identitas kejadian (id dari anggota pertama).
+    // Level klaster pada candle j hanya dari anggota yang sudah terkonfirmasi (m + k <= j). Pivot yang bergabung SESUDAH kejadian tidak
+    // mengubah level maupun identitas kejadian. Bila level sudah ditembus wick setelah anggota terakhir yang diketahui dan sebelum klaster
+    // dikenal (mis. anggota pertama disapu sebelum anggota kedua terkonfirmasi), kejadiannya sudah dicatat sebagai swing: tidak dihitung lagi.
     var cnt = 0;
     var lv = 0.0;
-    for (var j = e.members[1] + e.k + 1; j < n; j++) {
-      while (cnt < e.members.length && e.members[cnt] + e.k < j) {
+    for (var j = e.members[1] + e.k; j < n; j++) {
+      while (cnt < e.members.length && e.members[cnt] + e.k <= j) {
         final v = e.high ? d[e.members[cnt]].h : d[e.members[cnt]].l;
         lv = cnt == 0 ? v : (e.high ? math.max(lv, v) : math.min(lv, v));
         cnt++;
       }
       if (cnt < 2) continue;
       if (e.high ? d[j].h > lv : d[j].l < lv) {
-        if (j - e.members[cnt - 1] <= SmcParams.eqMaxAge) {
-          add(_liqEvent(d, 'eq', e.high ? 'EQH' : 'EQL', e.high, lv, e.members[cnt - 1], e.firstIdx, scanFrom: j, validFrom: j));
+        final last = e.members[cnt - 1];
+        var swept = false;
+        for (var q = last + 1; q < j; q++) {
+          if (e.high ? d[q].h > lv : d[q].l < lv) {
+            swept = true;
+            break;
+          }
+        }
+        if (!swept && j - last <= SmcParams.eqMaxAge) {
+          add(_liqEvent(d, 'eq', e.high ? 'EQH' : 'EQL', e.high, lv, last, e.firstIdx, scanFrom: j, validFrom: j));
         }
         break; // breach pertama = satu-satunya kejadian klaster ini
       }
     }
   }
+  // Pivot swing: hanya dipakai bila sudah terkonfirmasi saat breach (validFrom = p + k). Pivot anggota klaster dihitung sebagai swing
+  // bila breach pertamanya terjadi SEBELUM klaster dikenal (anggota kedua belum terkonfirmasi); sesudahnya klaster yang menanganinya.
+  void swing(int p, bool high) {
+    final ev = _liqEvent(d, 'swing', high ? 'SWH' : 'SWL', high, high ? d[p].h : d[p].l, p, p, scanFrom: p + 1, validFrom: p + k);
+    if (ev == null) return;
+    final c = cl['$high$p'];
+    if (c != null && !c.expired && ev.eventIdx >= c.members[1] + c.k) return;
+    add(ev);
+  }
+
   for (final p in pivH) {
-    if (inEq.contains('true$p')) continue;
-    add(_liqEvent(d, 'swing', 'SWH', true, d[p].h, p, p, scanFrom: p + 1, validFrom: p + 1));
+    swing(p, true);
   }
   for (final p in pivL) {
-    if (inEq.contains('false$p')) continue;
-    add(_liqEvent(d, 'swing', 'SWL', false, d[p].l, p, p, scanFrom: p + 1, validFrom: p + 1));
+    swing(p, false);
   }
   for (final lv in lvls) {
     add(_liqEvent(d, 'lvl', lv.tag, lv.high, lv.p, lv.from, lv.from, scanFrom: lv.from, validFrom: lv.from));
   }
-  out.sort((a, b) {
-    final c = a.eventIdx.compareTo(b.eventIdx);
-    return c != 0 ? c : a.id.compareTo(b.id);
-  });
-  return out;
+  // Satu candle + satu sisi = satu kejadian: pilih level terluar (EQH/swing high tertinggi, EQL/swing low terendah); seri -> eq, swing, lvl.
+  int rank(LiqEvent e) => e.source == 'eq' ? 0 : (e.source == 'swing' ? 1 : 2);
+  final byId = <String, LiqEvent>{};
+  for (final e in out) {
+    final o = byId[e.id];
+    if (o == null) {
+      byId[e.id] = e;
+      continue;
+    }
+    final outer = e.high ? e.level > o.level : e.level < o.level;
+    final tie = e.level == o.level && rank(e) < rank(o);
+    final w = (outer || tie) ? e : o, l = (outer || tie) ? o : e;
+    w.merged.addAll([...l.merged, '${l.source}:${l.tag}']);
+    byId[e.id] = w;
+  }
+  final res = byId.values.toList()
+    ..sort((a, b) {
+      final c = a.eventIdx.compareTo(b.eventIdx);
+      return c != 0 ? c : a.id.compareTo(b.id);
+    });
+  return res;
 }
 
 /// Level harian/pekan/sesi Asia sebagai likuiditas (PDH/PDL, PWH/PWL, AsH/AsL).
