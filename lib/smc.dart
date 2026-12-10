@@ -282,20 +282,22 @@ List<LiqEvent> buildLiqEvents(List<Candle> d, int k, List<int> pivH, List<int> p
     if (e != null) out.add(e);
   }
 
-  // Titik-waktu: informasi pada candle j hanya dari pivot yang sudah terkonfirmasi (indeks pivot + k <= j).
+  // Titik-waktu (aturan konservatif): pivot baru boleh dipakai mulai candle SESUDAH candle konfirmasinya (indeks pivot + k) selesai, yaitu
+  // untuk kejadian pada candle j dengan pivot + k + 1 <= j. Pivot fraktal sejati tidak pernah bisa ditembus dalam k candle kanannya, jadi
+  // aturan ini tidak kehilangan kejadian swing; ia hanya menghilangkan ambiguitas urutan wick vs konfirmasi pada candle konfirmasi.
   final cl = <String, EqLevel>{};
   for (final e in eqs) {
     for (final m in e.members) {
       cl['${e.high}$m'] = e;
     }
     if (e.expired) continue; // kedaluwarsa: riwayat saja
-    // Level klaster pada candle j hanya dari anggota yang sudah terkonfirmasi (m + k <= j). Pivot yang bergabung SESUDAH kejadian tidak
+    // Level klaster pada candle j hanya dari anggota yang sudah terkonfirmasi sebelum j (m + k < j). Pivot yang bergabung SESUDAH kejadian tidak
     // mengubah level maupun identitas kejadian. Bila level sudah ditembus wick setelah anggota terakhir yang diketahui dan sebelum klaster
     // dikenal (mis. anggota pertama disapu sebelum anggota kedua terkonfirmasi), kejadiannya sudah dicatat sebagai swing: tidak dihitung lagi.
     var cnt = 0;
     var lv = 0.0;
-    for (var j = e.members[1] + e.k; j < n; j++) {
-      while (cnt < e.members.length && e.members[cnt] + e.k <= j) {
+    for (var j = e.members[1] + e.k + 1; j < n; j++) {
+      while (cnt < e.members.length && e.members[cnt] + e.k < j) {
         final v = e.high ? d[e.members[cnt]].h : d[e.members[cnt]].l;
         lv = cnt == 0 ? v : (e.high ? math.max(lv, v) : math.min(lv, v));
         cnt++;
@@ -317,13 +319,13 @@ List<LiqEvent> buildLiqEvents(List<Candle> d, int k, List<int> pivH, List<int> p
       }
     }
   }
-  // Pivot swing: hanya dipakai bila sudah terkonfirmasi saat breach (validFrom = p + k). Pivot anggota klaster dihitung sebagai swing
+  // Pivot swing: hanya dipakai bila konfirmasinya sudah SELESAI sebelum candle breach (validFrom = p + k + 1). Pivot anggota klaster dihitung sebagai swing
   // bila breach pertamanya terjadi SEBELUM klaster dikenal (anggota kedua belum terkonfirmasi); sesudahnya klaster yang menanganinya.
   void swing(int p, bool high) {
-    final ev = _liqEvent(d, 'swing', high ? 'SWH' : 'SWL', high, high ? d[p].h : d[p].l, p, p, scanFrom: p + 1, validFrom: p + k);
+    final ev = _liqEvent(d, 'swing', high ? 'SWH' : 'SWL', high, high ? d[p].h : d[p].l, p, p, scanFrom: p + 1, validFrom: p + k + 1);
     if (ev == null) return;
     final c = cl['$high$p'];
-    if (c != null && !c.expired && ev.eventIdx >= c.members[1] + c.k) return;
+    if (c != null && !c.expired && ev.eventIdx >= c.members[1] + c.k + 1) return;
     add(ev);
   }
 

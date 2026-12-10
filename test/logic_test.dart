@@ -2047,7 +2047,7 @@ void main() {
           expect(e.wickDepth, greaterThan(0));
           if (e.source != 'lvl') {
             // tidak ada look-ahead: pivot terakhir yang dipakai sudah terkonfirmasi saat kejadian
-            expect(e.levelIdx + (seed.isEven ? 3 : 2), lessThanOrEqualTo(e.eventIdx), reason: 'seed $seed ${e.id}');
+            expect(e.levelIdx + (seed.isEven ? 3 : 2), lessThan(e.eventIdx), reason: 'seed $seed ${e.id}');
           }
           if (e.kind == LiqKind.fast) {
             expect(e.confirmedAt, e.eventIdx);
@@ -2240,8 +2240,8 @@ void main() {
       expect(b.eventT, a.eventT);
     });
 
-    test('look-ahead: pivot idx 100 (terkonfirmasi 103) tidak dipakai untuk sweep di idx 101 dan 102; sweep di 103 memakai klaster', () {
-      for (final s in [101, 102, 103, 104]) {
+    test('batas konfirmasi: pivot idx 100 (k=3, terkonfirmasi saat candle 103 ditutup) dipakai mulai candle 104, bukan 103', () {
+      for (final s in [101, 102, 103, 104, 105]) {
         final d = bars(130);
         put(d, 40, h: 101.0);
         put(d, 100, h: 100.9);
@@ -2252,20 +2252,20 @@ void main() {
         expect(r.length, 1, reason: 's=$s');
         final e = r.single;
         expect(e.eventIdx, s);
-        expect(e.levelIdx + 3, lessThanOrEqualTo(e.eventIdx)); // pivot terakhir yang dipakai sudah terkonfirmasi
-        if (s < 103) {
-          expect(e.source, 'swing', reason: 's=$s');
+        expect(e.levelIdx + 3, lessThan(e.eventIdx)); // pivot terakhir yang dipakai sudah SELESAI dikonfirmasi sebelum candle kejadian
+        if (s <= 103) {
+          expect(e.source, 'swing', reason: 's=$s'); // pivot 100 belum boleh dipakai (102, 103)
           expect(e.levelIdx, 40);
           expect(e.level, 101.0);
-          expect(e.merged, isEmpty); // pivot 100 tidak ikut disapu secara resmi (belum terkonfirmasi)
+          expect(e.merged, isEmpty);
         } else {
-          expect(e.source, 'eq', reason: 's=$s');
+          expect(e.source, 'eq', reason: 's=$s'); // 104: boleh
           expect(e.levelIdx, 100);
           expect(e.level, 101.0);
         }
-        // prefix (hanya data dan pivot yang sudah ada saat kejadian) memberi hasil yang sama
+        // prefix: hanya data dan pivot yang sudah ada pada candle kejadian
         final pre = d.sublist(0, s + 1);
-        final ph = [40, if (s >= 103) 100];
+        final ph = [40, if (s >= 104) 100];
         final preEv = buildLiqEvents(pre, 3, ph, const [], buildEqLevels(pre, ph, true, 3), const []);
         expect(preEv.length, 1, reason: 'prefix s=$s');
         expect(preEv.single.id, e.id);
@@ -2273,6 +2273,34 @@ void main() {
         expect(preEv.single.source, e.source);
         expect(preEv.single.kind, e.kind);
       }
+    });
+
+    test('tidak ada kejadian ganda saat sumber berubah swing -> EQ: sweep di 103 lalu wick lagi di 110 tetap satu kejadian (id candle 103)', () {
+      final d = bars(130);
+      put(d, 40, h: 101.0);
+      put(d, 100, h: 100.9);
+      put(d, 103, h: 101.4, c: 100.2);
+      put(d, 110, h: 101.3, c: 100.2); // klaster sudah dikenal, tetapi levelnya sudah disapu di 103
+      final eqs = buildEqLevels(d, [40, 100], true, 3);
+      final r = buildLiqEvents(d, 3, [40, 100], const [], eqs, const []);
+      expect(r.length, 1);
+      expect(r.single.eventIdx, 103);
+      expect(r.single.source, 'swing');
+      // prefix sampai 103 memberi id yang sama
+      final pre = d.sublist(0, 104);
+      final p0 = buildLiqEvents(pre, 3, [40], const [], buildEqLevels(pre, [40], true, 3), const []);
+      expect(p0.single.id, r.single.id);
+      // sweep di 104 (klaster sudah boleh dipakai) lalu wick di 110: tetap satu kejadian, sumber eq
+      final d2 = bars(130);
+      put(d2, 40, h: 101.0);
+      put(d2, 100, h: 100.9);
+      put(d2, 104, h: 101.4, c: 100.2);
+      put(d2, 110, h: 101.3, c: 100.2);
+      final eq2 = buildEqLevels(d2, [40, 100], true, 3);
+      final r2 = buildLiqEvents(d2, 3, [40, 100], const [], eq2, const []);
+      expect(r2.length, 1);
+      expect(r2.single.eventIdx, 104);
+      expect(r2.single.source, 'eq');
     });
 
     test('eventT dan confirmedT dibedakan: slow = breach di eventT, close kembali di confirmedT', () {
