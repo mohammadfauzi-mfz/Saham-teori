@@ -1,4 +1,6 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:saham_teori/bollinger.dart';
@@ -16,6 +18,7 @@ import 'package:saham_teori/bollinger.dart';
 import 'package:saham_teori/near.dart';
 import 'package:saham_teori/rsidiv.dart';
 import 'package:saham_teori/liqsample.dart';
+import 'package:saham_teori/liqlog.dart';
 import 'package:saham_teori/smc.dart';
 import 'package:saham_teori/theories.dart' show f0;
 
@@ -3121,6 +3124,354 @@ void main() {
       expect(l.up, [null, null, null]);
     });
   });
+
+  group('Tahap 3C-2 – penyimpanan JSON sampel likuiditas (liqlog)', () {
+    late Directory tmp;
+    setUp(() => tmp = Directory.systemTemp.createTempSync('liqlog'));
+    tearDown(() {
+      try {
+        tmp.deleteSync(recursive: true);
+      } catch (_) {}
+    });
+
+    List<Candle> bars(int n) {
+      final t0 = DateTime.utc(2026, 1, 1);
+      return [for (var i = 0; i < n; i++) Candle(t0.add(Duration(minutes: 5 * i)), 100, 100.5, 99.5, 100, 100)];
+    }
+
+    void put(List<Candle> d, int i, {double? h, double? l, double? c}) =>
+        d[i] = Candle(d[i].t, d[i].o, h ?? d[i].h, l ?? d[i].l, c ?? d[i].c, d[i].v);
+
+    SmcBreak brk(int to, {required bool bull, bool fvg = false}) {
+      final b = SmcBreak(to - 5, to, 100, bull, true, prevTrend: 1);
+      if (fvg) {
+        b.dispFvg = true;
+        b.confirmedAt = to + 1;
+      }
+      return b;
+    }
+
+    List<Candle> dat(int breach, int n) {
+      final d = bars(n);
+      put(d, 10, h: 101.0);
+      put(d, breach, h: 101.4, c: 100.2);
+      return d;
+    }
+
+    // sampel pending: breach di idx [i], data berakhir 3 candle sesudahnya, tanpa break
+    LiqSample mk(int i, {String code = 'XAUUSD'}) {
+      final d = dat(i, i + 3);
+      final e = buildLiqEvents(d, 3, [10], const [], const [], const []).single;
+      return liqSampleFromEvent(code, '5m', e, d, const [])!;
+    }
+
+    LiqSample fin(LiqSample s) {
+      s.status = LiqStatus.confirmed;
+      s.kindDone = true;
+      s.confirmKind = 'choch';
+      s.confirmMs = s.eventMs + 300000;
+      s.classMs = s.eventMs + 600000;
+      s.outcomeDone = true;
+      s.backDone = true;
+      return s;
+    }
+
+    LiqLog lg({int maxFinal = 1000, int maxTotal = 5000, Future<void> Function()? br}) => LiqLog(tmp.path, maxFinal: maxFinal, maxTotal: maxTotal, beforeRename: br);
+
+    test('simpan lalu baca ulang: seluruh kolom sama; berkas JSON sah, satu sampel per baris, terurut', () async {
+      final a = mk(100), b = mk(60);
+      final w = await lg().upsert([a, b]);
+      expect(w.ok, true);
+      expect(w.added, 2);
+      final l = await lg().load();
+      expect(l.status, 'ok');
+      expect(l.samples.length, 2);
+      final byKey = {for (final s in l.samples) s.key: s};
+      expect(jsonEncode(byKey[a.key]!.toJson()), jsonEncode(a.toJson()));
+      expect(jsonEncode(byKey[b.key]!.toJson()), jsonEncode(b.toJson()));
+      final text = File(lg().mainPath).readAsStringSync();
+      final j = jsonDecode(text) as Map;
+      expect(j['liqlog'], 1);
+      expect(j['n'], 2);
+      final lines = text.split('\n');
+      expect(lines.length, 4); // header, 2 sampel, penutup
+      expect((j['samples'] as List).map((e) => e['ev']).toList(), [b.eventMs, a.eventMs]); // terurut waktu kejadian
+    });
+
+    test('ID sama tidak ganda: upsert berulang dan data cadangan yang sama idempoten', () async {
+      final a = mk(100);
+      for (var i = 0; i < 4; i++) {
+        await lg().upsert([a]);
+      }
+      final before = File(lg().mainPath).readAsStringSync().split('\n').sublist(1);
+      await lg().upsert([mk(100)]);
+      final l = await lg().load();
+      expect(l.samples.length, 1);
+      expect(File(lg().mainPath).readAsStringSync().split('\n').sublist(1), before);
+      // kode/TF berbeda = kunci berbeda
+      await lg().upsert([mk(100, code: 'EURUSD')]);
+      expect((await lg().load()).samples.length, 2);
+    });
+
+    test('metadata kejadian dan konteks tidak tertimpa walau sampel masuk berisi nilai lain', () async {
+      final a = mk(100);
+      await lg().upsert([a]);
+      final x = mk(100);
+      final j = x.toJson();
+      j['lvl'] = 999.0;
+      j['ctxE'] = {'ok': false};
+      j['seen'] = 1;
+      j['src'] = 'lain';
+      await lg().upsert([LiqSample.fromJson(j)!]);
+      final s = (await lg().load()).samples.single;
+      expect(s.level, a.level);
+      expect(s.seenMs, a.seenMs);
+      expect(s.source, a.source);
+      expect(jsonEncode(s.eventCtx.toJson()), jsonEncode(a.eventCtx.toJson()));
+    });
+
+    test('pending diperbarui oleh refresh (tanpa menjadi lost); final tidak berubah lagi', () async {
+      final d = dat(100, 200);
+      final e = buildLiqEvents(d.sublist(0, 103), 3, [10], const [], const [], const []).single;
+      final s = liqSampleFromEvent('XAUUSD', '5m', e, d.sublist(0, 103), const [])!;
+      expect(s.status, LiqStatus.pending);
+      await lg().upsert([s]);
+      // refresh berulang pada data yang sama: tetap pending
+      for (var i = 0; i < 3; i++) {
+        await lg().refresh('XAUUSD', '5m', d.sublist(0, 103), const []);
+      }
+      expect((await lg().load()).samples.single.status, LiqStatus.pending);
+      // jendela habis tanpa konfirmasi: expired (bukan lost)
+      final w = await lg().refresh('XAUUSD', '5m', d, const []);
+      expect(w.ok, true);
+      final x = (await lg().load()).samples.single;
+      expect(x.status, LiqStatus.expired);
+      expect(x.isFinal, true);
+      // final: upsert/refresh dengan data lain tidak mengubah
+      final snap = jsonEncode(x.toJson());
+      await lg().refresh('XAUUSD', '5m', d, [brk(103, bull: false)]);
+      await lg().upsert([s]);
+      expect(jsonEncode((await lg().load()).samples.single.toJson()), snap);
+    });
+
+    test('aturan waiting: tanpa batas waktu; q+1 belum ada tetap menunggu; q+1 datang lanjut; q hilang -> lost (confirmed tetap)', () async {
+      final d = dat(100, 220);
+      final pre = [brk(103, bull: false)];
+      final s = liqSampleFromEvent('XAUUSD', '5m', buildLiqEvents(d.sublist(0, 104), 3, [10], const [], const [], const []).single, d.sublist(0, 104), pre)!;
+      expect(s.kindDone, false);
+      await lg().upsert([s]);
+      for (var i = 0; i < 4; i++) {
+        await lg().refresh('XAUUSD', '5m', d.sublist(0, 104), pre);
+      }
+      var x = (await lg().load()).samples.single;
+      expect(x.status, LiqStatus.confirmed);
+      expect(x.kindDone, false);
+      expect(x.confirmKind, isNull);
+      expect(x.isFinal, false);
+      // aplikasi berhenti lama; candle q+1 tersedia kemudian -> lanjut
+      await lg().refresh('XAUUSD', '5m', d.sublist(0, 105), [brk(103, bull: false, fvg: true)]);
+      x = (await lg().load()).samples.single;
+      expect(x.confirmKind, 'mss');
+      expect(x.kindDone, true);
+      // sampel lain: q sudah keluar dari data -> lost, status tetap confirmed
+      final t = liqSampleFromEvent('XAUUSD', '5m', buildLiqEvents(d.sublist(0, 104), 3, [10], const [], const [], const []).single, d.sublist(0, 104), pre)!;
+      final l2 = LiqLog('${tmp.path}/b');
+      await l2.upsert([t]);
+      await l2.refresh('XAUUSD', '5m', d.sublist(110, 130), const []);
+      final y = (await l2.load()).samples.single;
+      expect(y.status, LiqStatus.confirmed);
+      expect(y.confirmKind, 'lost');
+      expect(y.kindUsable, false);
+    });
+
+    test('berkas utama rusak: dipulihkan dari cadangan, salinan rusak dikarantina (tidak dihapus), tidak diganti kosong', () async {
+      await lg().upsert([mk(100)]);
+      await lg().upsert([mk(60)]); // sekarang ada .bak berisi 1 sampel
+      final main = File(lg().mainPath);
+      main.writeAsStringSync('{"liqlog":1,"samples":[\n{"v":1,"id":"X'); // terpotong
+      final l = await lg().load();
+      expect(l.status, 'recovered-bak');
+      expect(l.samples.length, 1);
+      expect(main.readAsStringSync().startsWith('{"liqlog":1,"samples":[\n{"v":1,"id":"X'), true); // load() tidak menulis
+      final w = await lg().upsert([mk(40)]);
+      expect(w.ok, true);
+      expect(w.loadStatus, 'recovered-bak');
+      expect((await lg().load()).samples.length, 2);
+      expect(tmp.listSync().whereType<File>().where((f) => f.path.contains('.corrupt-')).length, 1);
+    });
+
+    test('berkas rusak tanpa cadangan: baris utuh diselamatkan; tak ada yang bisa dibaca -> unrecoverable dan tidak ditimpa kosong', () async {
+      final a = mk(100), b = mk(60);
+      await lg().upsert([a, b]);
+      File(lg().bakPath).deleteSync();
+      final text = File(lg().mainPath).readAsStringSync();
+      final cut = text.substring(0, text.length - 40); // buang ekor: baris terakhir terpotong
+      File(lg().mainPath).writeAsStringSync(cut);
+      final l = await lg().load();
+      expect(l.status, 'salvaged');
+      expect(l.samples.length, 1);
+      // total rusak
+      File(lg().mainPath).writeAsStringSync('@@@ bukan json');
+      final l2 = await lg().load();
+      expect(l2.status, 'unrecoverable');
+      expect(l2.samples, isEmpty);
+      expect(File(lg().mainPath).readAsStringSync(), '@@@ bukan json'); // belum diubah oleh baca
+      final w = await lg().upsert([mk(40)]); // penulisan memulai dokumen baru, tetapi isi rusak tetap tersimpan sebagai karantina
+      expect(w.ok, true);
+      expect(w.loadStatus, 'unrecoverable');
+      final q = tmp.listSync().whereType<File>().where((f) => f.path.contains('.corrupt-')).toList();
+      expect(q.any((f) => f.readAsStringSync() == '@@@ bukan json'), true);
+    });
+
+    test('penulisan terputus sebelum rename: berkas utama utuh, sisa .tmp dibersihkan, ulang berhasil tanpa duplikat', () async {
+      await lg().upsert([mk(100)]);
+      final before = File(lg().mainPath).readAsStringSync();
+      final w = await lg(br: () async => throw StateError('mati')).upsert([mk(60)]);
+      expect(w.ok, false);
+      expect(w.error, 'io');
+      expect(File(lg().mainPath).readAsStringSync(), before);
+      expect(tmp.listSync().whereType<File>().where((f) => f.path.contains('.tmp.')).length, 1); // peninggalan
+      expect(File(lg().lockPath).existsSync(), false); // kunci dilepas
+      final w2 = await lg().upsert([mk(60)]);
+      expect(w2.ok, true);
+      expect(tmp.listSync().whereType<File>().where((f) => f.path.contains('.tmp.')).length, 0);
+      expect((await lg().load()).samples.length, 2);
+    });
+
+    test('dua penulis bersamaan (dua instans, Future.wait): tidak ada sampel hilang atau tertimpa', () async {
+      final A = LiqLog(tmp.path), B = LiqLog(tmp.path);
+      final as = [for (var i = 0; i < 6; i++) mk(40 + i * 7)];
+      final bs = [for (var i = 0; i < 6; i++) mk(41 + i * 7)];
+      final rs = await Future.wait([for (var i = 0; i < 6; i++) ...[A.upsert([as[i]]), B.upsert([bs[i]])]]);
+      expect(rs.every((r) => r.ok), true);
+      final l = await A.load();
+      expect(l.samples.length, 12);
+      expect({for (final s in l.samples) s.key}.length, 12);
+    });
+
+    test('dua penulis bersamaan lintas isolate nyata: kedua himpunan tersimpan lengkap', () async {
+      final as = [for (var i = 0; i < 5; i++) mk(40 + i * 9)];
+      final bs = [for (var i = 0; i < 5; i++) mk(43 + i * 9)];
+      Future<bool> run(List<LiqSample> xs) async {
+        final rp = ReceivePort();
+        await Isolate.spawn(_liqIsoEntry, [rp.sendPort, tmp.path, xs.map((s) => jsonEncode(s.toJson())).toList()]);
+        final r = await rp.first;
+        rp.close();
+        return r == true;
+      }
+
+      final r = await Future.wait([run(as), run(bs), run(as)]);
+      expect(r, [true, true, true]);
+      final l = await lg().load();
+      expect(l.samples.length, 10);
+      expect(l.status, 'ok');
+    });
+
+    test('kunci basi diambil alih; kunci segar menahan lalu gagal dengan error lock tanpa mengubah data', () async {
+      await lg().upsert([mk(100)]);
+      final lk = File(lg().lockPath)..writeAsStringSync('mati');
+      lk.setLastModifiedSync(DateTime.now().subtract(const Duration(minutes: 5)));
+      final w = await lg().upsert([mk(60)]);
+      expect(w.ok, true);
+      expect(File(lg().lockPath).existsSync(), false);
+      File(lg().lockPath).writeAsStringSync('hidup');
+      final before = File(lg().mainPath).readAsStringSync();
+      final w2 = await LiqLog(tmp.path, lockWait: const Duration(milliseconds: 150)).upsert([mk(40)]);
+      expect(w2.ok, false);
+      expect(w2.error, 'lock');
+      expect(File(lg().mainPath).readAsStringSync(), before);
+      expect(File(lg().lockPath).existsSync(), true); // bukan milik kita: tidak dihapus
+    });
+
+    test('kapasitas: hanya sampel FINAL tertua dibuang; pending tidak pernah dibuang; maxTotal menolak sampel baru', () async {
+      final pend = [mk(100), mk(101)];
+      final fins = [for (var i = 0; i < 5; i++) fin(mk(30 + i))];
+      final w = await lg(maxFinal: 3).upsert([...pend, ...fins]);
+      expect(w.trimmed, 2);
+      final l = await lg(maxFinal: 3).load();
+      expect(l.samples.length, 5);
+      expect(l.samples.where((s) => s.isFinal).length, 3);
+      expect(l.samples.where((s) => !s.isFinal).length, 2);
+      final keep = l.samples.where((s) => s.isFinal).map((s) => s.eventMs).toList()..sort();
+      final all = fins.map((s) => s.eventMs).toList()..sort();
+      expect(keep, all.sublist(2)); // tertua dibuang
+      // maxTotal: sampel baru ditolak, yang ada tidak dihapus
+      final w2 = await lg(maxFinal: 3, maxTotal: 5).upsert([mk(120), mk(121)]);
+      expect(w2.rejected, 2);
+      expect(w2.added, 0);
+      expect((await lg(maxFinal: 3).load()).samples.length, 5);
+      // pending yang sudah ada masih bisa diperbarui walau penuh
+      expect((await lg(maxFinal: 3, maxTotal: 5).upsert([pend[0]])).ok, true);
+    });
+
+    test('skema/versi: berkas lebih baru tak ditulis ulang; daftar polos v0 dimigrasi; sampel skema asing dipertahankan verbatim', () async {
+      final a = mk(100);
+      final f = File(lg().mainPath);
+      f.writeAsStringSync('{"liqlog":2,"samples":[\n{"v":9}\n]}');
+      final l = await lg().load();
+      expect(l.status, 'unsupported');
+      final w = await lg().upsert([a]);
+      expect(w.ok, false);
+      expect(w.error, 'unsupported');
+      expect(f.readAsStringSync(), '{"liqlog":2,"samples":[\n{"v":9}\n]}');
+      // v0 (daftar polos)
+      f.writeAsStringSync(jsonEncode([a.toJson()]));
+      final l0 = await lg().load();
+      expect(l0.status, 'legacy');
+      expect(l0.samples.length, 1);
+      await lg().upsert([mk(60)]);
+      final j = jsonDecode(f.readAsStringSync()) as Map;
+      expect(j['liqlog'], 1);
+      expect((j['samples'] as List).length, 2);
+      // sampel dengan skema asing di dalam berkas v1
+      final u = {'v': 7, 'id': 'zzz', 'extra': [1, 2]};
+      f.writeAsStringSync('{"liqlog":1,"n":2,"samples":[\n${jsonEncode(a.toJson())},\n${jsonEncode(u)}\n]}');
+      final l1 = await lg().load();
+      expect(l1.samples.length, 1);
+      expect(l1.unknown.length, 1);
+      await lg().upsert([mk(60)]);
+      final l2 = await lg().load();
+      expect(l2.unknown.single['v'], 7);
+      expect(l2.samples.length, 2);
+    });
+
+    test('observe: sampel dari Smc.liqEvents disimpan sekali dan digabung pada pemanggilan berikutnya', () async {
+      var got = 0;
+      for (var seed = 1; seed <= 40 && got == 0; seed++) {
+        final d = walk(400, seed: seed, vol: 1.2);
+        final sm = analyzeSmc(d);
+        if (sm == null || sm.liqEvents.isEmpty) continue;
+        got++;
+        final dir = Directory('${tmp.path}/o$seed');
+        final lgx = LiqLog(dir.path);
+        final w1 = await lgx.observe('XAUUSD', '5m', d, sm);
+        final n1 = (await lgx.load()).samples.length;
+        final w2 = await lgx.observe('XAUUSD', '5m', d, sm);
+        expect(w1.ok && w2.ok, true);
+        expect(w2.added, 0);
+        expect((await lgx.load()).samples.length, n1);
+        expect({for (final s in (await lgx.load()).samples) s.key}.length, n1);
+      }
+      expect(got, 1);
+    });
+  });
 }
 
 int _msOf(DateTime t) => t.toUtc().millisecondsSinceEpoch;
+
+Future<void> _liqIsoEntry(List m) async {
+  final sp = m[0] as SendPort;
+  try {
+    final lg = LiqLog(m[1] as String, lockWait: const Duration(seconds: 30));
+    for (final s in (m[2] as List)) {
+      final w = await lg.upsert([LiqSample.fromJson(jsonDecode(s as String) as Map<String, dynamic>)!]);
+      if (!w.ok) {
+        sp.send(false);
+        return;
+      }
+    }
+    sp.send(true);
+  } catch (_) {
+    sp.send(false);
+  }
+}

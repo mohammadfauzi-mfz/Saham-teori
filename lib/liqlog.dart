@@ -1,0 +1,450 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+import 'package:path_provider/path_provider.dart';
+import 'data.dart';
+import 'liqsample.dart';
+import 'smc.dart';
+
+/// Penyimpanan JSON sampel Uji maju kejadian likuiditas (Tahap 3C-2). Belum dipasang ke autoscan/overlay/UI.
+///
+/// Format berkas `liq_log.json` (satu dokumen JSON yang sah; satu sampel per baris agar bisa diselamatkan baris-per-baris bila terpotong):
+///   {"liqlog":1,"saved":<ms>,"n":<jumlah>,"samples":[
+///   {...sampel...},
+///   ...
+///   ]}
+/// Versi berkas `liqlog` (saat ini 1). Berkas dengan versi LEBIH BARU tidak pernah ditulis ulang (hanya dibaca/ditolak). Daftar polos tanpa header
+/// (versi 0) dibaca dan dimigrasikan. Sampel dengan skema tidak dikenal disimpan apa adanya (tidak dibuang, tidak dihitung kapasitas final).
+///
+/// Penulisan: kunci berkas eksklusif (`liq_log.lock`, dibuat atomik O_EXCL; berlaku lintas isolate maupun proses) -> baca (dengan pemulihan) ->
+/// gabung monoton -> tulis berkas sementara -> salin berkas lama ke `.bak` -> rename atomik -> verifikasi baca ulang (ulang bila ada sampel hilang).
+/// Semua pembaruan idempoten dan monoton, sehingga pengulangan atau tabrakan tidak merusak data.
+class LiqWrite {
+  final bool ok;
+  final int added, updated, trimmed, rejected;
+  final String? error; // 'lock' | 'unsupported' | 'io' | 'verify'
+  final String loadStatus;
+  const LiqWrite(this.ok, this.added, this.updated, this.trimmed, this.rejected, this.error, this.loadStatus);
+}
+
+class LiqLoad {
+  final List<LiqSample> samples;
+  final List<Map<String, dynamic>> unknown; // sampel dengan skema tidak dikenal (disimpan verbatim)
+  /// ok | empty | legacy | recovered-bak | salvaged | unrecoverable | unsupported
+  final String status;
+  final int fileVersion;
+  const LiqLoad(this.samples, this.unknown, this.status, this.fileVersion);
+}
+
+class _Parsed {
+  final List<LiqSample> samples = [];
+  final List<Map<String, dynamic>> unknown = [];
+  int version = 0;
+  bool ok = false; // dokumen utuh
+  bool unsupported = false;
+}
+
+/// Gabung monoton: kolom kejadian dan konteks TIDAK diubah; bagian yang sudah final tidak diubah; hanya bagian yang belum final
+/// diisi dari [inc]. Mengembalikan true bila [base] berubah.
+bool mergeLiqSample(LiqSample base, LiqSample inc) {
+  var ch = false;
+  if (!base.statusFinal && inc.statusFinal) {
+    base.status = inc.status;
+    base.confirmKind = inc.confirmKind;
+    base.kindDone = inc.kindDone;
+    base.confirmMs = inc.confirmMs;
+    base.failMs = inc.failMs;
+    base.resolvedMs = inc.resolvedMs;
+    base.classMs = inc.classMs;
+    base.chochOnConfirm = inc.chochOnConfirm;
+    ch = true;
+  } else if (base.status == LiqStatus.confirmed && !base.kindDone && inc.status == LiqStatus.confirmed && inc.kindDone && inc.confirmMs == base.confirmMs) {
+    base.confirmKind = inc.confirmKind;
+    base.kindDone = true;
+    base.classMs = inc.classMs;
+    ch = true;
+  }
+  if (!base.outcomeFinal) {
+    for (var i = 0; i < base.up.length; i++) {
+      if (base.up[i] == null && inc.up[i] != null) {
+        base.up[i] = inc.up[i];
+        base.dn[i] = inc.dn[i];
+        ch = true;
+      }
+    }
+    if (base.first1 == null && inc.first1 != null) {
+      base.first1 = inc.first1;
+      ch = true;
+    }
+    if (inc.outcomeDone) {
+      base.outcomeDone = true;
+      ch = true;
+    } else if (inc.outcomeLost) {
+      base.outcomeLost = true;
+      ch = true;
+    }
+  }
+  if (!base.backDone && inc.backDone) {
+    base.backLag = inc.backLag;
+    base.backDone = true;
+    ch = true;
+  }
+  return ch;
+}
+
+_Parsed _parse(String text) {
+  final r = _Parsed();
+  dynamic j;
+  try {
+    j = jsonDecode(text);
+  } catch (_) {
+    j = null;
+  }
+  List? list;
+  if (j is Map && j['liqlog'] is num) {
+    r.version = (j['liqlog'] as num).toInt();
+    if (r.version > _LiqConst.fileVersion) {
+      r.unsupported = true;
+      r.ok = true;
+      return r;
+    }
+    list = j['samples'] as List?;
+  } else if (j is List) {
+    r.version = 0; // daftar polos (versi 0)
+    list = j;
+  }
+  if (list != null) {
+    for (final e in list) {
+      if (e is Map) _addParsed(r, Map<String, dynamic>.from(e));
+    }
+    r.ok = true;
+    return r;
+  }
+  // tidak utuh: selamatkan baris demi baris
+  for (var line in const LineSplitter().convert(text)) {
+    line = line.trim();
+    if (line.endsWith(',')) line = line.substring(0, line.length - 1);
+    if (!line.startsWith('{') || !line.endsWith('}')) continue;
+    try {
+      final m = jsonDecode(line);
+      if (m is Map && m.containsKey('v') && m.containsKey('id')) _addParsed(r, Map<String, dynamic>.from(m));
+    } catch (_) {}
+  }
+  return r;
+}
+
+void _addParsed(_Parsed r, Map<String, dynamic> m) {
+  LiqSample? s;
+  try {
+    s = LiqSample.fromJson(m);
+  } catch (_) {
+    s = null;
+  }
+  if (s == null) {
+    r.unknown.add(m);
+  } else {
+    r.samples.add(s);
+  }
+}
+
+class _LiqConst {
+  static const fileVersion = 1;
+}
+
+class _State {
+  final Map<String, LiqSample> map = {};
+  final List<Map<String, dynamic>> unknown = [];
+  String loadStatus = 'ok';
+  bool unsupported = false;
+  int added = 0, updated = 0, trimmed = 0, rejected = 0;
+}
+
+class LiqLog {
+  final Directory dir;
+  final int maxFinal; // sampel FINAL yang disimpan; yang tertua (eventMs) dibuang lebih dulu. Sampel belum final tidak pernah dibuang.
+  final int maxTotal; // batas keras total; sampel BARU ditolak (dihitung rejected) bila terlampaui. Yang sudah ada tidak dihapus.
+  final Duration lockWait; // lama menunggu kunci
+  final Duration staleLock; // kunci yang tak disentuh selama ini dianggap peninggalan proses yang mati (bukan umur sampel)
+  final Future<void> Function()? beforeRename; // hanya untuk pengujian (simulasi terputus)
+
+  LiqLog(String dirPath,
+      {this.maxFinal = 1000,
+      this.maxTotal = 5000,
+      this.lockWait = const Duration(seconds: 5),
+      this.staleLock = const Duration(seconds: 30),
+      this.beforeRename})
+      : dir = Directory(dirPath);
+
+  /// Lokasi aplikasi (path_provider). Tidak dipakai di tes unit.
+  static Future<LiqLog> app() async => LiqLog((await getApplicationSupportDirectory()).path);
+
+  String get mainPath => '${dir.path}/liq_log.json';
+  String get bakPath => '${dir.path}/liq_log.json.bak';
+  String get lockPath => '${dir.path}/liq_log.lock';
+
+  // ---------------- baca ----------------
+
+  /// Baca tanpa kunci dan tanpa mengubah berkas apa pun (rename atomik: pembaca melihat versi lama atau baru yang utuh).
+  Future<LiqLoad> load() async {
+    final st = await _readState(quarantine: false);
+    return LiqLoad(st.map.values.toList(), st.unknown, st.loadStatus, st.unsupported ? _LiqConst.fileVersion + 1 : _LiqConst.fileVersion);
+  }
+
+  Future<String?> _read(String path) async {
+    try {
+      final f = File(path);
+      if (!await f.exists()) return null;
+      return await f.readAsString();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _put(_State st, _Parsed p) {
+    for (final s in p.samples) {
+      final b = st.map[s.key];
+      if (b == null) {
+        st.map[s.key] = s;
+      } else {
+        mergeLiqSample(b, s);
+      }
+    }
+    for (final u in p.unknown) {
+      if (!st.unknown.any((x) => jsonEncode(x) == jsonEncode(u))) st.unknown.add(u);
+    }
+  }
+
+  /// Muat dengan pemulihan. Berkas rusak TIDAK dihapus: bila [quarantine], disalin ke `*.corrupt-<ms>` (dipertahankan).
+  Future<_State> _readState({required bool quarantine}) async {
+    final st = _State();
+    final mainText = await _read(mainPath);
+    if (mainText == null) {
+      final bakText = await _read(bakPath);
+      if (bakText == null) {
+        st.loadStatus = 'empty';
+        return st;
+      }
+      final b = _parse(bakText);
+      if (b.ok && !b.unsupported) {
+        _put(st, b);
+        st.loadStatus = 'recovered-bak'; // berkas utama hilang, cadangan utuh
+        return st;
+      }
+      st.loadStatus = 'unrecoverable';
+      return st;
+    }
+    final m = _parse(mainText);
+    if (m.unsupported) {
+      st.unsupported = true;
+      st.loadStatus = 'unsupported';
+      return st;
+    }
+    if (m.ok) {
+      _put(st, m);
+      st.loadStatus = m.version == 0 ? 'legacy' : (st.map.isEmpty && st.unknown.isEmpty ? 'empty' : 'ok');
+      return st;
+    }
+    // berkas utama rusak/terpotong
+    if (quarantine) await _quarantine(mainText);
+    final bakText = await _read(bakPath);
+    var recovered = false;
+    if (bakText != null) {
+      final b = _parse(bakText);
+      if (b.ok && !b.unsupported) {
+        _put(st, b);
+        recovered = true;
+      }
+    }
+    final salv = m.samples.length + m.unknown.length;
+    if (salv > 0) _put(st, m); // gabungkan baris yang masih bisa dibaca dari berkas rusak (bisa lebih baru dari cadangan)
+    st.loadStatus = recovered ? 'recovered-bak' : (salv > 0 ? 'salvaged' : 'unrecoverable');
+    return st;
+  }
+
+  Future<void> _quarantine(String text) async {
+    try {
+      final f = File('${dir.path}/liq_log.json.corrupt-${DateTime.now().millisecondsSinceEpoch}');
+      await f.writeAsString(text, flush: true);
+      final all = dir.listSync().whereType<File>().where((e) => e.path.contains('liq_log.json.corrupt-')).toList()
+        ..sort((a, b) => a.path.compareTo(b.path));
+      for (var i = 0; i < all.length - 5; i++) {
+        all[i].deleteSync(); // simpan maksimal 5 salinan rusak terbaru
+      }
+    } catch (_) {}
+  }
+
+  // ---------------- tulis ----------------
+
+  Future<LiqWrite> upsert(Iterable<LiqSample> incoming) {
+    final list = incoming.toList();
+    return _mutate((st) {
+      for (final s in list) {
+        final b = st.map[s.key];
+        if (b == null) {
+          if (st.map.length + st.unknown.length >= maxTotal) {
+            st.rejected++;
+          } else {
+            st.map[s.key] = _clone(s);
+            st.added++;
+          }
+        } else if (mergeLiqSample(b, s)) {
+          st.updated++;
+        }
+      }
+    });
+  }
+
+  /// Evaluasi ulang sampel yang belum final untuk [code]/[iv] dengan data candle selesai [d] dan [breaks] (Smc.allBreaks).
+  Future<LiqWrite> refresh(String code, String iv, List<Candle> d, List<SmcBreak> breaks) => _mutate((st) => _refresh(st, code, iv, d, breaks));
+
+  /// Catat kejadian likuiditas dari [sm] (sampel yang sudah ada digabung, bukan diduplikasi) lalu evaluasi ulang yang belum final, dalam SATU kunci.
+  /// Pemanggil bertanggung jawab memberi candle SELESAI TF utama. Tidak dipasang ke mana pun pada tahap ini.
+  Future<LiqWrite> observe(String code, String iv, List<Candle> d, Smc sm) {
+    final fresh = <LiqSample>[];
+    for (final ev in sm.liqEvents) {
+      final s = liqSampleFromEvent(code, iv, ev, d, sm.allBreaks);
+      if (s != null) fresh.add(s);
+    }
+    return _mutate((st) {
+      for (final s in fresh) {
+        final b = st.map[s.key];
+        if (b == null) {
+          if (st.map.length + st.unknown.length >= maxTotal) {
+            st.rejected++;
+          } else {
+            st.map[s.key] = s;
+            st.added++;
+          }
+        } else if (mergeLiqSample(b, s)) {
+          st.updated++;
+        }
+      }
+      _refresh(st, code, iv, d, sm.allBreaks);
+    });
+  }
+
+  void _refresh(_State st, String code, String iv, List<Candle> d, List<SmcBreak> breaks) {
+    for (final s in st.map.values) {
+      if (s.code == code && s.iv == iv && !s.isFinal && evaluateSample(s, d, breaks)) st.updated++;
+    }
+  }
+
+  LiqSample _clone(LiqSample s) => LiqSample.fromJson(jsonDecode(jsonEncode(s.toJson())) as Map<String, dynamic>)!;
+
+  Future<LiqWrite> _mutate(void Function(_State) fn) async {
+    var last = const LiqWrite(false, 0, 0, 0, 0, 'io', 'empty');
+    for (var attempt = 0; attempt < 3; attempt++) {
+      final lk = await _acquire();
+      if (lk == null) return LiqWrite(false, 0, 0, 0, 0, 'lock', last.loadStatus);
+      try {
+        await dir.create(recursive: true);
+        _cleanTmp();
+        final st = await _readState(quarantine: true);
+        if (st.unsupported) return LiqWrite(false, 0, 0, 0, 0, 'unsupported', st.loadStatus);
+        final before = st.map.keys.toSet();
+        fn(st);
+        _trim(st);
+        await _write(st);
+        // verifikasi: semua kunci yang seharusnya ada memang ada di berkas
+        final chk = await _readState(quarantine: false);
+        final want = st.map.keys.toSet();
+        final have = chk.map.keys.toSet();
+        if (have.containsAll(want) && !chk.unsupported && (chk.loadStatus == 'ok' || chk.loadStatus == 'empty')) {
+          return LiqWrite(true, st.added, st.updated, st.trimmed, st.rejected, null, st.loadStatus);
+        }
+        last = LiqWrite(false, st.added, st.updated, st.trimmed, st.rejected, 'verify', st.loadStatus);
+        if (before.isEmpty && want.isEmpty) return last;
+      } catch (_) {
+        last = LiqWrite(false, 0, 0, 0, 0, 'io', last.loadStatus);
+        return last; // berkas lama tetap utuh (rename belum/tidak terjadi); pemanggil boleh mengulang (idempoten)
+      } finally {
+        await _release(lk);
+      }
+    }
+    return last;
+  }
+
+  void _trim(_State st) {
+    final fin = st.map.values.where((s) => s.isFinal).toList()
+      ..sort((a, b) {
+        final c = a.eventMs.compareTo(b.eventMs);
+        return c != 0 ? c : a.key.compareTo(b.key);
+      });
+    final over = fin.length - maxFinal;
+    for (var i = 0; i < over; i++) {
+      st.map.remove(fin[i].key);
+      st.trimmed++;
+    }
+  }
+
+  String _serialize(_State st) {
+    final ss = st.map.values.toList()
+      ..sort((a, b) {
+        final c = a.eventMs.compareTo(b.eventMs);
+        return c != 0 ? c : a.key.compareTo(b.key);
+      });
+    final lines = <String>[for (final s in ss) jsonEncode(s.toJson()), for (final u in st.unknown) jsonEncode(u)];
+    return '{"liqlog":${_LiqConst.fileVersion},"saved":${DateTime.now().millisecondsSinceEpoch},"n":${lines.length},"samples":[\n${lines.join(',\n')}\n]}';
+  }
+
+  Future<void> _write(_State st) async {
+    final tmp = File('$mainPath.tmp.${_rnd()}');
+    await tmp.writeAsString(_serialize(st), flush: true);
+    if (beforeRename != null) await beforeRename!(); // pengujian: berhenti di sini = berkas utama belum disentuh
+    final main = File(mainPath);
+    if (await main.exists()) {
+      try {
+        await main.copy(bakPath); // cadangan = versi utuh sebelumnya
+      } catch (_) {}
+    }
+    await tmp.rename(mainPath);
+  }
+
+  void _cleanTmp() {
+    // di dalam kunci: hanya pemegang kunci yang membuat berkas sementara, jadi sisa lama = peninggalan penulisan terputus
+    try {
+      for (final f in dir.listSync().whereType<File>()) {
+        if (f.path.contains('liq_log.json.tmp.')) f.deleteSync();
+      }
+    } catch (_) {}
+  }
+
+  // ---------------- kunci ----------------
+
+  String _rnd() => '$pid-${math.Random().nextInt(1 << 30).toRadixString(16)}-${DateTime.now().microsecondsSinceEpoch}';
+
+  Future<String?> _acquire() async {
+    try {
+      await dir.create(recursive: true);
+    } catch (_) {}
+    final token = _rnd();
+    final f = File(lockPath);
+    final deadline = DateTime.now().add(lockWait);
+    final rng = math.Random();
+    while (true) {
+      try {
+        await f.create(exclusive: true); // atomik O_EXCL: hanya satu pembuat yang berhasil (lintas isolate/proses)
+        await f.writeAsString(token, flush: true);
+        return token;
+      } on FileSystemException {
+        try {
+          final age = DateTime.now().difference(f.lastModifiedSync());
+          if (age > staleLock) {
+            final cur = await f.readAsString();
+            // hanya hapus bila isinya belum berganti (bukan kunci baru milik pihak lain)
+            if (File(lockPath).existsSync() && (await f.readAsString()) == cur) await f.delete();
+          }
+        } catch (_) {}
+      }
+      if (DateTime.now().isAfter(deadline)) return null;
+      await Future.delayed(Duration(milliseconds: 10 + rng.nextInt(25)));
+    }
+  }
+
+  Future<void> _release(String token) async {
+    try {
+      final f = File(lockPath);
+      if (await f.exists() && (await f.readAsString()) == token) await f.delete();
+    } catch (_) {}
+  }
+}
