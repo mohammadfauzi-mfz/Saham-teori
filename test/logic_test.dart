@@ -1650,4 +1650,171 @@ void main() {
       }
     });
   });
+
+  group('Tahap 3A – klaster EQH/EQL (metadata)', () {
+    // Candle datar: range 1, ATR(14) = 1 -> toleransi 0,15. Pivot diberikan eksplisit agar tes tidak bergantung deteksi fraktal.
+    List<Candle> bars(int n) {
+      final t0 = DateTime.utc(2026, 1, 1);
+      return [for (var i = 0; i < n; i++) Candle(t0.add(Duration(minutes: 5 * i)), 100, 100.5, 99.5, 100, 100)];
+    }
+
+    void setH(List<Candle> d, int i, double h, {double? c}) =>
+        d[i] = Candle(d[i].t, d[i].o, h, d[i].l, c ?? d[i].c, d[i].v);
+    void setL(List<Candle> d, int i, double l, {double? c}) =>
+        d[i] = Candle(d[i].t, d[i].o, d[i].h, l, c ?? d[i].c, d[i].v);
+
+    test('batas toleransi: selisih 0,14 ATR bergabung, 0,16 ATR tidak', () {
+      final a = bars(60);
+      setH(a, 10, 101.0);
+      setH(a, 20, 100.86); // selisih 0,14
+      expect(buildEqLevels(a, [10, 20], true, 3).length, 1);
+      final b = bars(60);
+      setH(b, 10, 101.0);
+      setH(b, 20, 100.84); // selisih 0,16
+      expect(buildEqLevels(b, [10, 20], true, 3), isEmpty);
+    });
+
+    test('tiga pivot dalam toleransi = SATU klaster dengan semua metadata', () {
+      final d = bars(80);
+      setH(d, 10, 100.9);
+      setH(d, 25, 101.0);
+      setH(d, 40, 100.95);
+      final r = buildEqLevels(d, [10, 25, 40], true, 3);
+      expect(r.length, 1);
+      final e = r.first;
+      expect(e.high, true);
+      expect(e.level, 101.0); // representatif = tertinggi
+      expect(e.members, [10, 25, 40]);
+      expect(e.count, 3);
+      expect(e.firstIdx, 10);
+      expect(e.lastIdx, 40);
+      expect(e.confirmedAt, 43);
+      expect(e.tol, closeTo(0.15, 1e-9));
+      expect(e.status, EqStatus.active);
+    });
+
+    test('rantai tidak menyeret: sebaran seluruh klaster tetap <= toleransi, tanpa level duplikat', () {
+      final d = bars(100);
+      final hs = [100.8, 100.9, 101.0, 101.1];
+      final piv = [10, 25, 40, 55];
+      for (var i = 0; i < 4; i++) {
+        setH(d, piv[i], hs[i]);
+      }
+      final r = buildEqLevels(d, piv, true, 3);
+      final used = <int>{};
+      for (final e in r) {
+        final hh = [for (final m in e.members) d[m].h];
+        expect(hh.reduce(math.max) - hh.reduce(math.min), lessThanOrEqualTo(e.tol + 1e-9));
+        for (final m in e.members) {
+          expect(used.add(m), true, reason: 'pivot $m ada di dua klaster');
+        }
+      }
+      expect(r.length, 2);
+    });
+
+    test('jarak antar pivot < eqMinGap tidak bergabung', () {
+      final d = bars(60);
+      setH(d, 10, 101.0);
+      setH(d, 14, 101.0); // gap 4 < 5
+      expect(buildEqLevels(d, [10, 14], true, 3), isEmpty);
+      setH(d, 15, 101.0); // gap 5
+      expect(buildEqLevels(d, [10, 15], true, 3).length, 1);
+    });
+
+    test('toleransi titik-waktu: ATR terbaru yang membesar tidak mengubah klaster historis', () {
+      final d = bars(80);
+      setH(d, 10, 101.0);
+      setH(d, 25, 100.9);
+      setH(d, 40, 101.0);
+      setH(d, 50, 101.3); // selisih 0,3 (> 0,15 saat itu)
+      final r1 = buildEqLevels(d, [10, 25, 40, 50], true, 3);
+      // data lanjutan sangat volatil -> ATR terbaru besar
+      final d2 = [...d];
+      for (var i = 0; i < 30; i++) {
+        d2.add(Candle(d2.last.t.add(const Duration(minutes: 5)), 100, 110, 90, 100, 100));
+      }
+      final r2 = buildEqLevels(d2, [10, 25, 40, 50], true, 3);
+      String sig(List<EqLevel> r) => r.map((e) => '${e.members}|${e.level}|${e.tol.toStringAsFixed(6)}').join(';');
+      expect(sig(r2), sig(r1));
+      expect(r1.length, 1);
+      expect(r1.first.members, [10, 25, 40]); // pivot 50 (selisih 0,3) tidak ikut, meski ATR kini besar
+    });
+
+    test('cermin EQL', () {
+      final d = bars(80);
+      setL(d, 10, 99.0);
+      setL(d, 25, 99.1);
+      setL(d, 40, 99.05);
+      final r = buildEqLevels(d, [10, 25, 40], false, 3);
+      expect(r.length, 1);
+      expect(r.first.high, false);
+      expect(r.first.level, 99.0); // terendah
+      expect(r.first.members, [10, 25, 40]);
+    });
+
+    test('candle di antara anggota yang melewati level + toleransi membatalkan penggabungan', () {
+      final d = bars(60);
+      setH(d, 10, 101.0);
+      setH(d, 20, 103.0); // lonjakan di antara
+      setH(d, 30, 101.0);
+      expect(buildEqLevels(d, [10, 30], true, 3), isEmpty);
+    });
+
+    test('status: active / swept (wick lalu close kembali) / broken (close di luar) + riwayat tetap tersimpan', () {
+      var d = bars(80);
+      setH(d, 10, 101.0);
+      setH(d, 25, 101.0);
+      var e = buildEqLevels(d, [10, 25], true, 3).first;
+      expect(e.status, EqStatus.active);
+      expect(e.breachIdx, isNull);
+      d = bars(80);
+      setH(d, 10, 101.0);
+      setH(d, 25, 101.0);
+      setH(d, 40, 101.4, c: 100.2); // wick melewati, close kembali
+      e = buildEqLevels(d, [10, 25], true, 3).first;
+      expect(e.status, EqStatus.swept);
+      expect(e.breachIdx, 40);
+      d = bars(80);
+      setH(d, 10, 101.0);
+      setH(d, 25, 101.0);
+      setH(d, 40, 101.6, c: 101.4); // close di luar level
+      e = buildEqLevels(d, [10, 25], true, 3).first;
+      expect(e.status, EqStatus.broken);
+      expect(e.breachIdx, 40);
+    });
+
+    test('sentuhan sesudah anggota terakhir dihitung per episode (tanpa breach)', () {
+      final d = bars(90);
+      setH(d, 10, 101.0);
+      setH(d, 25, 101.0);
+      setH(d, 40, 100.95); // dekat (dalam tol) – episode 1
+      setH(d, 41, 100.95); // masih episode 1
+      setH(d, 60, 100.9); // episode 2
+      final e = buildEqLevels(d, [10, 25], true, 3).first;
+      expect(e.touchesAfter, 2);
+      expect(e.status, EqStatus.active);
+    });
+
+    test('invarian pada data acak: anggota >= minGap, sebaran <= tol, tanpa pivot ganda, pivot sudah terkonfirmasi', () {
+      for (var seed = 1; seed <= 40; seed++) {
+        final d = walk(260, seed: seed, vol: 1 + (seed % 3) * 0.4);
+        final sm = analyzeSmc(d, k: seed.isEven ? 3 : 2);
+        expect(sm, isNotNull);
+        final used = <String>{};
+        for (final e in sm!.eqLevels) {
+          expect(e.count, greaterThanOrEqualTo(2));
+          expect(e.confirmedAt, lessThanOrEqualTo(d.length - 1), reason: 'seed $seed');
+          for (var i = 1; i < e.members.length; i++) {
+            expect(e.members[i] - e.members[i - 1], greaterThanOrEqualTo(SmcParams.eqMinGap));
+          }
+          final hh = [for (final m in e.members) e.high ? d[m].h : d[m].l];
+          expect(hh.reduce(math.max) - hh.reduce(math.min), lessThanOrEqualTo(e.tol + 1e-9));
+          expect(e.level, e.high ? hh.reduce(math.max) : hh.reduce(math.min));
+          for (final m in e.members) {
+            expect(used.add('${e.high}$m'), true, reason: 'seed $seed pivot $m ganda');
+          }
+        }
+      }
+    });
+  });
 }

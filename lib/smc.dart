@@ -19,6 +19,10 @@ class SmcParams {
   static double mssBodyAtr = 1.0; // displacement MSS: body break candle >= x ATR(14) dari candle SEBELUM break
   static double mssBodyRatio = 0.6; // displacement MSS: body/range break candle minimal
   static double mssFvgGap = 0.15; // displacement MSS: gap FVG minimal x rata-rata range 100 candle sebelum break
+  static double eqTolAtr = 0.15; // EQH/EQL: selisih maksimum seluruh klaster x ATR(14) titik-waktu (candle sebelum pivot yang bergabung)
+  static int eqMinGap = 5; // EQH/EQL: jarak minimum (candle) antar pivot anggota klaster
+  static int eqMaxAge = 300; // EQH/EQL: hanya pivot dalam sekian candle terakhir
+  static int sweepConfirmN = 10; // sweep: jendela (candle) menunggu CHoCH/MSS searah reversal (dipakai Tahap 3C)
   static int ifvgMaxAge = 120; // umur IFVG (candle sejak inversi) sebelum EXPIRED
 }
 
@@ -98,6 +102,92 @@ class SmcLiq {
   SmcLiq(this.i, this.p, this.high);
 }
 
+/// Status klaster EQH/EQL: active = belum ada wick melewati level; swept = wick pertama melewati level tetapi close kembali;
+/// broken = candle pertama yang melewati level ditutup di luarnya.
+enum EqStatus { active, swept, broken }
+
+/// Klaster pivot equal high/low (Tahap 3A). Metadata saja: tidak dipakai skor, keputusan, SL/TP, notifikasi, maupun UI.
+class EqLevel {
+  final bool high; // true = EQH
+  final double level; // representatif: tertinggi (EQH) / terendah (EQL) anggota
+  final List<int> members; // indeks pivot anggota (berurutan)
+  final double tol; // toleransi yang dipakai saat anggota terakhir bergabung (ATR titik-waktu)
+  final int k; // lebar fraktal pivot
+  EqStatus status = EqStatus.active;
+  int? breachIdx; // candle pertama yang melewati level
+  int touchesAfter = 0; // episode harga mendekati level (dalam tol) sesudah anggota terakhir, sebelum breach
+  EqLevel(this.high, this.level, this.members, this.tol, this.k);
+  int get count => members.length;
+  int get firstIdx => members.first;
+  int get lastIdx => members.last;
+  int get confirmedAt => members.last + k; // pivot terakhir baru sah setelah k candle di kanannya
+}
+
+/// Klaster pivot equal (Tahap 3A). Pivot diproses berurutan; bergabung ke klaster bila: jarak >= eqMinGap dari anggota terakhir,
+/// seluruh sebaran klaster <= eqTolAtr x ATR(14) dari candle SEBELUM pivot itu (titik-waktu, tidak bergantung ATR terbaru),
+/// dan tidak ada candle di antara anggota pertama dan pivot yang melewati level + toleransi. Satu klaster = satu level.
+List<EqLevel> buildEqLevels(List<Candle> d, List<int> pivs, bool high, int k) {
+  final n = d.length;
+  double hp(int i) => high ? d[i].h : d[i].l;
+  final ms = <List<int>>[];
+  final lv = <double>[], edge = <double>[], tl = <double>[];
+  for (final p in pivs) {
+    if (p < n - SmcParams.eqMaxAge || p < 2) continue;
+    final tol = SmcParams.eqTolAtr * _atrAt(d, p - 1);
+    var best = -1;
+    var bd = double.infinity;
+    for (var c = 0; c < ms.length; c++) {
+      if (p - ms[c].last < SmcParams.eqMinGap) continue;
+      final nl = high ? math.max(lv[c], hp(p)) : math.min(lv[c], hp(p));
+      final ne = high ? math.min(edge[c], hp(p)) : math.max(edge[c], hp(p));
+      if ((nl - ne).abs() > tol) continue;
+      var ok = true;
+      for (var j = ms[c].first + 1; j < p; j++) {
+        if (high ? d[j].h > nl + tol : d[j].l < nl - tol) {
+          ok = false;
+          break;
+        }
+      }
+      if (!ok) continue;
+      final dist = (hp(p) - lv[c]).abs();
+      if (dist < bd) {
+        bd = dist;
+        best = c;
+      }
+    }
+    if (best >= 0) {
+      ms[best].add(p);
+      lv[best] = high ? math.max(lv[best], hp(p)) : math.min(lv[best], hp(p));
+      edge[best] = high ? math.min(edge[best], hp(p)) : math.max(edge[best], hp(p));
+      tl[best] = tol;
+    } else {
+      ms.add([p]);
+      lv.add(hp(p));
+      edge.add(hp(p));
+      tl.add(tol);
+    }
+  }
+  final out = <EqLevel>[];
+  for (var c = 0; c < ms.length; c++) {
+    if (ms[c].length < 2) continue;
+    final e = EqLevel(high, lv[c], ms[c], tl[c], k);
+    var near = false;
+    for (var j = e.lastIdx + 1; j < n; j++) {
+      final past = high ? d[j].h > e.level : d[j].l < e.level;
+      if (past) {
+        e.breachIdx = j;
+        e.status = (high ? d[j].c > e.level : d[j].c < e.level) ? EqStatus.broken : EqStatus.swept;
+        break;
+      }
+      final close = high ? d[j].h >= e.level - e.tol : d[j].l <= e.level + e.tol;
+      if (close && !near) e.touchesAfter++;
+      near = close;
+    }
+    out.add(e);
+  }
+  return out;
+}
+
 /// Level harian/pekan/sesi Asia sebagai likuiditas (PDH/PDL, PWH/PWL, AsH/AsL).
 class SmcLvl {
   final String tag;
@@ -127,6 +217,8 @@ class Smc {
   final List<SmcBreak> breaks;
   final List<SmcZone> obs, fvgs;
   final List<SmcLiq> liq;
+  /// Klaster EQH/EQL (Tahap 3A, metadata; `liq` lama tidak berubah).
+  final List<EqLevel> eqLevels;
   final String? sweep;
   final bool? sweepBull; // true = sweep low (bullish), false = sweep high (bearish)
   final double? eq, rangeHi, rangeLo, pd; // pd = posisi harga dalam range (0 = dasar, 100 = puncak)
@@ -150,7 +242,7 @@ class Smc {
       ];
   Smc(this.trend, this.price, this.atr, this.breaks, this.obs, this.fvgs, this.liq, this.sweep,
       this.sweepBull, this.eq, this.rangeHi, this.rangeLo, this.pd, this.setup, this.setupNote,
-      {this.trendMajor = 0, this.lvls = const [], this.hist = const []});
+      {this.trendMajor = 0, this.lvls = const [], this.hist = const [], this.eqLevels = const []});
 
   String get trendName => trend == 1 ? 'Bullish' : (trend == -1 ? 'Bearish' : 'Belum jelas');
   String get zoneName => pd == null ? '-' : (pd! < 45 ? 'Discount' : (pd! > 55 ? 'Premium' : 'Equilibrium'));
@@ -620,7 +712,8 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false, int? force, double
 
   return Smc(trend, price, atr, breaks.length > 6 ? breaks.sublist(breaks.length - 6) : breaks, obsKeep, fvKeep,
       liq, sweep, sweepBull, eq, rHi, rLo, pd, setup, note,
-      trendMajor: trendMajor, lvls: lvls, hist: hist);
+      trendMajor: trendMajor, lvls: lvls, hist: hist,
+      eqLevels: [...buildEqLevels(d, pivH, true, k), ...buildEqLevels(d, pivL, false, k)]..sort((a, b) => a.lastIdx.compareTo(b.lastIdx)));
 }
 
 /// Menghitung status siklus hidup zona dari candle SESUDAH candle konfirmasi (z.brk), sekaligus touches/sentuhan pertama.
