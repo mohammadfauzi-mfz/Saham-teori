@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:saham_teori/bollinger.dart';
@@ -14,6 +15,7 @@ import 'package:saham_teori/mtf.dart';
 import 'package:saham_teori/bollinger.dart';
 import 'package:saham_teori/near.dart';
 import 'package:saham_teori/rsidiv.dart';
+import 'package:saham_teori/liqsample.dart';
 import 'package:saham_teori/smc.dart';
 import 'package:saham_teori/theories.dart' show f0;
 
@@ -2462,4 +2464,469 @@ void main() {
       expect(withSweep, greaterThan(0));
     });
   });
+
+  group('Tahap 3C-1 – model sampel Uji maju kejadian likuiditas', () {
+    List<Candle> bars(int n) {
+      final t0 = DateTime.utc(2026, 1, 1);
+      return [for (var i = 0; i < n; i++) Candle(t0.add(Duration(minutes: 5 * i)), 100, 100.5, 99.5, 100, 100)];
+    }
+
+    void put(List<Candle> d, int i, {double? h, double? l, double? c}) =>
+        d[i] = Candle(d[i].t, d[i].o, h ?? d[i].h, l ?? d[i].l, c ?? d[i].c, d[i].v);
+
+    SmcBreak brk(int to, {required bool bull, bool mss = false, bool fvg = false, int? confAt}) {
+      final b = SmcBreak(to - 5, to, 100, bull, true, prevTrend: 1);
+      if (mss) {
+        b.dirOk = true;
+        b.dispBodyAtr = true;
+        b.dispRatio = true;
+        b.confirmedAt = confAt ?? to;
+      }
+      if (fvg) {
+        b.dispFvg = true;
+        b.confirmedAt = confAt ?? to + 1;
+      }
+      return b;
+    }
+
+    // data datar + swing high 101,0 di idx 10 + sweep di candle yang ditentukan
+    List<Candle> base(int n) {
+      final d = bars(n);
+      put(d, 10, h: 101.0);
+      return d;
+    }
+
+    LiqEvent ev1(List<Candle> d, {bool high = true, int piv = 10}) {
+      final r = buildLiqEvents(d, 3, high ? [piv] : const [], high ? const [] : [piv], const [], const []);
+      expect(r.length, 1);
+      return r.single;
+    }
+
+    test('Smc.allBreaks: memuat seluruh break berurutan; Smc.breaks lama tetap 6 terakhir (objek yang sama)', () {
+      var more = 0;
+      for (var seed = 1; seed <= 30; seed++) {
+        final sm = analyzeSmc(walk(400, seed: seed, vol: 1 + (seed % 3) * 0.4))!;
+        expect(sm.allBreaks.length, greaterThanOrEqualTo(sm.breaks.length));
+        if (sm.allBreaks.length > 6) {
+          more++;
+          expect(sm.breaks.length, 6);
+        }
+        final tail = sm.allBreaks.sublist(sm.allBreaks.length - sm.breaks.length);
+        for (var i = 0; i < tail.length; i++) {
+          expect(identical(tail[i], sm.breaks[i]), true);
+        }
+        for (var i = 1; i < sm.allBreaks.length; i++) {
+          expect(sm.allBreaks[i].to, greaterThanOrEqualTo(sm.allBreaks[i - 1].to));
+        }
+      }
+      expect(more, greaterThan(0)); // ada data uji yang memang memotong breaks lama
+    });
+
+    test('sesi UTC: batas 06:59/07:00, 12:59/13:00, 20:59/21:00, 00:00', () {
+      String s(int h, int m) => liqSession(DateTime.utc(2026, 1, 1, h, m));
+      expect([s(0, 0), s(6, 59), s(7, 0), s(12, 59), s(13, 0), s(20, 59), s(21, 0), s(23, 59)],
+          ['asia', 'asia', 'london', 'london', 'ny', 'ny', 'off', 'off']);
+    });
+
+    test('indexOfTime: ditemukan, tidak ada, dan tetap benar setelah jendela bergeser', () {
+      final d = bars(50);
+      expect(indexOfTime(d, d[17].t), 17);
+      expect(indexOfTime(d, d[17].t.add(const Duration(minutes: 1))), -1);
+      final d2 = d.sublist(10);
+      expect(indexOfTime(d2, d[17].t), 7);
+      expect(indexOfTime(d2, d[3].t), -1);
+    });
+
+    // ---------- tindak lanjut struktur ----------
+    group('tindak lanjut (status)', () {
+      final d = bars(80);
+      put(d, 40, h: 101.4, c: 100.2);
+      LiqFollow f(List<SmcBreak> b, {bool high = true, double ext = 101.4, int? n}) =>
+          liqFollowUp(n == null ? d : d.sublist(0, n), b, high: high, extreme: ext, confirmedIdx: 40);
+
+      test('confirmed (CHoCH bearish setelah sweep high), kind choch, tanpa displacement', () {
+        final r = f([brk(43, bull: false)]);
+        expect(r.status, LiqStatus.confirmed);
+        expect(r.kind, 'choch');
+        expect(r.confirmIdx, 43);
+        expect(r.resolvedIdx, 43);
+      });
+      test('confirmed MSS (displacement ATR/ratio) dikenali sebagai mss', () {
+        final r = f([brk(43, bull: false, mss: true)]);
+        expect(r.status, LiqStatus.confirmed);
+        expect(r.kind, 'mss');
+      });
+      test('jalur FVG: CHoCH diketahui di 43, displacement baru di 44 -> status ditetapkan di 43 sebagai choch (tidak di-upgrade)', () {
+        final r = f([brk(43, bull: false, fvg: true)]);
+        expect(r.status, LiqStatus.confirmed);
+        expect(r.kind, 'choch');
+        expect(r.confirmIdx, 43);
+      });
+      test('arah salah (break bullish setelah sweep high) tidak mengonfirmasi -> expired pada batas jendela', () {
+        final r = f([brk(43, bull: true)]);
+        expect(r.status, LiqStatus.expired);
+        expect(r.resolvedIdx, 50);
+        expect(f([brk(43, bull: true)], n: 50).status, LiqStatus.pending); // idx terakhir 49
+        expect(f([brk(43, bull: true)], n: 51).status, LiqStatus.expired); // idx terakhir 50
+      });
+      test('failed: close di atas ekstrem wick (sweep high); close di bawah ekstrem (sweep low)', () {
+        final a = bars(80);
+        put(a, 40, h: 101.4, c: 100.2);
+        put(a, 45, c: 101.6);
+        final r = liqFollowUp(a, [brk(47, bull: false)], high: true, extreme: 101.4, confirmedIdx: 40);
+        expect(r.status, LiqStatus.failed);
+        expect(r.failIdx, 45);
+        final b = bars(80);
+        put(b, 40, l: 98.6, c: 99.8);
+        put(b, 44, c: 98.4);
+        final r2 = liqFollowUp(b, [brk(47, bull: true)], high: false, extreme: 98.6, confirmedIdx: 40);
+        expect(r2.status, LiqStatus.failed);
+        expect(r2.failIdx, 44);
+      });
+      test('candle yang sama: failed didahulukan dari konfirmasi (konservatif)', () {
+        final a = bars(80);
+        put(a, 40, h: 101.4, c: 100.2);
+        put(a, 45, c: 101.6);
+        final r = liqFollowUp(a, [brk(45, bull: false)], high: true, extreme: 101.4, confirmedIdx: 40);
+        expect(r.status, LiqStatus.failed);
+      });
+      test('konfirmasi lebih dulu lalu close di atas ekstrem: tetap confirmed (final tidak dibalik)', () {
+        final a = bars(80);
+        put(a, 40, h: 101.4, c: 100.2);
+        put(a, 46, c: 101.9);
+        final r = liqFollowUp(a, [brk(42, bull: false)], high: true, extreme: 101.4, confirmedIdx: 40);
+        expect(r.status, LiqStatus.confirmed);
+        expect(r.confirmIdx, 42);
+      });
+      test('cermin sweep low: butuh CHoCH bullish', () {
+        final r = liqFollowUp(d, [brk(44, bull: true)], high: false, extreme: 98.0, confirmedIdx: 40);
+        expect(r.status, LiqStatus.confirmed);
+        final r2 = liqFollowUp(d, [brk(44, bull: false)], high: false, extreme: 98.0, confirmedIdx: 40);
+        expect(r2.status, LiqStatus.expired);
+      });
+      test('break pada candle konfirmasi itu sendiri tidak dihitung (hanya metadata); upgrade MSS yang diketahui sesudahnya dihitung', () {
+        final r = f([brk(40, bull: false)]);
+        expect(r.status, LiqStatus.expired);
+        expect(r.chochOnConfirm, true);
+        final r2 = f([brk(40, bull: false, fvg: true)]); // displacement diketahui di 41
+        expect(r2.status, LiqStatus.confirmed);
+        expect(r2.kind, 'mss');
+        expect(r2.confirmIdx, 41);
+      });
+      test('batas jendela: break di candle ke-10 sesudah konfirmasi masih dihitung, ke-11 tidak', () {
+        expect(f([brk(50, bull: false)]).status, LiqStatus.confirmed);
+        expect(f([brk(51, bull: false)]).status, LiqStatus.expired);
+      });
+      test('tanpa backdating: status pada potongan data = pending sampai candle pengetahuan, lalu sama dengan data penuh', () {
+        final bs = [brk(43, bull: false)];
+        for (var n = 41; n <= 70; n++) {
+          final r = f(bs, n: n);
+          if (n - 1 < 43) {
+            expect(r.status, LiqStatus.pending, reason: 'n=$n');
+          } else {
+            expect(r.status, LiqStatus.confirmed, reason: 'n=$n');
+            expect(r.confirmIdx, 43);
+          }
+        }
+        // break "masa depan" pada daftar tidak memengaruhi potongan data yang belum mencapainya
+        expect(f([brk(60, bull: false)], n: 50).status, LiqStatus.pending);
+      });
+    });
+
+    // ---------- hasil / ekskursi ----------
+    group('ekskursi hasil', () {
+      List<Candle> flat() {
+        final d = bars(120);
+        put(d, 40, h: 101.4, c: 100.2); // candle konfirmasi; acuan = close 100,2
+        for (var i = 41; i < d.length; i++) {
+          put(d, i, h: 100.3, l: 100.1, c: 100.2); // sesudah konfirmasi: sempit, agar ekskursi hanya dari candle yang disetel
+        }
+        return d;
+      }
+
+      test('hit pertama: arah berlawanan sisi yang ditembus = rev; searah = adv; satu candle menyentuh keduanya = adv', () {
+        var d = flat();
+        put(d, 41, l: 99.1); // turun >= 1 ATR (<= 99,2) lebih dulu
+        var o = liqOutcome(d, 40, high: true, atr: 1.0);
+        expect(o.first1, 'rev');
+        d = flat();
+        put(d, 42, h: 101.3);
+        o = liqOutcome(d, 40, high: true, atr: 1.0);
+        expect(o.first1, 'adv');
+        d = flat();
+        put(d, 41, h: 101.3, l: 99.1);
+        expect(liqOutcome(d, 40, high: true, atr: 1.0).first1, 'adv');
+        // cermin: sweep low, rev = naik
+        d = flat();
+        put(d, 41, h: 101.3);
+        expect(liqOutcome(d, 40, high: false, atr: 1.0).first1, 'rev');
+      });
+      test('ekskursi per horizon (H10/H20/H40) dan done', () {
+        final d = flat();
+        put(d, 45, h: 100.9, l: 99.6); // H10: up 0,7 dn 0,6
+        put(d, 55, h: 101.0, l: 99.4); // H20: up 0,8 dn 0,8
+        put(d, 70, h: 101.1, l: 99.3); // H40: up 0,9 dn 0,9
+        final o = liqOutcome(d, 40, high: true, atr: 1.0);
+        expect(o.up[0], closeTo(0.7, 1e-9));
+        expect(o.dn[0], closeTo(0.6, 1e-9));
+        expect(o.up[1], closeTo(0.8, 1e-9));
+        expect(o.dn[1], closeTo(0.8, 1e-9));
+        expect(o.up[2], closeTo(0.9, 1e-9));
+        expect(o.dn[2], closeTo(0.9, 1e-9));
+        expect(o.first1, 'none');
+        expect(o.done, true);
+      });
+      test('horizon belum lengkap = null; first1 belum ditentukan; done false', () {
+        final d = flat();
+        var o = liqOutcome(d.sublist(0, 46), 40, high: true, atr: 1.0); // 5 candle sesudah konfirmasi
+        expect(o.up, [null, null, null]);
+        expect(o.first1, isNull);
+        expect(o.done, false);
+        o = liqOutcome(d.sublist(0, 56), 40, high: true, atr: 1.0); // H10 lengkap, H20 belum
+        expect(o.up[0], isNotNull);
+        expect(o.up[1], isNull);
+        expect(o.done, false);
+      });
+      test('tanpa look-ahead: candle pada dan sebelum konfirmasi (high/low) tidak memengaruhi hasil; candle sesudahnya memengaruhi', () {
+        final a = flat();
+        final base = liqOutcome(a, 40, high: true, atr: 1.0);
+        final b = flat();
+        put(b, 40, h: 110.0, l: 90.0); // candle konfirmasi sendiri (acuan hanya close)
+        put(b, 39, h: 120.0, l: 80.0);
+        put(b, 10, h: 130.0, l: 70.0);
+        final o = liqOutcome(b, 40, high: true, atr: 1.0);
+        expect(o.up, base.up);
+        expect(o.dn, base.dn);
+        expect(o.first1, base.first1);
+        final c = flat();
+        put(c, 41, h: 103.0);
+        expect(liqOutcome(c, 40, high: true, atr: 1.0).up[0], isNot(base.up[0]));
+      });
+      test('atr <= 0 atau indeks tidak valid: tidak menghitung', () {
+        final d = flat();
+        expect(liqOutcome(d, 40, high: true, atr: 0).done, false);
+        expect(liqOutcome(d, -1, high: true, atr: 1).up, [null, null, null]);
+      });
+    });
+
+    test('sensitivitas sweepSlowMax: lag close-back pertama (1..6), selesai bila jendela lengkap', () {
+      final d = base(80);
+      for (var i = 30; i <= 33; i++) {
+        put(d, i, h: 101.5, c: 101.3);
+      }
+      put(d, 34, c: 100.5); // lag 4
+      var b = liqBackInside(d, 30, high: true, level: 101.0);
+      expect(b.lag, 4);
+      expect(b.done, true);
+      for (var i = 30; i <= 36; i++) {
+        put(d, i, h: 101.5, c: 101.3);
+      }
+      b = liqBackInside(d, 30, high: true, level: 101.0);
+      expect(b.lag, isNull);
+      expect(b.done, true); // 6 candle lewat, tidak ada close-back
+      b = liqBackInside(d.sublist(0, 34), 30, high: true, level: 101.0);
+      expect(b.done, false);
+    });
+
+    // ---------- konteks titik-waktu ----------
+    test('konteks: hanya data sampai indeks tersebut; mengubah/menambah candle sesudahnya tidak berubah', () {
+      for (var seed = 1; seed <= 8; seed++) {
+        final d = walk(300, seed: seed, vol: 1 + (seed % 3) * 0.4);
+        final c = liqContextAt(d, 180);
+        expect(c.ok, true);
+        final d2 = [...d];
+        for (var i = 181; i < d2.length; i++) {
+          d2[i] = Candle(d2[i].t, 500, 900, 100, 700, 1);
+        }
+        expect(liqContextAt(d2, 180), c, reason: 'seed $seed');
+        expect(liqContextAt(d.sublist(0, 181), 180), c, reason: 'seed $seed');
+        expect(liqContextAt(d.sublist(0, 250), 180), c);
+      }
+      expect(liqContextAt(bars(40), 30).ok, false); // data terlalu pendek untuk analisis
+      expect(liqContextAt(bars(40), 99).ok, false);
+    });
+
+    // ---------- pembentukan sampel ----------
+    test('fast: sampel lahir pada candle breach; slow: hanya SETELAH candle close-back selesai, eventT != confirmedT', () {
+      final d = base(200);
+      put(d, 155, h: 101.4, c: 101.2); // breach: close di luar
+      put(d, 156, h: 101.3, c: 100.8); // close kembali (lag 1)
+      // data berakhir di breach: masih breakout slowOpen -> belum ada sampel
+      final e0 = ev1(d.sublist(0, 156));
+      expect(e0.kind, LiqKind.breakout);
+      expect(e0.slowOpen, true);
+      expect(liqSampleFromEvent('XAUUSD', '5m', e0, d.sublist(0, 156), const []), isNull);
+      // sesudah close-back selesai: slow
+      final dd = d.sublist(0, 157);
+      final e = ev1(dd);
+      expect(e.kind, LiqKind.slow);
+      final s = liqSampleFromEvent('XAUUSD', '5m', e, dd, const [])!;
+      expect(s.kind, 'slow');
+      expect(s.eventMs, _msOf(d[155].t));
+      expect(s.confirmedMs, _msOf(d[156].t));
+      expect(s.confirmedMs, isNot(s.eventMs));
+      expect(s.lagToClose, 1);
+      expect(s.seenLag, 0);
+      expect(s.key, 'XAUUSD|5m|${e.id}');
+      // konteks event dan confirmed dihitung pada data yang dipotong di waktunya masing-masing (di sini beda sesi: 12:55 vs 13:00 UTC)
+      expect(s.eventCtx.sess, 'london');
+      expect(s.confirmedCtx.sess, 'ny');
+      expect(s.eventCtx, liqContextAt(d.sublist(0, 156), 155));
+      expect(s.confirmedCtx, liqContextAt(d.sublist(0, 157), 156));
+      // fast: eventT == confirmedT, konteks sama
+      final f = base(200);
+      put(f, 150, h: 101.4, c: 100.2);
+      final fe = ev1(f);
+      final fs = liqSampleFromEvent('XAUUSD', '5m', fe, f, const [])!;
+      expect(fs.kind, 'fast');
+      expect(fs.eventMs, fs.confirmedMs);
+      expect(fs.eventCtx, fs.confirmedCtx);
+      expect(fs.lagToClose, 0);
+      expect(fs.high, true);
+      expect(fs.wickDepth, closeTo(0.4, 1e-9));
+    });
+
+    test('breakout (kontrol) lahir setelah jendela sweepSlowMax habis; confirmedT = breach + 3 candle (bukan saat breach)', () {
+      final d = base(200);
+      for (var i = 155; i <= 158; i++) {
+        put(d, i, h: 101.5, c: 101.3);
+      }
+      put(d, 159, c: 100.5); // close-back terlambat (lag 4)
+      for (final n in [156, 157, 158]) {
+        final e = ev1(d.sublist(0, n));
+        expect(e.slowOpen, true, reason: 'n=$n');
+        expect(liqSampleFromEvent('XAUUSD', '5m', e, d.sublist(0, n), const []), isNull, reason: 'n=$n');
+      }
+      final dd = d.sublist(0, 159); // idx terakhir 158 = breach + 3
+      final e = ev1(dd);
+      expect(e.kind, LiqKind.breakout);
+      expect(e.slowOpen, false);
+      final s = liqSampleFromEvent('XAUUSD', '5m', e, dd, const [])!;
+      expect(s.kind, 'breakout');
+      expect(s.eventMs, _msOf(d[155].t));
+      expect(s.confirmedMs, _msOf(d[158].t));
+      expect(s.lagToClose, 3);
+      expect(s.backDone, false); // lag close-back 4..6 belum bisa diamati
+      // data bertambah: lag 4 teramati; hasil dihitung HANYA dari candle sesudah d[158]
+      final full = d.sublist(0, 200);
+      expect(evaluateSample(s, full, const []), true);
+      expect(s.backLag, 4);
+      expect(s.backDone, true);
+      expect(s.up[0], isNotNull);
+    });
+
+    test('hasil sampel tidak bergantung pada candle jauh sebelum konfirmasi (di luar jendela ATR), hanya pada candle sesudahnya', () {
+      final d = base(200);
+      put(d, 150, h: 101.4, c: 100.2);
+      put(d, 155, h: 101.0, l: 99.3);
+      final a = liqSampleFromEvent('XAUUSD', '5m', ev1(d), d, const [])!;
+      final d2 = base(200);
+      put(d2, 150, h: 101.4, c: 100.2);
+      put(d2, 155, h: 101.0, l: 99.3);
+      put(d2, 120, h: 100.9, l: 99.0);
+      put(d2, 100, h: 100.9, l: 99.0);
+      final b = liqSampleFromEvent('XAUUSD', '5m', ev1(d2), d2, const [])!;
+      expect(b.up, a.up);
+      expect(b.dn, a.dn);
+      expect(b.first1, a.first1);
+      final d3 = base(200);
+      put(d3, 150, h: 101.4, c: 100.2);
+      put(d3, 155, h: 101.0, l: 99.3);
+      put(d3, 152, h: 100.9, l: 98.0); // candle sesudah konfirmasi: harus berpengaruh
+      final c = liqSampleFromEvent('XAUUSD', '5m', ev1(d3), d3, const [])!;
+      expect(c.dn[0], isNot(a.dn[0]));
+    });
+
+    test('evaluateSample: maju bertahap; bagian final tidak berubah walau data berikutnya sangat berbeda', () {
+      final d = base(220);
+      put(d, 100, h: 101.4, c: 100.2);
+      final bs = [brk(103, bull: false)];
+      final s = liqSampleFromEvent('XAUUSD', '5m', ev1(d.sublist(0, 105)), d.sublist(0, 105), bs)!;
+      expect(s.status, LiqStatus.confirmed);
+      expect(s.up[0], isNull);
+      expect(s.isFinal, false);
+      expect(evaluateSample(s, d.sublist(0, 111), bs), true); // H10 lengkap
+      expect(s.up[0], isNotNull);
+      final h10 = s.up[0];
+      // data berikutnya berbeda drastis pada candle yang sudah dipakai: nilai H10 tidak ditimpa
+      final w = [...d];
+      for (var i = 101; i < w.length; i++) {
+        w[i] = Candle(w[i].t, 100, 150, 60, 100, 1);
+      }
+      evaluateSample(s, w, bs);
+      expect(s.up[0], h10);
+      expect(s.up[1], isNotNull); // horizon baru terisi dari data yang ada
+      expect(s.isFinal, true);
+      final snap = jsonEncode(s.toJson());
+      final w2 = [...d];
+      for (var i = 90; i < w2.length; i++) {
+        w2[i] = Candle(w2[i].t, 100, 300, 10, 200, 1);
+      }
+      expect(evaluateSample(s, w2, [brk(101, bull: true)]), false);
+      expect(jsonEncode(s.toJson()), snap);
+    });
+
+    test('candle kejadian keluar dari jendela data: pending/hasil belum lengkap = LOST (bukan failed); yang sudah final tetap', () {
+      final d = base(220);
+      put(d, 100, h: 101.4, c: 100.2);
+      // pending: belum ada konfirmasi
+      final p = liqSampleFromEvent('XAUUSD', '5m', ev1(d.sublist(0, 105)), d.sublist(0, 105), const [])!;
+      expect(p.status, LiqStatus.pending);
+      expect(evaluateSample(p, d.sublist(101), const []), true); // jendela mulai sesudah candle konfirmasi
+      expect(p.status, LiqStatus.lost);
+      expect(p.outcomeLost, true);
+      expect(p.status, isNot(LiqStatus.failed));
+      expect(p.isFinal, true);
+      // confirmed (final) lalu hasil belum lengkap: status tetap confirmed, hasil lost
+      final bs = [brk(103, bull: false)];
+      final c = liqSampleFromEvent('XAUUSD', '5m', ev1(d.sublist(0, 108)), d.sublist(0, 108), bs)!;
+      expect(c.status, LiqStatus.confirmed);
+      evaluateSample(c, d.sublist(105, 120), bs);
+      expect(c.status, LiqStatus.confirmed);
+      expect(c.outcomeLost, true);
+      expect(c.up[0], isNull);
+      // data lebih lama dari kejadian: tidak ada perubahan
+      final q = liqSampleFromEvent('XAUUSD', '5m', ev1(d.sublist(0, 105)), d.sublist(0, 105), const [])!;
+      expect(evaluateSample(q, d.sublist(0, 90), const []), false);
+      expect(q.status, LiqStatus.pending);
+    });
+
+    test('jendela bergeser tetapi masih mencakup candle konfirmasi: kunci dan hasil identik', () {
+      final d = base(220);
+      put(d, 190, h: 101.4, c: 100.2);
+      put(d, 202, h: 101.2, l: 99.4);
+      final a = liqSampleFromEvent('XAUUSD', '5m', ev1(d), d, const [])!;
+      final sh = d.sublist(5); // pivot ikut bergeser ke idx 5
+      final b = liqSampleFromEvent('XAUUSD', '5m', ev1(sh, piv: 5), sh, const [])!;
+      expect(b.key, a.key); // satu kejadian = satu kunci walau indeks bergeser
+      expect(b.eventMs, a.eventMs);
+      expect(b.confirmedMs, a.confirmedMs);
+      expect(b.level, a.level);
+      expect(b.extreme, a.extreme);
+      expect(b.up, a.up);
+      expect(b.dn, a.dn);
+      expect(b.first1, a.first1);
+    });
+
+    test('JSON: bolak-balik utuh, kunci hilang ditoleransi, skema asing diabaikan', () {
+      final d = base(220);
+      put(d, 100, h: 101.4, c: 100.2);
+      final s = liqSampleFromEvent('XAUUSD', '5m', ev1(d.sublist(0, 108)), d.sublist(0, 108), [brk(103, bull: false)])!;
+      evaluateSample(s, d, [brk(103, bull: false)]);
+      final j = jsonDecode(jsonEncode(s.toJson())) as Map<String, dynamic>;
+      final r = LiqSample.fromJson(j)!;
+      expect(jsonEncode(r.toJson()), jsonEncode(s.toJson()));
+      expect(r.key, s.key);
+      expect(r.status, s.status);
+      expect(r.eventCtx, s.eventCtx);
+      final bad = Map<String, dynamic>.from(j)..['v'] = 2;
+      expect(LiqSample.fromJson(bad), isNull);
+      final lean = {'v': 1, 'code': 'X', 'iv': '5m', 'id': 'LIQ:1:H'};
+      final l = LiqSample.fromJson(lean)!;
+      expect(l.status, LiqStatus.pending);
+      expect(l.up, [null, null, null]);
+    });
+  });
 }
+
+int _msOf(DateTime t) => t.toUtc().millisecondsSinceEpoch;

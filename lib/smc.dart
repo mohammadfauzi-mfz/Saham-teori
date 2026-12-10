@@ -388,6 +388,9 @@ class Smc {
   final int trend; // 1 bullish, -1 bearish, 0 belum jelas
   final double price, atr;
   final List<SmcBreak> breaks;
+  /// Seluruh break (BOS/CHoCH/INIT) pada data analisis, berurutan. [breaks] di atas tetap 6 terakhir (tidak berubah); ini hanya untuk
+  /// penelusuran/Uji maju (mis. CHoCH/MSS setelah sweep) agar tidak terpotong.
+  final List<SmcBreak> allBreaks;
   final List<SmcZone> obs, fvgs;
   final List<SmcLiq> liq;
   /// Klaster EQH/EQL (Tahap 3A, metadata; `liq` lama tidak berubah).
@@ -421,7 +424,7 @@ class Smc {
       ];
   Smc(this.trend, this.price, this.atr, this.breaks, this.obs, this.fvgs, this.liq, this.sweep,
       this.sweepBull, this.eq, this.rangeHi, this.rangeLo, this.pd, this.setup, this.setupNote,
-      {this.trendMajor = 0, this.lvls = const [], this.hist = const [], this.eqLevels = const [], this.liqEvents = const []});
+      {this.trendMajor = 0, this.lvls = const [], this.hist = const [], this.eqLevels = const [], this.liqEvents = const [], this.allBreaks = const []});
 
   String get trendName => trend == 1 ? 'Bullish' : (trend == -1 ? 'Bearish' : 'Belum jelas');
   String get zoneName => pd == null ? '-' : (pd! < 45 ? 'Discount' : (pd! > 55 ? 'Premium' : 'Equilibrium'));
@@ -893,7 +896,7 @@ Smc? analyzeSmc(List<Candle> d, {int k = 3, bool idx = false, int? force, double
   return Smc(trend, price, atr, breaks.length > 6 ? breaks.sublist(breaks.length - 6) : breaks, obsKeep, fvKeep,
       liq, sweep, sweepBull, eq, rHi, rLo, pd, setup, note,
       trendMajor: trendMajor, lvls: lvls, hist: hist,
-      eqLevels: eqAll, liqEvents: buildLiqEvents(d, k, pivH, pivL, eqAll, lvls));
+      eqLevels: eqAll, liqEvents: buildLiqEvents(d, k, pivH, pivL, eqAll, lvls), allBreaks: breaks);
 }
 
 /// Menghitung status siklus hidup zona dari candle SESUDAH candle konfirmasi (z.brk), sekaligus touches/sentuhan pertama.
@@ -975,6 +978,9 @@ void _evalDisp(List<Candle> d, SmcBreak b) {
   b.dispWhy = 'body/ATR ${b.bodyAtr.toStringAsFixed(2)} ${yn(b.dispBodyAtr)}, body/range ${b.bodyRatio.toStringAsFixed(2)} ${yn(b.dispRatio)}, '
       'searah ${yn(b.dirOk)}, FVG ${b.fvgPending ? 'menunggu candle berikut' : yn(b.dispFvg)}';
 }
+
+/// ATR(14) titik-waktu pada indeks [e] (14 candle yang berakhir di [e], hanya data sampai [e]); untuk Uji maju.
+double atrAtIndex(List<Candle> d, int e) => _atrAt(d, e);
 
 /// ATR(14) titik-waktu (14 candle yang berakhir di [e]).
 double _atrAt(List<Candle> d, int e) {
