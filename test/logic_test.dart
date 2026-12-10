@@ -3303,7 +3303,7 @@ void main() {
     test('berkas rusak tanpa cadangan: baris utuh diselamatkan; tak ada yang bisa dibaca -> unrecoverable dan tidak ditimpa kosong', () async {
       final a = mk(100), b = mk(60);
       await lg().upsert([a, b]);
-      File(lg().bakPath).deleteSync();
+      if (File(lg().bakPath).existsSync()) File(lg().bakPath).deleteSync();
       final text = File(lg().mainPath).readAsStringSync();
       final cut = text.substring(0, text.length - 40); // buang ekor: baris terakhir terpotong
       File(lg().mainPath).writeAsStringSync(cut);
