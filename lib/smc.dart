@@ -134,8 +134,12 @@ class Smc {
   final String setupNote;
   final int trendMajor; // struktur utama (swing 10 candle) sebagai pembanding struktur internal
   int get trendInternal => trend; // struktur internal (pivot k=3 pada TF analisis)
-  /// Struktur internal dan major sama-sama jelas tetapi berlawanan arah.
-  bool get conflict => trend != 0 && trendMajor != 0 && trend != trendMajor;
+  /// TREND CONFLICT: internal dan major sama-sama jelas (bukan 0) tetapi berlawanan arah.
+  /// TREND UNCLEAR ([trendUnclear]): salah satu atau keduanya belum jelas (0). Keduanya saling lepas.
+  /// Catatan: peringatan UI "berbeda dari struktur internal" (analysis_page.dart) memakai aturan `major != 0 && major != internal`,
+  /// jadi menyala untuk conflict DAN untuk kasus internal=0 dengan major jelas (unclear). UI sengaja tidak diubah.
+  bool get conflict => trendState(trend, trendMajor) == 'conflict';
+  bool get trendUnclear => trendState(trend, trendMajor) == 'unclear';
   final List<SmcLvl> lvls;
   /// Riwayat zona (OB/FVG/IFVG) beserta status akhirnya, termasuk yang INVALIDATED/FILLED/EXPIRED. Hanya untuk penelusuran: bukan kandidat entry.
   final List<SmcZone> hist;
@@ -722,6 +726,10 @@ void _fvgQuality(List<Candle> d, int i, bool bull, SmcZone z) {
 }
 
 /// Arah struktur utama: BOS/CHoCH berdasarkan swing besar (k candle kiri-kanan), tanpa Order Block.
+/// 'agree' (jelas dan searah) | 'conflict' (jelas dan berlawanan) | 'unclear' (salah satu/keduanya 0).
+String trendState(int internal, int major) =>
+    (internal == 0 || major == 0) ? 'unclear' : (internal == major ? 'agree' : 'conflict');
+
 /// Hasil pembacaan struktur (pivot fraktal k) pada rentang [s0, n).
 class StructRes {
   final int trend; // 1 / -1 / 0

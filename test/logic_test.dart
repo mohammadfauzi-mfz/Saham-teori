@@ -1627,4 +1627,27 @@ void main() {
       }
     });
   });
+
+  group('Tahap 2C – conflict vs unclear (dokumentasi perilaku)', () {
+    test('9 kombinasi internal x major: agree / conflict / unclear saling lepas', () {
+      final exp = {
+        '1,1': 'agree', '-1,-1': 'agree',
+        '1,-1': 'conflict', '-1,1': 'conflict',
+        '0,0': 'unclear', '0,1': 'unclear', '0,-1': 'unclear', '1,0': 'unclear', '-1,0': 'unclear',
+      };
+      exp.forEach((k, v) {
+        final p = k.split(',').map(int.parse).toList();
+        expect(trendState(p[0], p[1]), v, reason: k);
+      });
+    });
+    test('aturan peringatan UI lama (major != 0 && major != internal) = conflict ATAU unclear dengan internal 0', () {
+      for (final i in [-1, 0, 1]) {
+        for (final m in [-1, 0, 1]) {
+          final ui = m != 0 && m != i;
+          final st = trendState(i, m);
+          expect(ui, (st == 'conflict') || (st == 'unclear' && i == 0 && m != 0), reason: '$i,$m');
+        }
+      }
+    });
+  });
 }
