@@ -2991,15 +2991,88 @@ void main() {
       expect(s2.kindDone, true);
     });
 
-    test('sampel: klasifikasi menunggu lalu data terpotong -> kind lost (bukan choch), status confirmed tetap', () {
+    test('klasifikasi menunggu: data berakhir di q tetap menunggu (pemindaian berulang), q+1 menentukan, sampel baru pada data penuh sama', () {
+      final d = base(220);
+      put(d, 100, h: 101.4, c: 100.2);
+      final pre = [brk(103, bull: false)];
+      final fvg = [brk(103, bull: false, fvg: true)];
+      final s = liqSampleFromEvent('XAUUSD', '5m', ev1(d.sublist(0, 104)), d.sublist(0, 104), pre)!;
+      for (var i = 0; i < 5; i++) {
+        expect(evaluateSample(s, d.sublist(0, 104), pre), false, reason: 'ulang $i'); // data masih berakhir di q: tidak ada perubahan
+        expect(s.status, LiqStatus.confirmed);
+        expect(s.kindDone, false);
+        expect(s.confirmKind, isNull);
+      }
+      // data yang lebih tua dari q (mis. respons usang): tetap menunggu, bukan lost
+      expect(evaluateSample(s, d.sublist(0, 100), pre), false);
+      expect(s.kindDone, false);
+      expect(s.confirmKind, isNull);
+      // candle q+1 tersedia
+      expect(evaluateSample(s, d.sublist(0, 105), fvg), true);
+      expect(s.confirmKind, 'mss');
+      expect(s.kindDone, true);
+      expect(s.classMs, _msOf(d[104].t));
+      // sampel yang baru dibuat pada data penuh memberi klasifikasi dan waktu yang sama
+      for (final n in [105, 110, 130]) {
+        final t = liqSampleFromEvent('XAUUSD', '5m', ev1(d.sublist(0, n)), d.sublist(0, n), fvg)!;
+        expect(t.confirmKind, 'mss', reason: 'n=$n');
+        expect(t.confirmMs, s.confirmMs);
+        expect(t.classMs, s.classMs);
+      }
+    });
+
+    test('data bergeser: candle q dan q+1 masih ada (candle sweep sudah keluar) -> klasifikasi tetap ditentukan; hasil ekskursi lost', () {
       final d = base(220);
       put(d, 100, h: 101.4, c: 100.2);
       final s = liqSampleFromEvent('XAUUSD', '5m', ev1(d.sublist(0, 104)), d.sublist(0, 104), [brk(103, bull: false)])!;
       expect(s.kindDone, false);
-      evaluateSample(s, d.sublist(102), [brk(1, bull: false)]); // jendela mulai sesudah candle konfirmasi sweep
+      evaluateSample(s, d.sublist(101, 105), [brk(2, bull: false, fvg: true)]); // q = idx 2, q+1 = idx 3
       expect(s.status, LiqStatus.confirmed);
-      expect(s.confirmKind, 'lost');
+      expect(s.confirmKind, 'mss');
       expect(s.kindDone, true);
+      expect(s.kindUsable, true);
+      expect(s.outcomeLost, true);
+    });
+
+    test('lost klasifikasi hanya bila candle q sudah tidak tersedia atau break-nya tak ditemukan; status confirmed tetap', () {
+      final d = base(220);
+      put(d, 100, h: 101.4, c: 100.2);
+      final mk = () => liqSampleFromEvent('XAUUSD', '5m', ev1(d.sublist(0, 104)), d.sublist(0, 104), [brk(103, bull: false)])!;
+      final a = mk();
+      evaluateSample(a, d.sublist(104), const []); // jendela mulai sesudah q
+      expect(a.status, LiqStatus.confirmed);
+      expect(a.confirmKind, 'lost');
+      expect(a.kindDone, true);
+      expect(a.kindUsable, false);
+      final b = mk();
+      evaluateSample(b, d.sublist(0, 106), const []); // q ada, tetapi break berlawanan tidak ada lagi di analisis
+      expect(b.status, LiqStatus.confirmed);
+      expect(b.confirmKind, 'lost');
+      expect(b.kindUsable, false);
+    });
+
+    test('statistik klasifikasi terpisah dari konfirmasi: lost-klasifikasi tetap confirmed, tidak masuk perbandingan CHoCH vs MSS', () {
+      LiqSample mk(LiqStatus st, {String? kind, bool done = true}) {
+        final x = LiqSample.fromJson({'v': 1, 'code': 'X', 'iv': '5m', 'id': 'LIQ:${st.index}:${kind ?? 'n'}:$done'})!;
+        x.status = st;
+        x.confirmKind = kind;
+        x.kindDone = done;
+        return x;
+      }
+
+      final xs = [
+        mk(LiqStatus.confirmed, kind: 'choch'),
+        mk(LiqStatus.confirmed, kind: 'mss'),
+        mk(LiqStatus.confirmed, done: false),
+        mk(LiqStatus.confirmed, kind: 'lost'),
+        mk(LiqStatus.failed),
+        mk(LiqStatus.lost),
+      ];
+      expect(liqKindCounts(xs), {'choch': 1, 'mss': 1, 'waiting': 1, 'lost': 1});
+      expect(liqClassRate(xs), closeTo(2 / 4, 1e-12));
+      expect(liqConfirmRate(xs), closeTo(4 / 5, 1e-12)); // lost-klasifikasi tetap confirmed; status lost tidak di penyebut
+      expect([for (final x in xs) x.kindUsable], [true, true, false, false, false, false]);
+      expect(liqClassRate([mk(LiqStatus.failed), mk(LiqStatus.lost)]), isNull);
     });
 
     test('statistik: lost dan pending tidak dihitung sebagai failed/kerugian dan tidak masuk penyebut tingkat konfirmasi', () {

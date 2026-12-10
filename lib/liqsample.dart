@@ -132,6 +132,29 @@ LiqFollow liqFollowUp(List<Candle> d, List<SmcBreak> breaks,
   return LiqFollow(LiqStatus.pending, null, null, null, null, onConfirm);
 }
 
+/// Hasil klasifikasi CHoCH vs MSS untuk konfirmasi pada candle [confirmIdx] (q). Tidak bergantung pada candle sweep.
+/// done=false & missing=false: data berakhir di q, menunggu candle q+1 (BUKAN lost). missing=true: tidak ada break berlawanan pada q di data/analisis
+/// ini (tidak dapat ditentukan).
+class LiqKindRes {
+  final String? kind;
+  final bool done, missing;
+  final int? classifiedIdx;
+  const LiqKindRes(this.kind, this.done, this.missing, this.classifiedIdx);
+}
+
+LiqKindRes liqClassify(List<Candle> d, List<SmcBreak> breaks, {required bool high, required int confirmIdx}) {
+  final q = confirmIdx;
+  final bs = <SmcBreak>[
+    for (final b in breaks)
+      if (b.kind == BreakKind.choch && b.bull != high && (b.to == q || (b.isMss && b.confirmedAt == q))) b
+  ];
+  if (bs.isEmpty) return const LiqKindRes(null, false, true, null);
+  int? mssAt(SmcBreak b) => b.isMss ? b.confirmedAt : null;
+  if (bs.any((b) => mssAt(b) != null && mssAt(b)! <= q)) return LiqKindRes('mss', true, false, q);
+  if (d.length - 1 >= q + 1) return LiqKindRes(bs.any((b) => mssAt(b) == q + 1) ? 'mss' : 'choch', true, false, q + 1);
+  return const LiqKindRes(null, false, false, null);
+}
+
 /// Ekskursi sesudah konfirmasi. Acuan = close candle konfirmasi; candle yang dihitung HANYA indeks > confirmedIdx.
 /// up[i]/dn[i]: ekskursi maksimum ke atas/bawah (x ATR) pada horizon LiqParams.horizons[i]; null = horizon belum lengkap.
 /// first1: 'rev' = +hitAtr ATR tercapai lebih dulu ke arah BERLAWANAN sisi yang ditembus (sweep high -> turun); 'adv' = ke arah sisi yang
@@ -241,6 +264,8 @@ class LiqSample {
   bool get statusUsable => status == LiqStatus.confirmed || status == LiqStatus.failed || status == LiqStatus.expired;
   /// Boleh masuk statistik hasil (ekskursi): horizon terakhir lengkap dan tidak lost.
   bool get outcomeUsable => outcomeDone && !outcomeLost;
+  /// Boleh masuk perbandingan kualitas CHoCH vs MSS: confirmed dengan klasifikasi final choch/mss (waiting dan lost dikecualikan).
+  bool get kindUsable => status == LiqStatus.confirmed && kindDone && (confirmKind == 'choch' || confirmKind == 'mss');
 
   Map<String, dynamic> toJson() => {
         'v': schema, 'algo': LiqParams.algo, 'code': code, 'iv': iv, 'id': id, 'ev': eventMs, 'cf': confirmedMs, 'seen': seenMs, 'lag': seenLag,
@@ -332,17 +357,37 @@ bool evaluateSample(LiqSample s, List<Candle> d, List<SmcBreak> breaks) {
   final ci = indexOfTime(d, s.confirmedT);
   final ms0 = _ms(d.first.t), ms1 = _ms(d.last.t);
   var ch = false;
+  // Klasifikasi CHoCH/MSS yang menunggu: bergantung pada candle konfirmasi q (confirmMs) dan q+1, BUKAN pada candle sweep.
+  // - data berakhir di q (atau lebih tua): tetap menunggu (bukan lost); diulang pada pemindaian berikutnya.
+  // - candle q sudah tidak ada padahal data mencapai waktunya, atau break-nya tidak lagi ditemukan: lost.
+  if (s.status == LiqStatus.confirmed && !s.kindDone && s.confirmMs != null) {
+    final qi = indexOfTime(d, DateTime.fromMillisecondsSinceEpoch(s.confirmMs!, isUtc: true));
+    if (qi < 0) {
+      if (ms1 >= s.confirmMs!) {
+        s.confirmKind = 'lost';
+        s.kindDone = true;
+        ch = true;
+      }
+    } else {
+      final r = liqClassify(d, breaks, high: s.high, confirmIdx: qi);
+      if (r.missing) {
+        s.confirmKind = 'lost';
+        s.kindDone = true;
+        ch = true;
+      } else if (r.done) {
+        s.confirmKind = r.kind;
+        s.kindDone = true;
+        s.classMs = _ms(d[r.classifiedIdx!].t);
+        ch = true;
+      }
+    }
+  }
   if (ci < 0) {
     // data lebih lama dari kejadian: tidak bisa menilai apa pun, tunggu; data yang sudah melewati kejadian tetapi tak mencakupnya: lost
-    if (ms1 < s.confirmedMs) return false;
+    if (ms1 < s.confirmedMs) return ch;
     if (ms0 > s.confirmedMs || ms1 >= s.confirmedMs) {
       if (s.status == LiqStatus.pending) {
         s.status = LiqStatus.lost;
-        ch = true;
-      }
-      if (!s.kindDone) {
-        s.confirmKind = 'lost'; // status confirmed tetap; hanya klasifikasi CHoCH/MSS yang tak dapat ditentukan
-        s.kindDone = true;
         ch = true;
       }
       if (!s.outcomeFinal) {
@@ -367,21 +412,6 @@ bool evaluateSample(LiqSample s, List<Candle> d, List<SmcBreak> breaks) {
       s.failMs = f.failIdx == null ? null : _ms(d[f.failIdx!].t);
       s.resolvedMs = f.resolvedIdx == null ? null : _ms(d[f.resolvedIdx!].t);
       s.chochOnConfirm = f.chochOnConfirm;
-      ch = true;
-    }
-  } else if (s.status == LiqStatus.confirmed && !s.kindDone) {
-    // status sudah final; hanya klasifikasi CHoCH/MSS yang menunggu satu candle. Status/waktu konfirmasi tidak diubah.
-    final f = liqFollowUp(d, breaks, high: s.high, extreme: s.extreme, confirmedIdx: ci);
-    if (f.status == LiqStatus.confirmed && f.confirmIdx != null && _ms(d[f.confirmIdx!].t) == s.confirmMs) {
-      if (f.kindFinal) {
-        s.confirmKind = f.kind;
-        s.kindDone = true;
-        s.classMs = _ms(d[f.classifiedIdx!].t);
-        ch = true;
-      }
-    } else {
-      s.confirmKind = 'lost'; // data/analisis berikutnya tidak lagi mendukung konfirmasi yang sama: tidak ditebak
-      s.kindDone = true;
       ch = true;
     }
   }
@@ -436,4 +466,28 @@ double? liqConfirmRate(Iterable<LiqSample> xs) {
   final c = liqStatusCounts(xs);
   final den = c['confirmed']! + c['failed']! + c['expired']!;
   return den == 0 ? null : c['confirmed']! / den;
+}
+
+/// Hitungan klasifikasi untuk sampel berstatus confirmed: choch, mss (final), waiting (menunggu candle berikutnya), lost.
+Map<String, int> liqKindCounts(Iterable<LiqSample> xs) {
+  final m = {'choch': 0, 'mss': 0, 'waiting': 0, 'lost': 0};
+  for (final x in xs) {
+    if (x.status != LiqStatus.confirmed) continue;
+    if (!x.kindDone) {
+      m['waiting'] = m['waiting']! + 1;
+    } else if (x.confirmKind == 'choch' || x.confirmKind == 'mss') {
+      m[x.confirmKind!] = m[x.confirmKind!]! + 1;
+    } else {
+      m['lost'] = m['lost']! + 1;
+    }
+  }
+  return m;
+}
+
+/// Tingkat klasifikasi = (choch + mss final) / (seluruh sampel confirmed). Terpisah dari [liqConfirmRate]; waiting dan lost tetap di penyebut
+/// agar terlihat berapa konfirmasi yang belum/tidak bisa digolongkan. null bila tidak ada sampel confirmed.
+double? liqClassRate(Iterable<LiqSample> xs) {
+  final c = liqKindCounts(xs);
+  final tot = c['choch']! + c['mss']! + c['waiting']! + c['lost']!;
+  return tot == 0 ? null : (c['choch']! + c['mss']!) / tot;
 }
