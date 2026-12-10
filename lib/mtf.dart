@@ -486,13 +486,9 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
   final hh = DateTime.now().toUtc().hour;
   if ((hh >= 7 && hh < 10) || (hh >= 12 && hh < 15)) feats.add('kz');
   if (u.ref == 'IFVG') feats.add('ifvg');
-  // Tahap 2B: klasifikasi break CHoCH terbaru searah setup (<= 40 candle). Hanya dicatat untuk Uji maju: tidak masuk Learner/skor/keputusan.
-  for (final b in sm.breaks.reversed) {
-    if (b.kind == BreakKind.choch && b.bull == u.buy && b.to >= d.length - 40) {
-      feats.add(b.isMss ? 'mss_d' : 'choch_nd');
-      break;
-    }
-  }
+  // Tahap 2B: klasifikasi CHoCH terbaru searah setup; hanya yang sudah terkonfirmasi pada data ini (lihat structFeat). Tidak masuk Learner/skor/keputusan.
+  final sf = structFeat(sm, u.buy, d.length);
+  if (sf != null) feats.add(sf);
   final qz = u.zone; // kualitas FVG (eksperimen): hanya dicatat untuk Uji maju, tidak memengaruhi skor/keputusan
   if (qz != null && qz.kind == 'FVG' && qz.quality != null) feats.add(qz.quality! ? 'fvg_q' : 'fvg_nq');
   // inversion baru: FVG searah setup baru saja ditembus penutupan candle (pemicu entry di video ICT: "SIBI ke-invers = buy")

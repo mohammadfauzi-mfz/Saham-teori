@@ -1408,4 +1408,223 @@ void main() {
       }
     });
   });
+
+  group('Tahap 2B – konfirmasi MSS tanpa backdating', () {
+    final t0 = DateTime.utc(2026, 1, 5);
+    List<Candle> mk(List<List<double>> r) =>
+        [for (var i = 0; i < r.length; i++) Candle(t0.add(Duration(minutes: 15 * i)), r[i][0], r[i][1], r[i][2], r[i][3], 1)];
+    List<List<double>> flat(int n, [double p = 100]) => [for (var i = 0; i < n; i++) [p, p + 0.5, p - 0.5, p]];
+    List<List<double>> mir(List<List<double>> r) => [for (final c in r) [200 - c[0], 200 - c[2], 200 - c[1], 200 - c[3]]];
+    List<List<double>> cho(List<double> brk, List<double> next) => [
+          ...flat(70),
+          [100, 102, 99.8, 101],
+          ...flat(3),
+          [99.9, 103.5, 99.8, 103.2],
+          ...flat(16, 103),
+          [103, 103.5, 102, 102.5],
+          ...flat(3, 103),
+          brk,
+          next,
+          ...flat(3, 101.5),
+        ];
+    const noFvg = [101.0, 102.6, 100.8, 101.2];
+    SmcBreak at95(List<List<double>> r, {bool bull = false}) => analyzeSmc(mk(r))!.breaks.firstWhere((b) => b.to == 95);
+
+    test('jalur ATR: MSS terkonfirmasi di candle break tanpa menunggu candle ketiga', () {
+      final sm = analyzeSmc(mk(cho([103, 103.1, 100.0, 100.2], noFvg).sublist(0, 96)))!; // break candle = candle terakhir
+      final b = sm.breaks.last;
+      expect(b.to, 95);
+      expect(b.fvgPending, isTrue); // info FVG belum ada, tetapi jalur ATR sudah lengkap
+      expect(b.isMss, isTrue);
+      expect(b.confirmedAt, 95);
+      expect(b.confirmedAt, b.breakIdx);
+      expect(structFeat(sm, false, 96), 'mss_d');
+    });
+    test('jalur FVG: belum MSS final sebelum candle ketiga selesai; confirmedAt = candle sesudah break (beda dari breakIdx)', () {
+      final full = cho([102.4, 102.5, 101.5, 101.9], [101.0, 101.2, 100.5, 101.0]);
+      final p = analyzeSmc(mk(full.sublist(0, 96)))!;
+      final pb = p.breaks.last;
+      expect(pb.fvgPending, isTrue);
+      expect(pb.isMss, isFalse);
+      expect(pb.confirmedAt, isNull);
+      expect(structFeat(p, false, 96), 'choch_p'); // bukan mss_d: tidak ada backdating
+      final f = analyzeSmc(mk(full.sublist(0, 97)))!;
+      final fb = f.breaks.firstWhere((b) => b.to == 95);
+      expect(fb.isMss, isTrue);
+      expect(fb.breakIdx, 95);
+      expect(fb.confirmedAt, 96);
+      expect(fb.confirmedAt, isNot(fb.breakIdx));
+      expect(structFeat(f, false, 97), 'mss_d');
+    });
+    test('CHoCH tanpa displacement: choch_nd; lebih dari 40 candle lalu: tidak dicatat', () {
+      final r = cho([102.4, 102.5, 101.5, 101.9], [101.9, 102.6, 101.5, 101.9]);
+      expect(structFeat(analyzeSmc(mk(r))!, false, r.length), 'choch_nd');
+      final old = [...r, ...flat(45, 101.5)];
+      expect(structFeat(analyzeSmc(mk(old))!, false, old.length), isNull);
+      expect(structFeat(analyzeSmc(mk(r))!, true, r.length), isNull); // arah setup berbeda
+    });
+    test('FVG berlawanan arah tidak mengonfirmasi: break bearish dengan gap bullish, dan sebaliknya', () {
+      final bearBreakUpGap = cho([102.4, 102.5, 101.5, 101.9], [105, 106, 104.5, 105.5]); // candle sesudahnya melompat NAIK
+      final b = at95(bearBreakUpGap);
+      expect(b.bull, isFalse);
+      expect(b.dispFvg, isFalse);
+      expect(b.isMss, isFalse);
+      final bullBreakDownGap = mir(bearBreakUpGap);
+      final m = at95(bullBreakDownGap);
+      expect(m.bull, isTrue);
+      expect(m.dispFvg, isFalse);
+      expect(m.isMss, isFalse);
+    });
+    test('FVG searah mengonfirmasi: bullish untuk break bullish (cermin), bearish untuk break bearish', () {
+      final r = cho([102.4, 102.5, 101.5, 101.9], [101.0, 101.2, 100.5, 101.0]);
+      expect(at95(r).dispFvg, isTrue);
+      final m = at95(mir(r));
+      expect(m.bull, isTrue);
+      expect(m.dispFvg, isTrue);
+      expect(m.isMss, isTrue);
+      expect(m.confirmedAt, 96);
+    });
+    test('INIT dan BOS tidak pernah mendapat fitur MSS walau displacement kuat', () {
+      final sm = analyzeSmc(mk(cho([103, 103.1, 100.0, 100.2], noFvg).sublist(0, 80)))!; // hanya INIT bullish
+      expect(sm.breaks.single.kind, BreakKind.init);
+      expect(sm.breaks.single.displacement, isTrue);
+      expect(structFeat(sm, true, 80), isNull);
+    });
+  });
+
+  group('Tahap 2C – internal vs major trend', () {
+    final t0 = DateTime.utc(2026, 1, 5);
+    List<Candle> mk(List<List<double>> r) =>
+        [for (var i = 0; i < r.length; i++) Candle(t0.add(Duration(minutes: 15 * i)), r[i][0], r[i][1], r[i][2], r[i][3], 1)];
+    List<List<double>> flat(int n, [double p = 100]) => [for (var i = 0; i < n; i++) [p, p + 0.5, p - 0.5, p]];
+    List<List<double>> mir(List<List<double>> r) => [for (final c in r) [200 - c[0], 200 - c[2], 200 - c[1], 200 - c[3]]];
+    // pivot besar 110 (k=10) -> turun -> pivot low besar 85 -> close 84 (idx 62): major bearish -> pantulan kecil, CHoCH internal bullish (idx 70)
+    List<List<double>> maj() => [
+          ...flat(40),
+          [100, 110, 99.8, 105],
+          for (var t = 1; t <= 10; t++) [105 - (t - 1) * 1.5, 105 - (t - 1) * 1.5 + 0.2, 105 - t * 1.5 - 0.2, 105 - t * 1.5],
+          [90, 90.2, 85, 88],
+          ...flat(10, 90),
+          [90, 90.2, 83.0, 84], // 62: close < 85
+          [84, 85.5, 83.8, 85],
+          [85, 87, 84.8, 86.8],
+          [86.8, 89, 86.6, 88.8],
+          [88.8, 92, 88.6, 91.5], // 66: pivot high kecil 92
+          [91.5, 91.8, 89, 90],
+          [90, 91, 88.5, 89],
+          [89, 90.5, 88, 89.5],
+          [89.5, 94, 89.4, 93.5], // 70: close > 92
+          ...flat(3, 93),
+        ];
+    test('internal bullish tetapi major bearish: conflict benar', () {
+      final sm = analyzeSmc(mk(maj()))!;
+      expect(sm.trend, 1);
+      expect(sm.trendInternal, 1);
+      expect(sm.trendMajor, -1);
+      expect(sm.conflict, isTrue);
+    });
+    test('internal bearish tetapi major bullish (cermin)', () {
+      final sm = analyzeSmc(mk(mir(maj())))!;
+      expect(sm.trend, -1);
+      expect(sm.trendMajor, 1);
+      expect(sm.conflict, isTrue);
+    });
+    test('searah: tidak conflict; sebelum break ada salah satu 0: tidak conflict', () {
+      final a = analyzeSmc(mk(maj().sublist(0, 63)))!; // break turun di idx 62: internal -1 dan major -1
+      expect(a.trend, -1);
+      expect(a.trendMajor, -1);
+      expect(a.conflict, isFalse);
+      final b = analyzeSmc(mk(maj().sublist(0, 62)))!; // belum ada break
+      expect(b.trend, 0);
+      expect(b.trendMajor, 0);
+      expect(b.conflict, isFalse);
+    });
+    test('data tidak cukup: < 60 candle tidak dianalisis; data datar 60 candle = belum jelas', () {
+      expect(analyzeSmc(mk(flat(59))), isNull);
+      final s = analyzeSmc(mk(flat(60)))!;
+      expect(s.trend, 0);
+      expect(s.trendMajor, 0);
+      expect(s.conflict, isFalse);
+    });
+    test('candle berjalan: closedOnly mencegah break dari candle yang belum selesai pada struktur internal dan major', () {
+      final base = mk(maj().sublist(0, 62));
+      final now = DateTime.now().toUtc();
+      final forming = [...base, Candle(now.subtract(const Duration(minutes: 1)), 90, 90.2, 83.0, 84, 1)];
+      final cut = closedOnly(forming, '15m', 'XAUUSD');
+      expect(cut.length, base.length);
+      final c = analyzeSmc(cut)!;
+      expect(c.trend, 0);
+      expect(c.trendMajor, 0);
+      final raw = analyzeSmc(forming)!; // tanpa pemotongan: struktur berubah (repaint yang dicegah)
+      expect(raw.trend, -1);
+      expect(raw.trendMajor, -1);
+    });
+    test('jumlah candle bertambah tanpa break baru: hasil struktur stabil', () {
+      final a = analyzeSmc(mk(maj().sublist(0, 63)))!;
+      final b = analyzeSmc(mk(maj().sublist(0, 66)))!;
+      expect([b.trend, b.trendMajor], [a.trend, a.trendMajor]);
+    });
+    test('tanpa regresi: trendMajor identik dengan algoritma lama pada data acak (berbagai panjang)', () {
+      int oldMajor(List<Candle> d, int s0, int k) {
+        final n = d.length;
+        if (n < s0 + 2 * k + 10) return 0;
+        var trend = 0, hP = 0.0, lP = 0.0;
+        var hBroken = true, lBroken = true;
+        for (var i = s0; i < n; i++) {
+          final pi = i - k;
+          if (pi >= s0 + k) {
+            var hh = true, ll = true;
+            for (var j = pi - k; j <= pi + k; j++) {
+              if (j == pi) continue;
+              if (j < pi ? d[j].h >= d[pi].h : d[j].h > d[pi].h) hh = false;
+              if (j < pi ? d[j].l <= d[pi].l : d[j].l < d[pi].l) ll = false;
+            }
+            if (hh) {
+              hP = d[pi].h;
+              hBroken = false;
+            }
+            if (ll) {
+              lP = d[pi].l;
+              lBroken = false;
+            }
+          }
+          if (!hBroken && d[i].c > hP) {
+            trend = 1;
+            hBroken = true;
+          } else if (!lBroken && d[i].c < lP) {
+            trend = -1;
+            lBroken = true;
+          }
+        }
+        return trend;
+      }
+
+      var nz = 0;
+      for (var seed = 1; seed <= 20; seed++) {
+        for (final n in [90, 200, 350, 700]) {
+          final d = walk(n, seed: seed, drift: (seed % 3 - 1) * 0.1, vol: 1 + (seed % 3) * 0.5);
+          final sm = analyzeSmc(d)!;
+          expect(sm.trendMajor, oldMajor(d, math.max(0, n - 600), 10), reason: 'seed $seed n $n');
+          if (sm.trendMajor != 0) nz++;
+        }
+      }
+      expect(nz, greaterThan(10)); // tes bermakna: banyak kasus bukan 0
+    });
+    test('struktur internal di analyzeSmc setara dengan structureOf (k=2 dan k=3)', () {
+      for (var seed = 1; seed <= 12; seed++) {
+        for (final k in [2, 3]) {
+          final d = walk(350, seed: seed, vol: 1 + (seed % 3) * 0.5);
+          final sm = analyzeSmc(d, k: k)!;
+          final st = structureOf(d, math.max(0, d.length - 600), k);
+          expect(sm.trend, st.trend, reason: 'seed $seed k $k');
+          final tail = st.breaks.length > 6 ? st.breaks.sublist(st.breaks.length - 6) : st.breaks;
+          expect(sm.breaks.length, tail.length);
+          for (var i = 0; i < tail.length; i++) {
+            expect([sm.breaks[i].from, sm.breaks[i].to, sm.breaks[i].p, sm.breaks[i].bull, sm.breaks[i].choch],
+                [tail[i].from, tail[i].to, tail[i].p, tail[i].bull, tail[i].choch]);
+          }
+        }
+      }
+    });
+  });
 }

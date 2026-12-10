@@ -74,6 +74,9 @@ class SmcBreak {
   bool dispFvg = false; // break candle (sebagai candle tengah) meninggalkan FVG searah
   bool fvgPending = false; // candle sesudah break belum ada: kriteria FVG belum dapat dinilai
   String dispWhy = '';
+  /// Indeks candle saat klasifikasi displacement benar-benar TERSEDIA (bukan candle break): jalur ATR+ratio = candle break;
+  /// jalur FVG = candle sesudah break (butuh satu candle lagi). null = belum/ tidak terkonfirmasi. Dibedakan dari breakIdx.
+  int? confirmedAt;
   /// Displacement = (body searah, >= ATR, dan body/range cukup) ATAU break candle menghasilkan FVG searah.
   bool get displacement => (dirOk && dispBodyAtr && dispRatio) || dispFvg;
   /// MSS = CHoCH yang memenuhi kriteria displacement. (Label UI tetap memakai bendera choch lama.)
@@ -130,6 +133,9 @@ class Smc {
   final SmcSetup? setup;
   final String setupNote;
   final int trendMajor; // struktur utama (swing 10 candle) sebagai pembanding struktur internal
+  int get trendInternal => trend; // struktur internal (pivot k=3 pada TF analisis)
+  /// Struktur internal dan major sama-sama jelas tetapi berlawanan arah.
+  bool get conflict => trend != 0 && trendMajor != 0 && trend != trendMajor;
   final List<SmcLvl> lvls;
   /// Riwayat zona (OB/FVG/IFVG) beserta status akhirnya, termasuk yang INVALIDATED/FILLED/EXPIRED. Hanya untuk penelusuran: bukan kandidat entry.
   final List<SmcZone> hist;
@@ -687,6 +693,7 @@ void _evalDisp(List<Candle> d, SmcBreak b) {
   } else {
     b.fvgPending = true;
   }
+  b.confirmedAt = (b.dirOk && b.dispBodyAtr && b.dispRatio) ? i : (b.dispFvg ? i + 1 : null);
   String yn(bool v) => v ? '✓' : '✗';
   b.dispWhy = 'body/ATR ${b.bodyAtr.toStringAsFixed(2)} ${yn(b.dispBodyAtr)}, body/range ${b.bodyRatio.toStringAsFixed(2)} ${yn(b.dispRatio)}, '
       'searah ${yn(b.dirOk)}, FVG ${b.fvgPending ? 'menunggu candle berikut' : yn(b.dispFvg)}';
@@ -715,11 +722,21 @@ void _fvgQuality(List<Candle> d, int i, bool bull, SmcZone z) {
 }
 
 /// Arah struktur utama: BOS/CHoCH berdasarkan swing besar (k candle kiri-kanan), tanpa Order Block.
-int _majorTrend(List<Candle> d, int s0, int k) {
+/// Hasil pembacaan struktur (pivot fraktal k) pada rentang [s0, n).
+class StructRes {
+  final int trend; // 1 / -1 / 0
+  final List<SmcBreak> breaks;
+  StructRes(this.trend, this.breaks);
+}
+
+/// Pembaca struktur ringkas (tanpa OB/zona): pivot fraktal k, break = close menembus pivot terakhir yang belum ditembus.
+/// Dipakai untuk struktur utama (k=10). Algoritma sama dengan loop di analyzeSmc (diuji setara pada k=2 dan k=3).
+StructRes structureOf(List<Candle> d, int s0, int k) {
   final n = d.length;
-  if (n < s0 + 2 * k + 10) return 0;
-  var trend = 0, hP = 0.0, lP = 0.0;
+  var trend = 0, hIdx = -1, lIdx = -1;
+  var hP = 0.0, lP = 0.0;
   var hBroken = true, lBroken = true;
+  final brks = <SmcBreak>[];
   for (var i = s0; i < n; i++) {
     final pi = i - k;
     if (pi >= s0 + k) {
@@ -730,23 +747,46 @@ int _majorTrend(List<Candle> d, int s0, int k) {
         if (j < pi ? d[j].l <= d[pi].l : d[j].l < d[pi].l) ll = false;
       }
       if (hh) {
+        hIdx = pi;
         hP = d[pi].h;
         hBroken = false;
       }
       if (ll) {
+        lIdx = pi;
         lP = d[pi].l;
         lBroken = false;
       }
     }
     if (!hBroken && d[i].c > hP) {
+      brks.add(SmcBreak(hIdx, i, hP, true, trend == -1, prevTrend: trend, closeP: d[i].c, pivotConfirmedAt: hIdx + k));
       trend = 1;
       hBroken = true;
     } else if (!lBroken && d[i].c < lP) {
+      brks.add(SmcBreak(lIdx, i, lP, false, trend == 1, prevTrend: trend, closeP: d[i].c, pivotConfirmedAt: lIdx + k));
       trend = -1;
       lBroken = true;
     }
   }
-  return trend;
+  return StructRes(trend, brks);
+}
+
+/// Struktur utama (pivot besar). Hasil identik dengan implementasi lama (diuji terhadap salinan algoritma lama).
+int _majorTrend(List<Candle> d, int s0, int k) {
+  if (d.length < s0 + 2 * k + 10) return 0;
+  return structureOf(d, s0, k).trend;
+}
+
+/// Fitur Uji maju untuk klasifikasi CHoCH terbaru searah setup (<= 40 candle). Hanya yang BENAR-BENAR terkonfirmasi pada
+/// data [n] candle yang tersedia: 'mss_d' (CHoCH dengan displacement terkonfirmasi), 'choch_p' (jalur FVG masih menunggu
+/// candle berikut), 'choch_nd' (CHoCH tanpa displacement). Tidak ada backdating: dihitung dari data yang ada saat itu.
+String? structFeat(Smc sm, bool buy, int n) {
+  for (final b in sm.breaks.reversed) {
+    if (b.kind != BreakKind.choch || b.bull != buy || b.to < n - 40) continue;
+    if (b.isMss && b.confirmedAt != null && b.confirmedAt! <= n - 1) return 'mss_d';
+    if (b.fvgPending && !(b.dirOk && b.dispBodyAtr && b.dispRatio)) return 'choch_p';
+    return 'choch_nd';
+  }
+  return null;
 }
 
 /// Level high/low hari sebelumnya, pekan sebelumnya, dan sesi Asia (00-07 UTC) untuk data intraday.
