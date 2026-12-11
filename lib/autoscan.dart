@@ -8,6 +8,7 @@ import 'data.dart';
 import 'decision.dart';
 import 'deriv.dart';
 import 'harmonic.dart';
+import 'liqlog.dart';
 import 'news.dart';
 import 'movement.dart';
 import 'near.dart';
@@ -104,6 +105,7 @@ class AutoScan {
       diag.addAll(Map<String, dynamic>.from(jsonDecode(p.getString('scan_diag') ?? '{}') as Map));
     } catch (_) {}
     String two(int v) => v.toString().padLeft(2, '0');
+    LiqLog? liqLog; // satu instans per pemindaian: penulisan berurutan (tanpa tumpang tindih), antrean gagal-tulis dipakai bersama
     for (final t in targets.values) {
       if (n++ >= 8) break;
       final code = t[0], iv = t[1];
@@ -127,6 +129,14 @@ class AutoScan {
           await Bband.check(code, iv, all);
         } catch (_) {}
         final sm = analyzeSmc(d, idx: !isForex(code), live: live);
+        // Pencatat kejadian likuiditas (Uji maju sweep): hanya mencatat, tidak memengaruhi analisis/keputusan/notifikasi; kegagalan diabaikan.
+        // IDX 1d/1wk dikecualikan (candle terakhir yang belum selesai belum dibuang closedOnly untuk TF itu).
+        if (sm != null && (isForex(code) || (iv != '1d' && iv != '1wk'))) {
+          try {
+            liqLog ??= await LiqLog.app(lockWait: const Duration(seconds: 1));
+            await liqLog.observe(code, iv, d, sm);
+          } catch (_) {}
+        }
         final u = sm?.setup;
         if (sm == null || u == null) {
           msg = sm == null ? 'analisis SMC belum bisa (data kurang)' : 'tidak ada setup: ${sm.setupNote}';

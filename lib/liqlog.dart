@@ -187,7 +187,7 @@ class LiqLog {
       : dir = Directory(dirPath);
 
   /// Lokasi aplikasi (path_provider). Tidak dipakai di tes unit.
-  static Future<LiqLog> app() async => LiqLog((await getApplicationSupportDirectory()).path);
+  static Future<LiqLog> app({Duration lockWait = const Duration(seconds: 5)}) async => LiqLog((await getApplicationSupportDirectory()).path, lockWait: lockWait);
 
   String get mainPath => '${dir.path}/liq_log.json';
   String get bakPath => '${dir.path}/liq_log.json.bak';
@@ -295,9 +295,15 @@ class LiqLog {
 
   /// Catat kejadian likuiditas dari [sm] (sampel yang sudah ada digabung, bukan diduplikasi) lalu evaluasi ulang yang belum final, dalam SATU kunci.
   /// Pemanggil bertanggung jawab memberi candle SELESAI TF utama. Tidak dipasang ke mana pun pada tahap ini.
-  Future<LiqWrite> observe(String code, String iv, List<Candle> d, Smc sm) {
+  Future<LiqWrite> observe(String code, String iv, List<Candle> d, Smc sm, {int maxNew = 10}) async {
+    // Biaya dibatasi: sampel hanya dibentuk untuk kejadian yang BELUM ada di berkas/antrean (pembentukan sampel menjalankan analisis
+    // ulang pada data terpotong), paling banyak [maxNew] kejadian terbaru per panggilan. Kejadian lama yang terlewat tidak dicatat
+    // (bias cakupan sudah tercermin di seenLag). Sampel yang sudah ada tetap dievaluasi ulang oleh _refresh di dalam kunci.
+    final known = <String>{..._unsaved.keys, for (final s in (await load()).samples) s.key};
     final fresh = <LiqSample>[];
-    for (final ev in sm.liqEvents) {
+    for (final ev in sm.liqEvents.reversed) {
+      if (fresh.length >= maxNew) break;
+      if (known.contains('$code|$iv|${ev.id}')) continue;
       final s = liqSampleFromEvent(code, iv, ev, d, sm.allBreaks);
       if (s != null) fresh.add(s);
     }

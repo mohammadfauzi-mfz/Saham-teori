@@ -3711,6 +3711,34 @@ void main() {
       expect((await lg().load()).samples.length, 2);
     });
 
+    test('observe (hook autoscan): dibatasi maxNew per panggilan, melewati kejadian yang sudah tercatat, konvergen ke himpunan penuh; panggilan ulang tidak menambah', () async {
+      var done = 0;
+      for (var seed = 1; seed <= 60 && done == 0; seed++) {
+        final d = walk(400, seed: seed, vol: 1.2);
+        final sm = analyzeSmc(d);
+        if (sm == null) continue;
+        final full = LiqLog('${tmp.path}/full$seed');
+        await full.observe('XAUUSD', '5m', d, sm);
+        final want = {for (final s in (await full.load()).samples) s.key};
+        if (want.length < 3) continue;
+        done++;
+        final step = LiqLog('${tmp.path}/step$seed');
+        var prev = 0;
+        for (var i = 0; i < 40; i++) {
+          final w = await step.observe('XAUUSD', '5m', d, sm, maxNew: 1);
+          expect(w.ok, true);
+          expect(w.added, lessThanOrEqualTo(1));
+          final n = (await step.load()).samples.length;
+          expect(n, greaterThanOrEqualTo(prev));
+          prev = n;
+        }
+        expect({for (final s in (await step.load()).samples) s.key}, want);
+        final again = await step.observe('XAUUSD', '5m', d, sm);
+        expect(again.added, 0);
+      }
+      expect(done, 1);
+    });
+
     test('observe: sampel dari Smc.liqEvents disimpan sekali dan digabung pada pemanggilan berikutnya', () async {
       var got = 0;
       for (var seed = 1; seed <= 40 && got == 0; seed++) {
