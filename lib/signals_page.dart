@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
 import 'shadowlog.dart';
+import 'shadowshare.dart';
 import 'data.dart';
 import 'deriv.dart';
 import 'notifier.dart';
@@ -142,6 +143,18 @@ class _SignalsPageState extends State<SignalsPage> {
             }
             if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 8)));
           },
+        ),
+        PopupMenuButton<String>(
+          tooltip: 'Bagikan / simpan log bayangan',
+          icon: const Icon(Icons.share, size: 20),
+          onSelected: (v) async {
+            final msg = v == 'share' ? await shadowShare() : await shadowSaveToDownload();
+            if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 6)));
+          },
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: 'share', child: Text('Bagikan berkas log bayangan')),
+            PopupMenuItem(value: 'save', child: Text('Simpan ke Download (pilih folder)')),
+          ],
         ),
       ]),
       body: SafeArea(
