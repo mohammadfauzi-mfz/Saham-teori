@@ -353,6 +353,19 @@ class PricePainter extends CustomPainter {
   void _paintConf(Canvas canvas, Size size, ShadowView sv, int st, int end, double Function(int) x, double Function(double) y) {
     final plan = confVizOf(sv, d);
     const bslC = Color(0xFFE0E0E0), sslC = Color(0xFF90A4AE), mkC = Color(0xFFC6FF00);
+    final szc = size;
+    // Label Confluence mengikuti prioritas: candle/zona/indikator > penanda > panel. Semua diletakkan dengan ConfPlace (di dalam area, bebas tabrakan).
+    final taken = List<Rect>.of(_placed);
+    void put(String text, Offset anchor, bool up, Color col, {bool left = false, double? gap, double fs = 10, double bg = 0.6}) {
+      final tp = TextPainter(
+          text: TextSpan(text: text, style: TextStyle(color: col, fontSize: fs)), textDirection: TextDirection.ltr)
+        ..layout();
+      final r = ConfPlace.label(szc, Size(tp.width, tp.height), anchor, up, taken, leftAlign: left, gapOverride: gap);
+      taken.add(r);
+      _placed.add(r);
+      canvas.drawRRect(RRect.fromRectAndRadius(r.inflate(1.5), const Radius.circular(3)), Paint()..color = const Color(0xFF0B1220).withOpacity(bg));
+      tp.paint(canvas, r.topLeft);
+    }
     for (final l in plan.lines) {
       final yy = y(l.level);
       if (yy < 0 || yy > size.height) continue;
@@ -365,19 +378,29 @@ class PricePainter extends CustomPainter {
         canvas.drawLine(Offset(x0, yy), Offset(math.min(x0 + 2, size.width), yy), p);
         x0 += 5;
       }
-      _txtP(canvas, '◇ ${l.label}', Offset(4, yy - 12), color: c);
+      put('◇ ${l.label}', Offset(0, yy), l.bsl, c, left: true, gap: 2);
     }
     for (final m in plan.marks) {
       if (m.idx < st || m.idx >= end) continue;
       final xx = x(m.idx), yy = y(m.price);
       if (yy < 0 || yy > size.height) continue;
-      canvas.drawCircle(Offset(xx, yy), 2.5, Paint()..color = mkC);
-      _txtP(canvas, m.label, Offset(xx - 10, m.above ? yy - 16 : yy + 6), color: mkC);
+      // titik dijauhkan dari ujung wick; garis penghubung tipis ke label
+      final dy = m.above ? -ConfPlace.gap(size) * 0.5 : ConfPlace.gap(size) * 0.5;
+      final dot = Offset(xx, yy + dy);
+      canvas.drawLine(Offset(xx, yy), dot, Paint()..color = mkC.withOpacity(0.5)..strokeWidth = 1);
+      canvas.drawCircle(dot, 2.5, Paint()..color = mkC);
+      put(m.label, dot, m.above, mkC, gap: 3, fs: 9);
     }
-    var ty = 4.0;
-    for (final s in plan.stages) {
-      _txtP(canvas, 'OBSERVASI ${s.text} (bukan sinyal)', Offset(4, ty), color: Colors.white54);
-      ty += 14;
+    final line = ConfPlace.stageLine(plan);
+    if (line.isNotEmpty) {
+      final tp = TextPainter(
+          text: TextSpan(text: 'OBS ${line} · bukan sinyal', style: const TextStyle(color: Colors.white70, fontSize: 9)),
+          textDirection: TextDirection.ltr)
+        ..layout();
+      final r = ConfPlace.panel(size, Size(tp.width + 8, tp.height + 4), taken);
+      _placed.add(r);
+      canvas.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(4)), Paint()..color = const Color(0xFF0B1220).withOpacity(0.55));
+      tp.paint(canvas, Offset(r.left + 4, r.top + 2));
     }
   }
 

@@ -133,4 +133,74 @@ void main() {
       }
     });
   });
+
+  group('Phase 1.7.1 – penempatan label', () {
+    const sizes = [Size(360, 300), Size(360, 520), Size(411, 700), Size(300, 220)];
+    bool inside(Rect r, Size c) => r.left >= 0 && r.top >= 0 && r.right <= c.width && r.bottom <= c.height;
+
+    test('label tetap di dalam chart pada semua ukuran, termasuk jangkar di tepi', () {
+      for (final c in sizes) {
+        for (final a in [Offset(0, 0), Offset(c.width, 0), Offset(0, c.height), Offset(c.width, c.height), Offset(c.width / 2, 2), Offset(c.width / 2, c.height - 2)]) {
+          for (final up in [true, false]) {
+            final r = ConfPlace.label(c, const Size(40, 12), a, up, []);
+            expect(inside(r, c), isTrue, reason: '$c $a up=$up -> $r');
+          }
+        }
+      }
+    });
+
+    test('label menjauhi titik jangkar (tidak menutupi candle)', () {
+      final c = const Size(360, 400);
+      final a = Offset(180, 200);
+      final up = ConfPlace.label(c, const Size(40, 12), a, true, []);
+      final dn = ConfPlace.label(c, const Size(40, 12), a, false, []);
+      expect(up.bottom, lessThan(a.dy));
+      expect(dn.top, greaterThan(a.dy));
+    });
+
+    test('marker berdekatan tidak bertumpuk', () {
+      final c = const Size(360, 400);
+      final taken = <Rect>[];
+      for (var i = 0; i < 4; i++) {
+        final r = ConfPlace.label(c, const Size(40, 12), Offset(180 + i * 3.0, 200), true, taken);
+        expect(taken.any((t) => t.overlaps(r)), isFalse);
+        taken.add(r);
+      }
+    });
+
+    test('jarak ikut skala tinggi chart (bukan piksel tetap)', () {
+      final small = ConfPlace.gap(const Size(360, 200)), big = ConfPlace.gap(const Size(360, 800));
+      expect(big, greaterThan(small));
+    });
+
+    test('panel status menghindari label lain dan tetap di dalam chart', () {
+      const c = Size(360, 300);
+      final taken = [const Rect.fromLTWH(4, 4, 150, 14)];
+      final r = ConfPlace.panel(c, const Size(200, 14), taken);
+      expect(taken.any((t) => t.overlaps(r)), isFalse);
+      expect(inside(r, c), isTrue);
+    });
+
+    test('ringkasan status satu baris, tanpa kata BUY/SELL', () {
+      final v = shadowAnalyze(d, sm, iv: '15m', now: now);
+      final line = ConfPlace.stageLine(confVizOf(v, d));
+      expect(line.contains('BUY') || line.contains('SELL'), isFalse);
+    });
+
+    test('painter ON pada berbagai zoom/pan/ukuran tanpa error; OFF tidak menyentuh viz', () {
+      final v = shadowAnalyze(d, sm, iv: '15m', now: now);
+      final b0 = confVizBuilds;
+      for (final c in sizes) {
+        for (final cfg in [[120, 0], [30, 0], [300, 40], [60, 200]]) {
+          final rec = PictureRecorder();
+          PricePainter(d: d, ind: Indicators(d), count: cfg[0], offset: cfg[1], smc: sm, shadow: v).paint(Canvas(rec), c);
+          rec.endRecording();
+        }
+      }
+      expect(confVizBuilds, b0 + 1);
+      final b1 = confVizBuilds;
+      _paint(d, sm, null);
+      expect(confVizBuilds, b1);
+    });
+  });
 }

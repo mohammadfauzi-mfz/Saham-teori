@@ -1,5 +1,7 @@
 // Phase 1.7 — visualisasi Confluence (HANYA tampilan). Modul murni: mengubah ShadowView yang sudah dihitung menjadi daftar
 // gambar dalam ruang indeks-candle. Tidak menghitung ulang analisis, tidak menghasilkan sinyal BUY/SELL, tidak dibaca mesin keputusan.
+import 'dart:math' as math;
+import 'dart:ui' show Rect, Size, Offset;
 import 'confluence.dart';
 import 'data.dart';
 
@@ -118,4 +120,50 @@ class ShadowCache {
     }
     return _v;
   }
+}
+
+/// Penempatan label Confluence (murni, bisa diuji). Seluruh jarak relatif terhadap tinggi chart sehingga ikut skala (M5/M15/H1/H4, zoom, pan).
+/// Label diletakkan menjauhi candle ([up] = di atas titik), dijaga di dalam area chart, dan menghindari label lain di [taken].
+class ConfPlace {
+  static double margin(Size chart) => math.max(4.0, chart.height * 0.015);
+  static double gap(Size chart) => math.max(8.0, chart.height * 0.03);
+
+  static Rect label(Size chart, Size text, Offset anchor, bool up, List<Rect> taken, {bool leftAlign = false, double? gapOverride}) {
+    final m = margin(chart), g = gapOverride ?? gap(chart);
+    final w = text.width, h = text.height;
+    final x = leftAlign ? m : (anchor.dx - w / 2).clamp(m, math.max(m, chart.width - m - w)).toDouble();
+    final minY = m, maxY = math.max(m, chart.height - m - h);
+    Rect? first;
+    for (final dir in [up, !up]) {
+      for (var k = 0; k < 5; k++) {
+        final off = g + k * (h + 2);
+        final y0 = dir ? anchor.dy - off - h : anchor.dy + off;
+        if (y0 < minY || y0 > maxY) continue;
+        final r = Rect.fromLTWH(x, y0, w, h);
+        first ??= r;
+        if (!taken.any((t) => t.overlaps(r.inflate(1)))) return r;
+      }
+    }
+    final y = (up ? anchor.dy - g - h : anchor.dy + g).clamp(minY, maxY).toDouble();
+    return first ?? Rect.fromLTWH(x, y, w, h);
+  }
+
+  /// Panel status: coba kiri-atas, kiri-bawah, kanan-atas, kanan-bawah; pakai yang pertama tidak menimpa label/penanda lain.
+  static Rect panel(Size chart, Size panel, List<Rect> taken) {
+    final m = margin(chart);
+    final xs = [m, math.max(m, chart.width - m - panel.width)];
+    final ys = [m, math.max(m, chart.height - m - panel.height - chart.height * 0.06)];
+    Rect? first;
+    for (final y in ys) {
+      for (final x in xs) {
+        final r = Rect.fromLTWH(x, y, panel.width, panel.height);
+        first ??= r;
+        if (!taken.any((t) => t.overlaps(r.inflate(2)))) return r;
+      }
+    }
+    return first!;
+  }
+
+  /// Ringkasan status satu baris: "naik: SWEPT · turun: IDENTIFIED". Kosong bila tidak ada skenario.
+  static String stageLine(ConfViz v) => v.stages.isEmpty ? '' : v.stages.map((s) => s.text).join(' · ');
 }
