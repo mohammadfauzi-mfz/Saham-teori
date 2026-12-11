@@ -71,7 +71,8 @@ class AutoScan {
   }
 
   /// [only] = kunci instrumen yang diperiksa kali ini (null = semua).
-  static Future<void> run({Set<String>? only}) async {
+  /// [via]: pembeda jalur pemanggil untuk diagnostik pencatatan ('alarm' = alarm latar belakang, 'manual' = tombol pindai, 'monitor').
+  static Future<void> run({Set<String>? only, String via = 'alarm'}) async {
     final p = await SharedPreferences.getInstance();
     await p.reload();
     final siapOn = p.getBool('ns_on') ?? true;
@@ -105,6 +106,10 @@ class AutoScan {
       diag.addAll(Map<String, dynamic>.from(jsonDecode(p.getString('scan_diag') ?? '{}') as Map));
     } catch (_) {}
     String two(int v) => v.toString().padLeft(2, '0');
+    final liqDiag = <String, dynamic>{};
+    try {
+      liqDiag.addAll(Map<String, dynamic>.from(jsonDecode(p.getString('liq_diag') ?? '{}') as Map));
+    } catch (_) {}
     LiqLog? liqLog; // satu instans per pemindaian: penulisan berurutan (tanpa tumpang tindih), antrean gagal-tulis dipakai bersama
     for (final t in targets.values) {
       if (n++ >= 8) break;
@@ -131,11 +136,24 @@ class AutoScan {
         final sm = analyzeSmc(d, idx: !isForex(code), live: live);
         // Pencatat kejadian likuiditas (Uji maju sweep): hanya mencatat, tidak memengaruhi analisis/keputusan/notifikasi; kegagalan diabaikan.
         // IDX 1d/1wk dikecualikan (candle terakhir yang belum selesai belum dibuang closedOnly untuk TF itu).
-        if (sm != null && (isForex(code) || (iv != '1d' && iv != '1wk'))) {
+        final tl = DateTime.now();
+        final hm = '${two(tl.hour)}:${two(tl.minute)}';
+        if (sm == null) {
+          liqDiag['$code|$iv'] = liqDiagText(via, hm, skip: 'tanpa analisis SMC');
+        } else if (!isForex(code) && (iv == '1d' || iv == '1wk')) {
+          liqDiag['$code|$iv'] = liqDiagText(via, hm, skip: 'dilewati (IDX 1d/1wk)');
+        } else {
+          var phase = 'path';
           try {
             liqLog ??= await LiqLog.app(lockWait: const Duration(seconds: 1));
-            await liqLog.observe(code, iv, d, sm);
-          } catch (_) {}
+            phase = 'catat';
+            final w = await liqLog.observe(code, iv, d, sm);
+            phase = 'baca';
+            final disk = (await liqLog.load()).samples.length;
+            liqDiag['$code|$iv'] = liqDiagText(via, hm, w: w, disk: disk, queue: liqLog.unsavedCount, detail: liqLog.lastError);
+          } catch (e) {
+            liqDiag['$code|$iv'] = liqDiagText(via, hm, err: '$phase ${e.runtimeType}: ${liqErrShort(e)}', queue: liqLog?.unsavedCount ?? 0);
+          }
         }
         final u = sm?.setup;
         if (sm == null || u == null) {
@@ -204,6 +222,9 @@ class AutoScan {
     }
     try {
       await p.setString('scan_diag', jsonEncode(diag));
+    } catch (_) {}
+    try {
+      await p.setString('liq_diag', jsonEncode(liqDiag));
     } catch (_) {}
     try {
       await p.setString('ns_seen', jsonEncode(seen));

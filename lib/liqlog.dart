@@ -175,6 +175,8 @@ class LiqLog {
   /// Sampel yang GAGAL ditulis ke disk dan kini hanya ada di MEMORI (hilang bila proses mati). Diikutkan otomatis pada penulisan berikutnya.
   final Map<String, LiqSample> _unsaved = {};
   int get unsavedCount => _unsaved.length;
+  /// Detail kegagalan I/O terakhir (hanya diagnostik; null bila percobaan terakhir tidak melempar). Tidak memengaruhi penyimpanan.
+  String? lastError;
 
   LiqLog(String dirPath,
       {this.maxFinal = 1000,
@@ -354,6 +356,7 @@ class LiqLog {
   }
 
   Future<LiqWrite> _mutate1(void Function(_State) fn, List<LiqSample> add) async {
+    lastError = null;
     var last = const LiqWrite(false, 0, 0, 0, 0, 'io', 'empty');
     var reconcile = false; // A menimpa hasil penulis lain setelah kehilangan kunci: gabungkan cadangan terbaru pada percobaan berikut
     for (var attempt = 0; attempt < 3; attempt++) {
@@ -396,7 +399,8 @@ class LiqLog {
         }
         last = LiqWrite(false, st.added, st.updated, st.trimmed, st.rejected, 'verify', st.loadStatus);
         if (before.isEmpty && want.isEmpty) return last;
-      } catch (_) {
+      } catch (e) {
+        lastError = '${e.runtimeType}: ${liqErrShort(e)}';
         last = LiqWrite(false, 0, 0, 0, 0, 'io', last.loadStatus);
         return last; // berkas lama tetap utuh (rename belum/tidak terjadi); pemanggil boleh mengulang (idempoten)
       } finally {
@@ -547,4 +551,35 @@ class LiqLog {
       if (await f.exists() && (await f.readAsString()) == token) await f.delete();
     } catch (_) {}
   }
+}
+
+String liqErrShort(Object e) {
+  final s = e.toString().replaceAll('\n', ' ');
+  return s.length > 90 ? s.substring(0, 90) : s;
+}
+
+/// Teks diagnostik ringkas status pencatatan (ditampilkan kecil di halaman Sinyal). ✓ hanya bila [w].ok: data BENAR-BENAR sudah di disk
+/// (ditulis dan diverifikasi baca ulang). "disk N" = jumlah sampel yang terbaca dari berkas; "antre K" = sampel yang hanya di memori.
+/// [via]: manual | alarm | monitor (pembeda jalur pemanggil). Tidak dipakai oleh logika apa pun selain tampilan.
+String liqDiagText(String via, String hhmm, {LiqWrite? w, int? disk, int queue = 0, String? skip, String? err, String? detail}) {
+  final h = '$hhmm LOG[$via]';
+  if (skip != null) return '$h – $skip';
+  if (err != null) return '$h ✗ ERR $err • antre $queue (belum di disk)';
+  final r = w!;
+  final d = disk == null ? '?' : '$disk';
+  if (r.ok) {
+    return r.added + r.updated > 0 ? '$h ✓ tersimpan +${r.added} ~${r.updated} • disk $d • antre $queue' : '$h = tak ada sampel baru • disk $d • antre $queue';
+  }
+  final why = r.error == 'lock'
+      ? 'GAGAL LOCK'
+      : r.error == 'io'
+          ? 'GAGAL AKSES PENYIMPANAN${detail == null ? '' : ' [$detail]'}'
+          : r.error == 'lost'
+              ? 'GAGAL (berkas diubah pihak lain)'
+              : r.error == 'verify'
+                  ? 'GAGAL VERIFIKASI'
+                  : r.error == 'unsupported'
+                      ? 'GAGAL (berkas versi lebih baru)'
+                      : 'GAGAL ${r.error}';
+  return '$h ✗ $why • disk $d • antre $queue (belum di disk)';
 }

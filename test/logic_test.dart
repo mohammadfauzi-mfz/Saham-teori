@@ -3739,6 +3739,57 @@ void main() {
       expect(done, 1);
     });
 
+    test('diagnostik: teks status pencatatan membedakan tersimpan / tanpa sampel baru / lock / akses penyimpanan / antrean; ✓ hanya bila benar-benar di disk', () async {
+      const ok1 = LiqWrite(true, 2, 1, 0, 0, null, 'ok');
+      const ok0 = LiqWrite(true, 0, 0, 0, 0, null, 'ok');
+      const lock = LiqWrite(false, 0, 0, 0, 0, 'lock', 'ok');
+      const io = LiqWrite(false, 0, 0, 0, 0, 'io', 'ok');
+      final s1 = liqDiagText('manual', '10:05', w: ok1, disk: 14, queue: 0);
+      expect(s1, contains('✓ tersimpan +2 ~1'));
+      expect(s1, contains('disk 14'));
+      expect(s1, contains('LOG[manual]'));
+      expect(liqDiagText('alarm', '10:05', w: ok0, disk: 14), contains('tak ada sampel baru'));
+      expect(liqDiagText('alarm', '10:05', w: ok0, disk: 14), isNot(contains('✓')));
+      final l = liqDiagText('alarm', '10:05', w: lock, disk: 14, queue: 2);
+      expect(l, contains('GAGAL LOCK'));
+      expect(l, contains('antre 2'));
+      expect(l, contains('belum di disk'));
+      expect(l, isNot(contains('✓')));
+      final i = liqDiagText('monitor', '10:05', w: io, disk: 3, queue: 1, detail: 'FileSystemException: x');
+      expect(i, contains('GAGAL AKSES PENYIMPANAN [FileSystemException: x]'));
+      expect(i, isNot(contains('✓')));
+      final e = liqDiagText('alarm', '10:05', err: 'path MissingPluginException: no impl', queue: 0);
+      expect(e, contains('ERR path MissingPluginException'));
+      expect(e, isNot(contains('✓')));
+      expect(liqDiagText('alarm', '10:05', skip: 'dilewati (IDX 1d/1wk)'), contains('dilewati'));
+      expect(liqErrShort('x' * 500).length, 90);
+    });
+
+    test('diagnostik nyata: kegagalan I/O mengisi lastError; antrean dan disk terpisah (disk = berkas, antre = memori)', () async {
+      final A = LiqLog(tmp.path, onStage: (s) async {
+        if (s == 'check') throw StateError('disk penuh');
+      });
+      final w = await A.upsert([mk(100)]);
+      expect(w.ok, false);
+      expect(A.lastError, contains('StateError'));
+      expect(A.lastError, contains('disk penuh'));
+      expect(A.unsavedCount, 1);
+      expect((await A.load()).samples.length, 0); // disk 0, antre 1
+      final txt = liqDiagText('alarm', '10:00', w: w, disk: (await A.load()).samples.length, queue: A.unsavedCount, detail: A.lastError);
+      expect(txt, contains('disk 0'));
+      expect(txt, contains('antre 1'));
+      expect(txt, isNot(contains('✓')));
+      // pulih: sukses -> lastError dibersihkan, antre 0, disk 1
+      final B = LiqLog(tmp.path);
+      final w2 = await B.upsert([mk(100)]);
+      expect(w2.ok, true);
+      expect(B.lastError, isNull);
+      final t2 = liqDiagText('manual', '10:01', w: w2, disk: (await B.load()).samples.length, queue: B.unsavedCount);
+      expect(t2, contains('✓ tersimpan +1'));
+      expect(t2, contains('disk 1'));
+      expect(t2, contains('antre 0'));
+    });
+
     test('observe: sampel dari Smc.liqEvents disimpan sekali dan digabung pada pemanggilan berikutnya', () async {
       var got = 0;
       for (var seed = 1; seed <= 40 && got == 0; seed++) {

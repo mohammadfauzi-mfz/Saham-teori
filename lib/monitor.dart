@@ -118,7 +118,7 @@ Future<void> monitorMain(ServiceInstance service) async {
             await Signals.backgroundCheck(only: due);
           } catch (_) {}
           await Settings.load(); // ikuti perubahan pengaturan (mis. selaras harga broker)
-          await AutoScan.run(only: due);
+          await AutoScan.run(only: due, via: 'monitor');
           lastInfo = 'OK';
         } catch (_) {
           lastInfo = 'ada kendala data, mencoba lagi';

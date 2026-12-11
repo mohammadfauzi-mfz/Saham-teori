@@ -33,6 +33,7 @@ class _SignalsPageState extends State<SignalsPage> {
   final code = TextEditingController();
   String iv = '15m';
   final res = <String, String>{};
+  final liqDiag = <String, String>{}; // status pencatatan sampel likuiditas per instrumen (diagnostik kecil)
   final diag = <String, String>{}; // hasil pemindaian terakhir per instrumen (alasan ada/tidak ada notifikasi)
 
   Future<void> loadDiag() async {
@@ -43,6 +44,10 @@ class _SignalsPageState extends State<SignalsPage> {
       diag
         ..clear()
         ..addAll({for (final e in m.entries) e.key as String: e.value.toString()});
+      final lm = jsonDecode(p.getString('liq_diag') ?? '{}') as Map;
+      liqDiag
+        ..clear()
+        ..addAll({for (final e in lm.entries) e.key as String: e.value.toString()});
     } catch (_) {}
     if (mounted) setState(() {});
   }
@@ -108,7 +113,7 @@ class _SignalsPageState extends State<SignalsPage> {
       if (mounted) setState(() {});
     }
     try {
-      await AutoScan.run(only: {for (final r in rules) r.key});
+      await AutoScan.run(only: {for (final r in rules) r.key}, via: 'manual');
     } catch (_) {}
     await loadDiag();
     if (mounted) setState(() => busy = false);
@@ -368,8 +373,12 @@ class _SignalsPageState extends State<SignalsPage> {
               title: Text('${r.code} • ${tfLabel(r.iv)}${r.smc ? ' • +SMC' : ''}'),
               subtitle: (res[r.key] == null && diag[r.key] == null)
                   ? null
-                  : Text([if (res[r.key] != null) res[r.key]!, if (diag[r.key] != null) 'Pindai ${diag[r.key]}'].join('\n'),
-                      style: const TextStyle(fontSize: 12)),
+                  : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text([if (res[r.key] != null) res[r.key]!, if (diag[r.key] != null) 'Pindai ${diag[r.key]}'].join('\n'),
+                          style: const TextStyle(fontSize: 12)),
+                      if (liqDiag[r.key] != null)
+                        Text(liqDiag[r.key]!, style: TextStyle(fontSize: 10, color: liqDiag[r.key]!.contains('✗') ? Colors.orangeAccent : Colors.white38)),
+                    ]),
               trailing: IconButton(
                   icon: const Icon(Icons.delete_outline),
                   onPressed: () async {
