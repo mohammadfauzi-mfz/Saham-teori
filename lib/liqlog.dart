@@ -170,6 +170,11 @@ class LiqLog {
   final Duration staleLock; // kunci yang tak disentuh (tanpa heartbeat) selama ini dianggap peninggalan proses yang mati/beku (bukan umur sampel)
   final Duration heartbeat; // pemilik kunci menyentuh berkas kunci tiap interval ini selama bekerja (Duration.zero = mati, hanya untuk tes proses beku)
   final Future<void> Function()? beforeRename; // hanya untuk pengujian (simulasi terputus)
+  final Future<void> Function(String stage)? onStage; // hanya pengujian: 'tmp' | 'bak' | 'check' | 'renamed' | 'bak2'; melempar = proses mati di tahap itu
+
+  /// Sampel yang GAGAL ditulis ke disk dan kini hanya ada di MEMORI (hilang bila proses mati). Diikutkan otomatis pada penulisan berikutnya.
+  final Map<String, LiqSample> _unsaved = {};
+  int get unsavedCount => _unsaved.length;
 
   LiqLog(String dirPath,
       {this.maxFinal = 1000,
@@ -177,7 +182,8 @@ class LiqLog {
       this.lockWait = const Duration(seconds: 5),
       this.staleLock = const Duration(seconds: 30),
       this.heartbeat = const Duration(seconds: 5),
-      this.beforeRename})
+      this.beforeRename,
+      this.onStage})
       : dir = Directory(dirPath);
 
   /// Lokasi aplikasi (path_provider). Tidak dipakai di tes unit.
@@ -282,24 +288,7 @@ class LiqLog {
 
   // ---------------- tulis ----------------
 
-  Future<LiqWrite> upsert(Iterable<LiqSample> incoming) {
-    final list = incoming.toList();
-    return _mutate((st) {
-      for (final s in list) {
-        final b = st.map[s.key];
-        if (b == null) {
-          if (st.map.length + st.unknown.length >= maxTotal) {
-            st.rejected++;
-          } else {
-            st.map[s.key] = _clone(s);
-            st.added++;
-          }
-        } else if (mergeLiqSample(b, s)) {
-          st.updated++;
-        }
-      }
-    });
-  }
+  Future<LiqWrite> upsert(Iterable<LiqSample> incoming) => _mutate((st) {}, add: incoming.toList());
 
   /// Evaluasi ulang sampel yang belum final untuk [code]/[iv] dengan data candle selesai [d] dan [breaks] (Smc.allBreaks).
   Future<LiqWrite> refresh(String code, String iv, List<Candle> d, List<SmcBreak> breaks) => _mutate((st) => _refresh(st, code, iv, d, breaks));
@@ -312,22 +301,7 @@ class LiqLog {
       final s = liqSampleFromEvent(code, iv, ev, d, sm.allBreaks);
       if (s != null) fresh.add(s);
     }
-    return _mutate((st) {
-      for (final s in fresh) {
-        final b = st.map[s.key];
-        if (b == null) {
-          if (st.map.length + st.unknown.length >= maxTotal) {
-            st.rejected++;
-          } else {
-            st.map[s.key] = s;
-            st.added++;
-          }
-        } else if (mergeLiqSample(b, s)) {
-          st.updated++;
-        }
-      }
-      _refresh(st, code, iv, d, sm.allBreaks);
-    });
+    return _mutate((st) => _refresh(st, code, iv, d, sm.allBreaks), add: fresh);
   }
 
   void _refresh(_State st, String code, String iv, List<Candle> d, List<SmcBreak> breaks) {
@@ -338,8 +312,44 @@ class LiqLog {
 
   LiqSample _clone(LiqSample s) => LiqSample.fromJson(jsonDecode(jsonEncode(s.toJson())) as Map<String, dynamic>)!;
 
-  Future<LiqWrite> _mutate(void Function(_State) fn) async {
+  void _apply(_State st, Iterable<LiqSample> xs) {
+    for (final s in xs) {
+      final b = st.map[s.key];
+      if (b == null) {
+        if (st.map.length + st.unknown.length >= maxTotal) {
+          st.rejected++;
+        } else {
+          st.map[s.key] = _clone(s);
+          st.added++;
+        }
+      } else if (mergeLiqSample(b, s)) {
+        st.updated++;
+      }
+    }
+  }
+
+  /// Bungkus: sampel yang gagal ditulis disimpan di antrean MEMORI ([unsavedCount]) dan diikutkan lagi pada penulisan berikutnya.
+  /// LiqWrite.ok == false berarti BELUM tersimpan di disk, apa pun alasannya.
+  Future<LiqWrite> _mutate(void Function(_State) fn, {List<LiqSample> add = const []}) async {
+    final r = await _mutate1(fn, [..._unsaved.values, ...add]);
+    if (r.ok) {
+      _unsaved.clear();
+    } else {
+      for (final s in add) {
+        final b = _unsaved[s.key];
+        if (b != null) {
+          mergeLiqSample(b, s);
+        } else if (_unsaved.length < maxTotal) {
+          _unsaved[s.key] = _clone(s);
+        }
+      }
+    }
+    return r;
+  }
+
+  Future<LiqWrite> _mutate1(void Function(_State) fn, List<LiqSample> add) async {
     var last = const LiqWrite(false, 0, 0, 0, 0, 'io', 'empty');
+    var reconcile = false; // A menimpa hasil penulis lain setelah kehilangan kunci: gabungkan cadangan terbaru pada percobaan berikut
     for (var attempt = 0; attempt < 3; attempt++) {
       final lk = await _acquire();
       if (lk == null) return LiqWrite(false, 0, 0, 0, 0, 'lock', last.loadStatus);
@@ -349,10 +359,24 @@ class LiqLog {
         _cleanTmp();
         final st = await _readState(quarantine: true);
         if (st.unsupported) return LiqWrite(false, 0, 0, 0, 0, 'unsupported', st.loadStatus);
+        if (reconcile) {
+          final bt = await _read(bakPath);
+          if (bt != null) {
+            final bp = _parse(bt);
+            if (bp.ok && !bp.unsupported) _put(st, bp);
+          }
+        }
         final before = st.map.keys.toSet();
+        _apply(st, add);
         fn(st);
         _trim(st);
-        if (!await _write(st, lk)) {
+        final wr = await _write(st, lk);
+        if (wr == 2) {
+          reconcile = true;
+          last = LiqWrite(false, 0, 0, 0, 0, 'lost', st.loadStatus);
+          continue;
+        }
+        if (wr == 0) {
           // kepemilikan kunci hilang atau berkas utama berubah oleh penulis lain: tulis dibatalkan, ulangi dari data terbaru
           last = LiqWrite(false, 0, 0, 0, 0, 'lost', st.loadStatus);
           continue;
@@ -400,32 +424,44 @@ class LiqLog {
     return '{"liqlog":${_LiqConst.fileVersion},"saved":${DateTime.now().millisecondsSinceEpoch},"n":${lines.length},"samples":[\n${lines.join(',\n')}\n]}';
   }
 
-  /// true = tertulis. false = dibatalkan (kepemilikan kunci hilang atau berkas utama sudah diubah pihak lain); berkas utama tidak disentuh.
-  Future<bool> _write(_State st, String token) async {
+  /// 0 = dibatalkan (kepemilikan kunci hilang atau berkas utama sudah diubah pihak lain; berkas utama tidak disentuh).
+  /// 1 = tertulis dan masih memegang kunci. 2 = tertulis tetapi kunci sudah hilang SESUDAH cek terakhir (mungkin menimpa hasil penulis lain;
+  /// hasil mereka ada di cadangan dan digabung ulang oleh pemanggil).
+  Future<int> _write(_State st, String token) async {
+    final text = _serialize(st);
     final tmp = File('$mainPath.tmp.${_rnd()}');
-    await tmp.writeAsString(_serialize(st), flush: true);
+    await tmp.writeAsString(text, flush: true);
     if (beforeRename != null) await beforeRename!(); // pengujian: berhenti di sini = berkas utama belum disentuh
+    if (onStage != null) await onStage!('tmp');
     Future<bool> still() async => await _owns(token) && (await _read(mainPath)) == st.mainText;
-    if (!await still()) {
+    Future<int> abort() async {
       try {
         await tmp.delete();
       } catch (_) {}
-      return false;
+      return 0;
     }
-    if (st.mainOk) {
-      try {
-        await File(mainPath).copy(bakPath); // cadangan = versi utuh sebelumnya (berkas rusak tidak pernah menjadi cadangan)
-      } catch (_) {}
-    }
-    // pemeriksaan terakhir tepat sebelum rename (jendela tersisa hanya beberapa mikrodetik antara pemeriksaan dan rename)
-    if (!await still()) {
-      try {
-        await tmp.delete();
-      } catch (_) {}
-      return false;
-    }
+
+    if (!await still()) return abort();
+    if (st.mainOk && st.mainText != null) await _putBak(st.mainText!); // cadangan = versi utuh sebelumnya (berkas rusak tidak pernah jadi cadangan)
+    if (onStage != null) await onStage!('bak');
+    // pemeriksaan terakhir tepat sebelum rename
+    if (!await still()) return abort();
+    if (onStage != null) await onStage!('check');
     await tmp.rename(mainPath);
-    return true;
+    if (onStage != null) await onStage!('renamed');
+    if (!await _owns(token)) return 2; // jangan menyentuh cadangan: di dalamnya mungkin hasil penulis yang mengambil alih
+    await _putBak(text); // cadangan = versi yang baru saja di-commit (utuh, atomik)
+    if (onStage != null) await onStage!('bak2');
+    return 1;
+  }
+
+  /// Tulis cadangan secara atomik (temp + rename); cadangan lama utuh sampai rename.
+  Future<void> _putBak(String text) async {
+    try {
+      final f = File('$mainPath.tmp.bak.${_rnd()}');
+      await f.writeAsString(text, flush: true);
+      await f.rename(bakPath);
+    } catch (_) {}
   }
 
   Future<bool> _owns(String token) async => (await _read(lockPath)) == token;

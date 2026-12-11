@@ -3292,12 +3292,12 @@ void main() {
       main.writeAsStringSync('{"liqlog":1,"samples":[\n{"v":1,"id":"X'); // terpotong
       final l = await lg().load();
       expect(l.status, 'recovered-bak');
-      expect(l.samples.length, 1);
+      expect(l.samples.length, 2);
       expect(main.readAsStringSync().startsWith('{"liqlog":1,"samples":[\n{"v":1,"id":"X'), true); // load() tidak menulis
       final w = await lg().upsert([mk(40)]);
       expect(w.ok, true);
       expect(w.loadStatus, 'recovered-bak');
-      expect((await lg().load()).samples.length, 2);
+      expect((await lg().load()).samples.length, 3);
       expect(tmp.listSync().whereType<File>().where((f) => f.path.contains('.corrupt-')).length, 1);
     });
 
@@ -3566,6 +3566,149 @@ void main() {
       h2.complete();
       await fb;
       expect(toks.length, 2);
+    });
+
+    test('crash recovery: proses mati di tiap tahap pergantian berkas utama -> data lama tidak hilang; berkas utama robek tetap pulih dari .bak', () async {
+      for (final stage in ['tmp', 'bak', 'check', 'renamed', 'bak2']) {
+        final dir = Directory('${tmp.path}/c$stage')..createSync();
+        final a1 = mk(100), a2 = mk(60), b = mk(40);
+        await LiqLog(dir.path).upsert([a1, a2]);
+        final dead = LiqLog(dir.path, onStage: (s) async {
+          if (s == stage) throw StateError('mati di $s');
+        });
+        final r = await dead.upsert([b]);
+        expect(r.ok, false, reason: stage);
+        expect(dead.unsavedCount, 1, reason: stage); // hanya di memori: tidak diklaim tersimpan
+        // proses mati sungguhan meninggalkan kunci basi
+        File('${dir.path}/liq_log.lock')
+          ..writeAsStringSync('mati')
+          ..setLastModifiedSync(DateTime.now().subtract(const Duration(minutes: 5)));
+        final keys = {a1.key, a2.key};
+        var l = await LiqLog(dir.path).load();
+        expect(l.samples.map((s) => s.key).toSet().containsAll(keys), true, reason: '$stage: utama utuh');
+        expect(['ok', 'recovered-bak'].contains(l.status), true, reason: stage);
+        // kerusakan tambahan: berkas utama robek -> harus pulih dari .bak (a1, a2 ada di cadangan pada semua tahap)
+        final mainF = File('${dir.path}/liq_log.json');
+        final txt = mainF.readAsStringSync();
+        mainF.writeAsStringSync(txt.substring(0, txt.length ~/ 2));
+        l = await LiqLog(dir.path).load();
+        expect(l.samples.map((s) => s.key).toSet().containsAll(keys), true, reason: '$stage: pulih dari bak/salvage');
+        // pemulihan penuh: penulisan berikutnya berhasil, tanpa sisa temp, semua sampel ada, tanpa duplikat
+        final w = await LiqLog(dir.path).upsert([b]);
+        expect(w.ok, true, reason: stage);
+        l = await LiqLog(dir.path).load();
+        expect(l.samples.map((s) => s.key).toSet(), {a1.key, a2.key, b.key}, reason: stage);
+        expect(l.samples.length, 3);
+        expect(dir.listSync().whereType<File>().where((f) => f.path.contains('.tmp.')).length, 0, reason: stage);
+      }
+      // mati saat penulisan PERTAMA (belum ada berkas apa pun): tidak ada berkas setengah jadi yang terbaca
+      for (final stage in ['tmp', 'bak', 'check']) {
+        final dir = Directory('${tmp.path}/f$stage')..createSync();
+        final dead = LiqLog(dir.path, onStage: (s) async {
+          if (s == stage) throw StateError('mati');
+        });
+        expect((await dead.upsert([mk(100)])).ok, false);
+        expect((await LiqLog(dir.path).load()).samples, isEmpty);
+        expect((await LiqLog(dir.path).load()).status, 'empty');
+      }
+    });
+
+    test('race rename: A beku tepat setelah cek terakhir, B mengambil alih dan commit; temp A sudah dibersihkan B -> A gagal, hasil B utuh, data A tidak hilang', () async {
+      final a = mk(100), b = mk(60);
+      final compA = Completer<void>();
+      var first = true;
+      final A = LiqLog(tmp.path, staleLock: const Duration(milliseconds: 250), heartbeat: Duration.zero, onStage: (s) async {
+        if (s == 'check' && first) {
+          first = false;
+          await compA.future;
+        }
+      });
+      final fa = A.upsert([a]);
+      await Future.delayed(const Duration(milliseconds: 700));
+      final rb = await LiqLog(tmp.path, staleLock: const Duration(milliseconds: 250)).upsert([b]); // B mengambil alih dan selesai
+      expect(rb.ok, true);
+      final afterB = File(lg().mainPath).readAsStringSync();
+      compA.complete();
+      final ra = await fa;
+      expect(ra.ok, false); // A tidak bisa rename (temp-nya dibersihkan pemilik baru)
+      expect(File(lg().mainPath).readAsStringSync(), afterB); // hasil B tidak tertimpa
+      expect(A.unsavedCount, 1); // data A hanya di memori, tidak diklaim tersimpan
+      expect((await lg().load()).samples.map((s) => s.key).toSet(), {b.key});
+      // percobaan berikutnya menyimpan data A
+      final r2 = await A.refresh('XAUUSD', '5m', bars(10), const []);
+      expect(r2.ok, true);
+      expect(A.unsavedCount, 0);
+      expect((await lg().load()).samples.map((s) => s.key).toSet(), {a.key, b.key});
+    });
+
+    test('race rename (terburuk): temp A masih ada saat A bangun -> A menimpa berkas utama, mendeteksi kehilangan kunci, menggabung ulang dari cadangan; sampel A dan B utuh', () async {
+      final a = mk(100), b = mk(60);
+      final compA = Completer<void>();
+      var first = true;
+      String? tmpName, tmpText;
+      final A = LiqLog(tmp.path, staleLock: const Duration(milliseconds: 250), heartbeat: Duration.zero, onStage: (s) async {
+        if (s == 'check' && first) {
+          first = false;
+          final f = tmp.listSync().whereType<File>().firstWhere((f) => f.path.contains('liq_log.json.tmp.') && !f.path.contains('.tmp.bak.'));
+          tmpName = f.path;
+          tmpText = f.readAsStringSync();
+          await compA.future;
+          File(tmpName!).writeAsStringSync(tmpText!); // simulasi: pembersihan temp oleh B gagal/terlewat
+        }
+      });
+      final fa = A.upsert([a]);
+      await Future.delayed(const Duration(milliseconds: 700));
+      final rb = await LiqLog(tmp.path, staleLock: const Duration(milliseconds: 250)).upsert([b]);
+      expect(rb.ok, true);
+      expect((await lg().load()).samples.map((s) => s.key).toSet(), {b.key});
+      compA.complete();
+      final ra = await fa;
+      expect(ra.ok, true); // menimpa lalu memulihkan lewat cadangan
+      final l = await lg().load();
+      expect(l.samples.map((s) => s.key).toSet(), {a.key, b.key});
+      expect(l.samples.length, 2);
+      expect(A.unsavedCount, 0);
+    });
+
+    test('retry: 3 percobaan semuanya gagal -> ok=false, data tetap di antrean memori (tidak diklaim tersimpan) dan ditulis pada operasi berikutnya', () async {
+      final a = mk(100);
+      final foreign = <LiqSample>[];
+      var n = 0;
+      final A = LiqLog(tmp.path, beforeRename: () async {
+        // penulis lain mengubah berkas utama pada SETIAP percobaan -> A selalu batal ('lost')
+        foreign.add(mk(30 + n++));
+        File(lg().mainPath).writeAsStringSync('{"liqlog":1,"saved":$n,"n":${foreign.length},"samples":[\n${foreign.map((s) => jsonEncode(s.toJson())).join(',\n')}\n]}');
+      });
+      final r = await A.upsert([a]);
+      expect(n, 3);
+      expect(r.ok, false);
+      expect(r.error, 'lost');
+      expect(A.unsavedCount, 1);
+      expect((await lg().load()).samples.any((s) => s.key == a.key), false); // belum tersimpan di disk
+      expect(File(lg().lockPath).existsSync(), false);
+      // operasi berikutnya (bahkan refresh tanpa data baru) menulis antrean; penulis lain tidak hilang
+      final A2 = LiqLog(tmp.path);
+      expect(A2.unsavedCount, 0); // instans baru TIDAK punya antrean: bukti bahwa antrean hanya memori
+      final r2 = await LiqLog(tmp.path).upsert([a]);
+      expect(r2.ok, true);
+      final l = await lg().load();
+      expect(l.samples.map((s) => s.key).toSet(), {a.key, ...foreign.map((s) => s.key)});
+    });
+
+    test('retry: kegagalan kunci dan io juga mengantre; refresh berikutnya menulis antrean tanpa duplikat', () async {
+      final a = mk(100), b = mk(60);
+      File(lg().lockPath).writeAsStringSync('hidup');
+      final A = LiqLog(tmp.path, lockWait: const Duration(milliseconds: 150));
+      expect((await A.upsert([a])).error, 'lock');
+      expect(A.unsavedCount, 1);
+      expect((await A.upsert([a, b])).error, 'lock'); // sampel sama tidak diantre ganda
+      expect(A.unsavedCount, 2);
+      File(lg().lockPath).deleteSync();
+      final r = await A.refresh('XAUUSD', '5m', bars(10), const []);
+      expect(r.ok, true);
+      expect(A.unsavedCount, 0);
+      expect((await lg().load()).samples.map((s) => s.key).toSet(), {a.key, b.key});
+      expect((await lg().load()).samples.length, 2);
     });
 
     test('observe: sampel dari Smc.liqEvents disimpan sekali dan digabung pada pemanggilan berikutnya', () async {
