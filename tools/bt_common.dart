@@ -274,3 +274,46 @@ String trRow(String label, List<Obs> all) {
 }
 
 const trHead = '| kelompok | n_ind sinyal | n_ind terisi | menang/(m+k) | R bruto (ind) | R bruto boot (semua) | R neto rendah/sedang/tinggi (ind) | R neto-sedang boot (semua) | MFE (R) | MAE (R) |\n|---|---|---|---|---|---|---|---|---|---|';
+
+/// p-value satu sisi (H0: rasio <= 0) dengan block bootstrap pekan UTC: (cacah ulangan dengan rasio <= 0 + 1) / (ulangan + 1). null bila < 8 blok.
+double? blockBootP(List<Obs> xs, double Function(Obs) num, double Function(Obs) den, {int reps = 2000, int seed = 7}) {
+  final wk = <int, List<double>>{};
+  for (final o in xs) {
+    final d = den(o);
+    if (d == 0) continue;
+    final w = wk.putIfAbsent(o.ts ~/ 604800000, () => [0.0, 0.0]);
+    w[0] += num(o);
+    w[1] += d;
+  }
+  final b = wk.values.toList();
+  if (b.length < 8) return null;
+  final rnd = math.Random(seed);
+  var le = 0, tot = 0;
+  for (var r = 0; r < reps; r++) {
+    var n = 0.0, d = 0.0;
+    for (var i = 0; i < b.length; i++) {
+      final w = b[rnd.nextInt(b.length)];
+      n += w[0];
+      d += w[1];
+    }
+    if (d > 0) {
+      tot++;
+      if (n / d <= 0) le++;
+    }
+  }
+  return tot == 0 ? null : (le + 1) / (tot + 1);
+}
+
+/// Koreksi Holm–Bonferroni: kembalikan p yang disesuaikan, urutan sama dengan masukan (null diperlakukan p=1).
+List<double> holm(List<double?> ps) {
+  final m = ps.length;
+  final idx = List<int>.generate(m, (i) => i)..sort((a, b) => (ps[a] ?? 1).compareTo(ps[b] ?? 1));
+  final out = List<double>.filled(m, 1);
+  var run = 0.0;
+  for (var k = 0; k < m; k++) {
+    final p = ps[idx[k]] ?? 1.0;
+    run = math.max(run, math.min(1.0, (m - k) * p));
+    out[idx[k]] = run;
+  }
+  return out;
+}

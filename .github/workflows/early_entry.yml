@@ -1,0 +1,33 @@
+name: Riset entry awal (Phase 1.6, data nyata Deriv)
+# Hanya manual. Riset murni (tidak mengubah mesin produksi): menguji hipotesis entry awal setelah sweep dengan candle nyata Deriv. Tanpa token.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: early-entry
+  cancel-in-progress: true
+jobs:
+  early:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - name: Evaluasi
+        run: flutter test tools/early_entry_test.dart --reporter expanded
+      - name: Cetak laporan ke log
+        if: always()
+        run: |
+          echo '=====REPORT-BEGIN====='
+          cat backtest_out/early_entry_report.md 2>/dev/null || echo 'tidak ada laporan'
+          echo '=====REPORT-END====='
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: early-entry-out
+          path: backtest_out/
+          retention-days: 14
