@@ -220,14 +220,50 @@ class PricePainter extends CustomPainter {
         final i0 = zs.indexWhere((z) => (z.lo - su0.lo).abs() < 1e-9 && (z.hi - su0.hi).abs() < 1e-9);
         if (i0 > 0) zs.insert(0, zs.removeAt(i0));
       }
-      for (final z in zs.take(6)) {
-        final col = z.kind == 'OB'
-            ? (z.bull ? Colors.tealAccent : Colors.pinkAccent)
-            : (z.bull ? Colors.lightBlueAccent : Colors.orangeAccent);
+      // Tampilan zona (hanya visual): OB hijau-teal/merah-muda, FVG biru/oranye, IFVG ungu (garis tepi putus-putus).
+      // Bullish = warna dingin, bearish = hangat/magenta; label diberi tanda +/− agar arah terbaca tanpa warna.
+      Color zc(SmcZone z) => z.kind == 'OB'
+          ? (z.bull ? const Color(0xFF1DE9B6) : const Color(0xFFFF4081))
+          : z.kind == 'IFVG'
+              ? (z.bull ? const Color(0xFFB388FF) : const Color(0xFFE040FB))
+              : (z.bull ? const Color(0xFF40C4FF) : const Color(0xFFFFAB40));
+      final shown = zs.take(6).toList(); // pilihan zona tidak berubah
+      double top(SmcZone z) => y(z.hi);
+      double bot(SmcZone z) {
+        final h = y(z.lo) - y(z.hi);
+        return h < 2 ? y(z.hi) + 2 : y(z.lo); // zona tipis tetap terlihat (min. 2 px)
+      }
+
+      // isi: gambar yang luas lebih dulu, yang sempit di atasnya, agar zona bertumpuk tidak saling menutupi
+      final byArea = [...shown]..sort((p, q) => (q.hi - q.lo).compareTo(p.hi - p.lo));
+      for (final z in byArea) {
         final x0 = z.from < st ? 0.0 : x(z.from);
-        canvas.drawRect(Rect.fromLTRB(x0, y(z.hi), size.width, y(z.lo)),
-            Paint()..color = col.withOpacity(z.kind == 'OB' ? 0.22 : 0.14));
-        _txtP(canvas, '${zoneName(z.kind, z.bull)} ${f0(z.lo)}–${f0(z.hi)}', Offset(0, y(z.hi) + 1), rightEdge: size.width - 2, color: col);
+        final al = z.kind == 'OB' ? 0.20 : (z.kind == 'IFVG' ? 0.15 : 0.12);
+        canvas.drawRect(Rect.fromLTRB(x0, top(z), size.width, bot(z)), Paint()..color = zc(z).withOpacity(al));
+      }
+      // garis tepi di atas semua isi: tetap tegas walau zona menumpuk (OB tebal, FVG tipis, IFVG putus-putus)
+      for (final z in byArea) {
+        final x0 = z.from < st ? 0.0 : x(z.from);
+        final c = zc(z);
+        if (z.kind == 'IFVG') {
+          _dash(canvas, Offset(x0, top(z)), Offset(size.width, top(z)), c);
+          _dash(canvas, Offset(x0, bot(z)), Offset(size.width, bot(z)), c);
+        } else {
+          final pe = Paint()
+            ..color = c.withOpacity(0.9)
+            ..strokeWidth = z.kind == 'OB' ? 1.6 : 1.0;
+          canvas.drawLine(Offset(x0, top(z)), Offset(size.width, top(z)), pe);
+          canvas.drawLine(Offset(x0, bot(z)), Offset(size.width, bot(z)), pe);
+        }
+        canvas.drawLine(Offset(x0, top(z)), Offset(x0, bot(z)), Paint()
+          ..color = c.withOpacity(0.9)
+          ..strokeWidth = 2.0); // penanda sisi kiri = awal zona
+      }
+      // label sesuai prioritas semula (zona setup lebih dulu); _txtP sudah menggeser label yang bertabrakan dan memberi latar gelap
+      for (final z in shown) {
+        final nm = zoneName(z.kind, z.bull);
+        final lbl = z.kind == 'FVG' ? nm : '$nm${z.bull ? '+' : '−'}';
+        _txtP(canvas, '$lbl ${f0(z.lo)}–${f0(z.hi)}', Offset(0, top(z) + 1), rightEdge: size.width - 2, color: zc(z));
       }
       for (final b in sm.breaks) {
         if (b.to < st || b.from >= end) continue;
