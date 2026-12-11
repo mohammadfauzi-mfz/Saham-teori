@@ -33,6 +33,7 @@ class _SignalsPageState extends State<SignalsPage> {
   final code = TextEditingController();
   String iv = '15m';
   final res = <String, String>{};
+  final shDiag = <String, String>{}; // status Shadow Logging per instrumen (diagnostik kecil)
   final liqDiag = <String, String>{}; // status pencatatan sampel likuiditas per instrumen (diagnostik kecil)
   final diag = <String, String>{}; // hasil pemindaian terakhir per instrumen (alasan ada/tidak ada notifikasi)
 
@@ -48,6 +49,10 @@ class _SignalsPageState extends State<SignalsPage> {
       liqDiag
         ..clear()
         ..addAll({for (final e in lm.entries) e.key as String: e.value.toString()});
+      final sm2 = jsonDecode(p.getString('shadow_diag') ?? '{}') as Map;
+      shDiag
+        ..clear()
+        ..addAll({for (final e in sm2.entries) e.key as String: e.value.toString()});
     } catch (_) {}
     if (mounted) setState(() {});
   }
@@ -378,6 +383,8 @@ class _SignalsPageState extends State<SignalsPage> {
                           style: const TextStyle(fontSize: 12)),
                       if (liqDiag[r.key] != null)
                         Text(liqDiag[r.key]!, style: TextStyle(fontSize: 10, color: liqDiag[r.key]!.contains('✗') ? Colors.orangeAccent : Colors.white38)),
+                      if (shDiag[r.key] != null)
+                        Text(shDiag[r.key]!, style: TextStyle(fontSize: 10, color: shDiag[r.key]!.contains('✗') ? Colors.orangeAccent : Colors.white38)),
                     ]),
               trailing: IconButton(
                   icon: const Icon(Icons.delete_outline),

@@ -4294,6 +4294,30 @@ void main() {
               break;
             case ShadowAgreement.conflict:
               conflict++;
+              // Audit conflict (hanya cetak, tidak memengaruhi apa pun): setup existing vs skenario bayangan, lalu 40 candle berikutnya (bila ada di seri penuh).
+              {
+                final u = sm.setup!;
+                final risk = (u.entry - u.sl).abs();
+                var res = 'belum putus';
+                for (var j = len; j < math.min(full.length, len + 40); j++) {
+                  final hitSl = u.buy ? full[j].l <= u.sl : full[j].h >= u.sl;
+                  final hitTp = u.buy ? full[j].h >= u.tp1 : full[j].l <= u.tp1;
+                  if (hitSl) {
+                    res = 'SL tersentuh (candle +${j - len + 1})';
+                    break;
+                  }
+                  if (hitTp) {
+                    res = 'TP1 tersentuh (candle +${j - len + 1})';
+                    break;
+                  }
+                }
+                // ignore: avoid_print
+                print('CONFLICT seed=$seed len=$len existing=${u.buy ? 'BUY' : 'SELL'} ${u.ref} entry=${u.entry} sl=${u.sl} tp1=${u.tp1} rr=${u.rr} inZone=${u.inZone} '
+                    'trend=${sm.trend} trendMajor=${sm.trendMajor} harga=${d.last.c} vol=${v.vol.regime.name} pd=${v.pd.zoneStruct.name} '
+                    'bullBest=${v.best(true)} bearBest=${v.best(false)} cmp="${cmp.note}" same=${cmp.sameDir} opp=${cmp.oppositeDir} '
+                    'bsl=${v.map.nearestAbove?.kind}@${v.map.nearestAbove?.level} ssl=${v.map.nearestBelow?.kind}@${v.map.nearestBelow?.level} '
+                    'kasus=[${v.cases.map((c) => '${c.bull ? 'BULL' : 'BEAR'}:${c.stage.name}${c.contested ? '/contested' : ''}${c.invalidated ? '/inv' : ''}').join(',')}] hasil_existing=$res');
+              }
               break;
             case ShadowAgreement.noExisting:
               noEx++;

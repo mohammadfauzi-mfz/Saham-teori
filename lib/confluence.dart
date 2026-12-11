@@ -409,22 +409,31 @@ List<LiqPool> buildPools(List<Candle> d, {List<EqLevel> eqLevels = const [], Str
   while (f > 0 && dayOf(d[f - 1]) == cur) {
     f--;
   }
-  if (f > 0) {
-    final pk = dayOf(d[f - 1]);
-    var s0 = f - 1;
+  // Hari UTC "sebelumnya" yang hanya berisi sebagian kecil sesi (mis. pembukaan Minggu malam emas/forex ±22:00 UTC) bukan hari perdagangan sebenarnya:
+  // pada TF intraday hari semacam itu (rentang < 6 jam) dilewati dan hari penuh sebelumnya yang dipakai. TF harian/tanpa iv tidak difilter.
+  final minSpan = (iv.isNotEmpty && ivDur(iv) < const Duration(hours: 12)) ? const Duration(hours: 6) : Duration.zero;
+  var endEx = f; // indeks akhir eksklusif blok hari kandidat
+  for (var tries = 0; tries < 4 && endEx > 0; tries++) {
+    final pk = dayOf(d[endEx - 1]);
+    var s0 = endEx - 1;
     while (s0 > 0 && dayOf(d[s0 - 1]) == pk) {
       s0--;
+    }
+    if (d[endEx - 1].t.difference(d[s0].t) < minSpan) {
+      endEx = s0;
+      continue;
     }
     final t0 = d[s0].t.toUtc();
     if (s0 > 0 || (t0.hour == 0 && t0.minute == 0)) {
       var hi = -double.infinity, lo = double.infinity;
-      for (var i = s0; i < f; i++) {
+      for (var i = s0; i < endEx; i++) {
         hi = math.max(hi, d[i].h);
         lo = math.min(lo, d[i].l);
       }
       add('PDH@$pk', 'PDH', PoolSide.bsl, hi, f, f);
       add('PDL@$pk', 'PDL', PoolSide.ssl, lo, f, f);
     }
+    break;
   }
 
   // --- High/Low sesi sebelumnya (sesi UTC sama dengan liqSession; 'off' tidak dihitung) ---

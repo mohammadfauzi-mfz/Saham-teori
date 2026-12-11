@@ -1,0 +1,31 @@
+name: Backtest bayangan (data nyata Deriv)
+# Hanya manual. Tidak memakai token/rahasia (WebSocket publik Deriv). Layanan gratis: 1 job, batas 30 menit, artifact disimpan 14 hari.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: backtest
+  cancel-in-progress: true
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - name: Backtest data nyata (gagal unduh = gagal, tanpa data sintetis)
+        run: flutter test tools/backtest_real_test.dart --reporter expanded
+      - name: Ringkasan
+        if: always()
+        run: |
+          if [ -f backtest_out/report.md ]; then head -c 900000 backtest_out/report.md >> "$GITHUB_STEP_SUMMARY"; else echo "Tidak ada laporan (unduhan/analisis gagal)." >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: backtest-out
+          path: backtest_out/
+          retention-days: 14

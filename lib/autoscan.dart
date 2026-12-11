@@ -9,6 +9,8 @@ import 'decision.dart';
 import 'deriv.dart';
 import 'harmonic.dart';
 import 'liqlog.dart';
+import 'confluence.dart';
+import 'shadowlog.dart';
 import 'news.dart';
 import 'movement.dart';
 import 'near.dart';
@@ -110,6 +112,11 @@ class AutoScan {
     try {
       liqDiag.addAll(Map<String, dynamic>.from(jsonDecode(p.getString('liq_diag') ?? '{}') as Map));
     } catch (_) {}
+    final shDiag = <String, dynamic>{}; // diagnostik Shadow Logging (hanya tampilan)
+    try {
+      shDiag.addAll(Map<String, dynamic>.from(jsonDecode(p.getString('shadow_diag') ?? '{}') as Map));
+    } catch (_) {}
+    ShadowLog? shLog;
     LiqLog? liqLog; // satu instans per pemindaian: penulisan berurutan (tanpa tumpang tindih), antrean gagal-tulis dipakai bersama
     for (final t in targets.values) {
       if (n++ >= 8) break;
@@ -153,6 +160,24 @@ class AutoScan {
             liqDiag['$code|$iv'] = liqDiagText(via, hm, w: w, disk: disk, queue: liqLog.unsavedCount, detail: liqLog.lastError);
           } catch (e) {
             liqDiag['$code|$iv'] = liqDiagText(via, hm, err: '$phase ${e.runtimeType}: ${liqErrShort(e)}', queue: liqLog?.unsavedCount ?? 0);
+          }
+        }
+        // Shadow Logging (Phase 1A): hanya mencatat hasil Confluence Engine untuk observasi. Memakai `sm` yang sama (tanpa analyzeSmc baru), hanya membaca,
+        // tidak memengaruhi setup/skor/notifikasi/Learner; kegagalan apa pun diabaikan (non-blocking).
+        if (sm != null && isForex(code) && d.length >= 100) {
+          var sp = 'path';
+          try {
+            final tl2 = DateTime.now();
+            final hm2 = '${two(tl2.hour)}:${two(tl2.minute)}';
+            shLog ??= await ShadowLog.app();
+            sp = 'analisis';
+            final sv = shadowAnalyze(d, sm, iv: iv);
+            final sc = compareWithExisting(sm, sv);
+            sp = 'catat';
+            final sw = await shLog.record(shadowRecord(code, iv, d, sm, sv, sc, live: live, now: tl2));
+            shDiag['$code|$iv'] = shadowDiagText(via, hm2, w: sw);
+          } catch (e) {
+            shDiag['$code|$iv'] = shadowDiagText(via, '', err: '$sp ${e.runtimeType}');
           }
         }
         final u = sm?.setup;
@@ -225,6 +250,9 @@ class AutoScan {
     } catch (_) {}
     try {
       await p.setString('liq_diag', jsonEncode(liqDiag));
+    } catch (_) {}
+    try {
+      await p.setString('shadow_diag', jsonEncode(shDiag));
     } catch (_) {}
     try {
       await p.setString('ns_seen', jsonEncode(seen));
