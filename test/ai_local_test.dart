@@ -82,7 +82,7 @@ void main() {
       expect(r.overall, AiOverall.incomplete);
       expect(r.readiness, AiReadiness.incomplete);
       expect(r.trend, AiTrend.bearish);
-      expect(r.zone, AiZoneStatus.zoneApproaching);
+      expect(r.zone, AiZoneStatus.outsideZones);
     });
     test('5. candle tidak tersedia -> unavailable (walau ditandai valid)', () {
       final r = evaluateAiLocal(mk(noLast: true));
@@ -136,49 +136,63 @@ void main() {
       expect(r.zoneDetail, contains('demand'));
       expect(r.readiness, AiReadiness.waitForConfirmation);
     });
-    test('13. zona saja tidak menghasilkan konfirmasi entry', () {
-      for (final st in [AiZoneStatus.insideZone, AiZoneStatus.zoneApproaching]) {
-        final r = st == AiZoneStatus.insideZone
-            ? evaluateAiLocal(mk(price: 101.5, last: _c(100.5, 101.6, 100.4, 101.5), zones: [_supply]))
-            : evaluateAiLocal(mk(zones: [_supply]));
+    test('13. zona saja (di dalam / menyentuh lalu keluar / di luar) tidak menghasilkan konfirmasi entry', () {
+      final cases = {
+        AiZoneStatus.insideZone: mk(price: 101.5, last: _c(100.5, 101.6, 100.4, 101.5), zones: [_supply]),
+        AiZoneStatus.zoneExitAfterTouch: mk(price: 100.2, last: _c(100.4, 101.5, 100.0, 100.2), zones: [_supply]),
+        AiZoneStatus.outsideZones: mk(zones: [_supply]),
+      };
+      cases.forEach((st, snap) {
+        final r = evaluateAiLocal(snap);
         expect(r.zone, st);
         expect(r.readiness, isNot(AiReadiness.confirmationPresent));
         expect(r.readiness, isNot(AiReadiness.potentialSetup));
-      }
+      });
     });
-    test('tanpa zona -> NO RELEVANT ZONE / NO SETUP CONTEXT', () {
+    test('tanpa zona -> NO RELEVANT ZONE; zona hanya di luar harga -> OUTSIDE ZONES, tanpa kesimpulan kedekatan', () {
       final r = evaluateAiLocal(mk());
       expect(r.zone, AiZoneStatus.noRelevantZone);
       expect(r.readiness, AiReadiness.noSetupContext);
       final far = evaluateAiLocal(mk(zones: [const AiZone('OB', false, 120, 121, 0, 'fresh', null)]));
-      expect(far.zone, AiZoneStatus.noRelevantZone);
+      expect(far.zone, AiZoneStatus.outsideZones);
+      expect(far.readiness, AiReadiness.noSetupContext);
+      expect(far.scenarioSide, isNull);
     });
     test('zona invalid/terisi -> ZONE INVALIDATED', () {
       final r = evaluateAiLocal(mk(zones: [const AiZone('OB', false, 101, 102, 2, 'invalidated', null)]));
       expect(r.zone, AiZoneStatus.zoneInvalidated);
       expect(r.readiness, AiReadiness.noSetupContext);
     });
-    test('ATR hilang -> zona UNKNOWN, readiness INCOMPLETE, dicatat missing', () {
+    test('ATR hilang: jarak dalam ATR tidak ditampilkan, tidak ada kesimpulan kedekatan', () {
       final r = evaluateAiLocal(mk(atr: null, zones: [_supply]));
-      expect(r.zone, AiZoneStatus.unknown);
-      expect(r.readiness, AiReadiness.incomplete);
-      expect(r.missing.join(), contains('atr'));
+      expect(r.zone, AiZoneStatus.outsideZones);
+      expect(r.nearestZoneDistance, 1.0);
+      expect(r.nearestZoneDistanceAtr, isNull);
+      expect(r.readiness, AiReadiness.noSetupContext);
     });
-    test('14. rejection bearish -> POTENTIAL SETUP, bukan SELL otomatis', () {
-      // candle masuk supply (high 101.5) lalu ditutup di bawah zona
+    test('14. [REVISI] OHLC keluar-setelah-sentuh BUKAN rejection terkonfirmasi', () {
+      // candle masuk supply (high 101.5) lalu ditutup di bawah zona; tanpa data displacement/LTF
       final r = evaluateAiLocal(mk(price: 100.2, last: _c(100.4, 101.5, 100.0, 100.2), zones: [_supply], ev: _ev(ltfOk: null)));
-      expect(r.zone, AiZoneStatus.zoneRejected);
-      expect(r.readiness, AiReadiness.potentialSetup);
-      expect(r.existingDecision, 'TUNGGU'); // Decision existing apa adanya
-      expect(r.toJsonString().toUpperCase(), isNot(contains('"READINESS":"SELL')));
+      expect(r.zone, AiZoneStatus.zoneExitAfterTouch);
+      expect(r.zone.label, 'ZONE EXIT AFTER TOUCH');
+      expect(r.readiness, AiReadiness.areaOfInterest);
+      expect(r.readiness, isNot(AiReadiness.potentialSetup));
+      expect(r.readiness, isNot(AiReadiness.confirmationPresent));
+      expect(r.warnings.join(), contains('BUKAN bukti rejection atau displacement LTF yang terkonfirmasi'));
+      expect(r.missing.join(), contains('displacement dan rejection LTF'));
+      expect(r.existingDecision, 'TUNGGU');
+      expect(r.toJsonString().toUpperCase().contains('REJECTED'), isFalse);
     });
-    test('15. momentum bullish kuat mencegah SELL terlalu dini', () {
-      final r = evaluateAiLocal(mk(trend: -1, ind: _bullInd, price: 100.2, last: _c(100.4, 101.5, 100.0, 100.2), zones: [_supply]));
-      expect(r.zone, AiZoneStatus.zoneRejected);
-      expect(r.momentum, AiMomentum.opposing);
-      expect(r.momentumStrong, isTrue);
-      expect(r.readiness, AiReadiness.waitForConfirmation);
-      expect(r.warnings.join(), contains('SELL terlalu dini'));
+    test('15. [REVISI] momentum berlawanan = peringatan diagnostik, bukan gate kesiapan', () {
+      AiLocalResult cand(AiIndicators i) => evaluateAiLocal(mk(trend: -1, ind: i, price: 100.2, last: _c(100.4, 101.5, 100.0, 100.2), zones: [_supply]));
+      final opp = cand(_bullInd), sup = cand(_bearInd);
+      expect(opp.momentum, AiMomentum.opposing);
+      expect(opp.momentumBull, 4);
+      expect(opp.momentumAvail, 4);
+      expect(opp.warnings.join(), contains('SELL terlalu dini'));
+      expect(opp.warnings.join(), contains('tidak mengubah kesiapan'));
+      expect(sup.momentum, AiMomentum.supportive);
+      expect(opp.readiness, sup.readiness);
     });
     test('16. MSS/CHoCH TF analisis tidak otomatis konfirmasi LTF', () {
       final r = evaluateAiLocal(mk(
@@ -233,15 +247,79 @@ void main() {
   });
 
   group('Momentum', () {
+    const bear2 = AiIndicators(ma20: 103, rsi: 40, macd: -1.0, macdSig: -0.5, bbMid: 103, atr: 2);
+    AiSnapshot inSupply(AiIndicators i) => mk(ind: i, price: 101.5, last: _c(100.5, 101.6, 100.4, 101.5), zones: [_supply]);
     test('supportive / opposing / neutral mengikuti sisi skenario', () {
-      expect(evaluateAiLocal(mk(zones: [_supply], ind: _bearInd)).momentum, AiMomentum.supportive);
-      expect(evaluateAiLocal(mk(zones: [_supply], ind: _bullInd)).momentum, AiMomentum.opposing);
-      expect(evaluateAiLocal(mk(zones: [_supply], ind: const AiIndicators(rsi: 50, macd: 0.0, macdSig: 0.0, ma20: 100, bbMid: 100, atr: 2))).momentum, AiMomentum.neutral);
+      expect(evaluateAiLocal(inSupply(bear2)).momentum, AiMomentum.supportive);
+      expect(evaluateAiLocal(inSupply(_bullInd)).momentum, AiMomentum.opposing);
+      expect(evaluateAiLocal(inSupply(const AiIndicators(rsi: 50, macd: 0.0, macdSig: 0.0, ma20: 101.5, bbMid: 101.5, atr: 2))).momentum, AiMomentum.neutral);
+    });
+    test('kondisi tiap indikator ditampilkan; jumlah searah hanya diagnostik', () {
+      final r = evaluateAiLocal(inSupply(_bullInd));
+      final m = r.reasons.firstWhere((e) => e.startsWith('MOMENTUM'));
+      for (final k in ['RSI', 'MACD', 'MA20', 'Bollinger']) { expect(m, contains(k)); }
+      expect(m, contains('Diagnostik'));
+      expect(m, contains('bukan gate kesiapan'));
+    });
+    test('2. ambang 3-dari-4 tidak dipakai: readiness sama untuk 0..4 indikator searah', () {
+      const sets = [
+        AiIndicators(ma20: 99, rsi: 60, macd: 1.0, macdSig: 0.5, bbMid: 99.5, atr: 2), // 4 bullish
+        AiIndicators(ma20: 99, rsi: 60, macd: 1.0, macdSig: 0.5, bbMid: 103, atr: 2), // 3 bullish
+        AiIndicators(ma20: 99, rsi: 40, macd: 1.0, macdSig: 0.5, bbMid: 103, atr: 2), // 2-2
+        AiIndicators(ma20: 103, rsi: 40, macd: -1.0, macdSig: -0.5, bbMid: 103, atr: 2), // 4 bearish
+      ];
+      final out = [for (final i in sets) evaluateAiLocal(inSupply(i))];
+      expect({for (final r in out) r.readiness}, {AiReadiness.waitForConfirmation});
+      expect(out.map((r) => r.momentumBull).toList(), [4, 3, 2, 0]);
+      final json = out.first.toJson().keys.join(',').toLowerCase();
+      expect(json.contains('strong') || json.contains('kuat'), isFalse);
+      final src = File('lib/ai/ai_local.dart').readAsStringSync().split('\n').where((l) => !l.trimLeft().startsWith('//')).join('\n');
+      expect(src.contains('strong'), isFalse);
+      expect(RegExp(r'>=\s*3').hasMatch(src), isFalse);
     });
     test('indikator sebagian: tidak ada nilai dikarang', () {
       final r = evaluateAiLocal(mk(zones: [_supply], validity: AiValidity.partial, ind: const AiIndicators(rsi: 40, atr: 2)));
-      expect(r.momentum, AiMomentum.unavailable); // <2 indikator tersedia
+      expect(r.momentum, AiMomentum.unavailable);
       expect(r.missing, containsAll(['macd', 'ma20', 'bbMid']));
+    });
+  });
+
+  group('Pendekatan zona (tanpa ambang liquidity pool)', () {
+    test('3. tidak memakai PoolParams/approachAtr dan tidak ada status approaching', () {
+      final lines = File('lib/ai/ai_local.dart').readAsStringSync().split('\n').where((l) => !l.trimLeft().startsWith('//'));
+      final code = lines.join('\n');
+      expect(code.contains('PoolParams'), isFalse);
+      expect(code.contains('approachAtr'), isFalse);
+      expect(code.contains('confluence.dart'), isFalse);
+      expect(AiZoneStatus.values.map((e) => e.label).join().toUpperCase().contains('APPROACHING'), isFalse);
+    });
+    test('zona dekat (0,5 ATR) dan jauh (50 ATR) sama-sama OUTSIDE ZONES; jarak aktual ditampilkan', () {
+      final near = evaluateAiLocal(mk(zones: [_supply])); // zona 101, harga 100 -> jarak 1.0 = 0.5 ATR
+      final far = evaluateAiLocal(mk(zones: [const AiZone('OB', false, 200, 201, 0, 'fresh', null)]));
+      expect(near.zone, AiZoneStatus.outsideZones);
+      expect(far.zone, AiZoneStatus.outsideZones);
+      expect(near.readiness, far.readiness);
+      expect(near.nearestZoneDistance, 1.0);
+      expect(near.nearestZoneDistanceAtr, 0.5);
+      expect(far.nearestZoneDistance, 100.0);
+      expect(near.reasons.join(), contains('Kedekatan tidak disimpulkan'));
+    });
+  });
+
+  group('Data tidak cukup', () {
+    test('4. data tidak cukup tidak menghasilkan konfirmasi positif', () {
+      final base = {
+        'ltf null': mk(price: 101.5, last: _c(100.5, 101.6, 100.4, 101.5), zones: [_supply], breaks: const [_bearBreak], ev: _ev(ltfOk: null)),
+        'ltf false': mk(price: 101.5, last: _c(100.5, 101.6, 100.4, 101.5), zones: [_supply], breaks: const [_bearBreak], ev: _ev(ltfOk: false)),
+        'tanpa eval': mk(price: 101.5, last: _c(100.5, 101.6, 100.4, 101.5), zones: [_supply], breaks: const [_bearBreak], noEval: true, validity: AiValidity.partial),
+        'tanpa indikator': mk(price: 101.5, last: _c(100.5, 101.6, 100.4, 101.5), zones: [_supply], breaks: const [_bearBreak], noInd: true, ev: _ev(ltfOk: true)),
+        'tanpa HTF': mk(price: 101.5, last: _c(100.5, 101.6, 100.4, 101.5), zones: [_supply], breaks: const [_bearBreak], ev: _ev(ltfOk: true, htf: const [])),
+      };
+      base.forEach((k, snap) {
+        final r = evaluateAiLocal(snap);
+        expect(r.readiness, isNot(AiReadiness.confirmationPresent), reason: k);
+        expect(r.readiness, isNot(AiReadiness.potentialSetup), reason: k);
+      });
     });
   });
 

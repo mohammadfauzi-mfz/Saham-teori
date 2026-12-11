@@ -3,15 +3,17 @@
 // Bukan model prediksi. Tidak ada skor baru, tidak ada status BUY/SELL baru, tidak ada level harga baru:
 // entry/SL/TP/RR/skor/Decision yang ditampilkan adalah SALINAN data existing (sumber ditandai).
 import 'dart:convert';
-import '../confluence.dart' show PoolParams; // hanya konstanta jarak "APPROACHING" (1,5 x ATR) yang sudah dipakai fitur Confluence
 import 'ai_models.dart';
 
 enum AiTrend { bullish('BULLISH'), bearish('BEARISH'), neutral('NEUTRAL'), unknown('UNKNOWN');
   final String label; const AiTrend(this.label); }
 enum AiStructure { bullish('BULLISH STRUCTURE'), bearish('BEARISH STRUCTURE'), undetermined('UNDETERMINED'), unavailable('UNAVAILABLE');
   final String label; const AiStructure(this.label); }
-enum AiZoneStatus { noRelevantZone('NO RELEVANT ZONE'), zoneApproaching('ZONE APPROACHING'), insideZone('INSIDE ZONE'),
-  zoneRejected('ZONE REJECTED'), zoneInvalidated('ZONE INVALIDATED'), unknown('UNKNOWN');
+// Tidak ada status "approaching": snapshot/kode existing tidak punya ambang kedekatan zona OB/FVG yang dapat dipertanggungjawabkan
+// (PoolParams.approachAtr hanya untuk liquidity pool). Jarak aktual ditampilkan sebagai informasi, kedekatan tidak disimpulkan.
+// zoneExitAfterTouch = HANYA kondisi geometris OHLC candle terakhir (masuk zona lalu ditutup di luar sisi asal); BUKAN rejection/displacement terkonfirmasi.
+enum AiZoneStatus { noRelevantZone('NO RELEVANT ZONE'), outsideZones('OUTSIDE ZONES (DISTANCE ONLY)'), insideZone('INSIDE ZONE'),
+  zoneExitAfterTouch('ZONE EXIT AFTER TOUCH'), zoneInvalidated('ZONE INVALIDATED'), unknown('UNKNOWN');
   final String label; const AiZoneStatus(this.label); }
 enum AiMomentum { supportive('SUPPORTIVE'), opposing('OPPOSING'), neutral('NEUTRAL'), unavailable('UNAVAILABLE');
   final String label; const AiMomentum(this.label); }
@@ -48,7 +50,8 @@ class AiLocalResult {
   final AiSide? scenarioSide; // sisi area perhatian (dari zona utama); BUKAN keputusan
   final AiMomentum momentum;
   final AiBias momentumBias;
-  final bool momentumStrong;
+  final int momentumBull, momentumBear, momentumAvail; // diagnostik: jumlah indikator existing searah; BUKAN ambang/gate
+  final double? nearestZoneDistance, nearestZoneDistanceAtr; // jarak ke zona terdekat di luar harga (informasi saja)
   final AiMtf mtf;
   final AiLtf ltf;
   final AiReadiness readiness;
@@ -61,7 +64,8 @@ class AiLocalResult {
   const AiLocalResult({
     required this.instrument, required this.timeframe, required this.snapshotId, required this.candleTimestamp,
     required this.generatedAt, required this.validity, required this.trend, required this.structure, required this.zone,
-    this.zoneDetail, this.scenarioSide, required this.momentum, required this.momentumBias, required this.momentumStrong,
+    this.zoneDetail, this.scenarioSide, required this.momentum, required this.momentumBias, this.momentumBull = 0, this.momentumBear = 0, this.momentumAvail = 0,
+    this.nearestZoneDistance, this.nearestZoneDistanceAtr,
     required this.mtf, required this.ltf, required this.readiness, required this.overall,
     this.existingScore, this.existingDecision, this.existingSetup,
     required this.reasons, required this.warnings, required this.missing,
@@ -72,7 +76,8 @@ class AiLocalResult {
         'candle_timestamp': candleTimestamp.millisecondsSinceEpoch, 'generated_at': generatedAt.millisecondsSinceEpoch,
         'data_validity': validity.name, 'trend': trend.label, 'structure': structure.label, 'zone': zone.label,
         'zoneDetail': zoneDetail, 'scenarioSide': scenarioSide?.name, 'momentum': momentum.label, 'momentumBias': momentumBias.name,
-        'momentumStrong': momentumStrong, 'mtf': mtf.label, 'ltf': ltf.label, 'readiness': readiness.label, 'overall': overall.label,
+        'momentumBull': momentumBull, 'momentumBear': momentumBear, 'momentumAvail': momentumAvail,
+        'nearestZoneDistance': nearestZoneDistance, 'nearestZoneDistanceAtr': nearestZoneDistanceAtr, 'mtf': mtf.label, 'ltf': ltf.label, 'readiness': readiness.label, 'overall': overall.label,
         'existingScore': existingScore, 'existingDecision': existingDecision, 'existingSetup': existingSetup?.toJson(),
         'reasons': reasons, 'warnings': warnings, 'missing': missing,
       };
@@ -84,7 +89,7 @@ bool _fin(double? v) => v != null && !v.isNaN && !v.isInfinite;
 AiLocalResult _gated(AiSnapshot s, AiOverall overall, List<String> reasons, List<String> missing) => AiLocalResult(
       instrument: s.instrument, timeframe: s.timeframe, snapshotId: s.snapshotId, candleTimestamp: s.candleTimestamp,
       generatedAt: s.generatedAt, validity: s.validity, trend: AiTrend.unknown, structure: AiStructure.unavailable,
-      zone: AiZoneStatus.unknown, momentum: AiMomentum.unavailable, momentumBias: AiBias.unavailable, momentumStrong: false,
+      zone: AiZoneStatus.unknown, momentum: AiMomentum.unavailable, momentumBias: AiBias.unavailable,
       mtf: AiMtf.unavailable, ltf: AiLtf.unknown, readiness: AiReadiness.unavailable, overall: overall,
       reasons: reasons, warnings: const [], missing: missing,
     );
@@ -140,11 +145,15 @@ AiLocalResult evaluateAiLocal(AiSnapshot s) {
   }
 
   // ---------- 3. Zone (dihitung dulu: menentukan sisi skenario) ----------
+  // Hanya fakta geometris pada snapshot: harga di dalam zona, atau candle terakhir menyentuh zona lalu ditutup di luar.
+  // Kedekatan ("approaching") TIDAK disimpulkan; jarak aktual hanya ditampilkan.
   AiZoneStatus zone = AiZoneStatus.noRelevantZone;
   AiZone? zp;
   var zRank = 99;
   var invalidated = 0;
   var skipped = 0;
+  var usable = 0;
+  double? nearest;
   final inside = <AiZone>[];
   for (final z in s.zones) {
     if (!_fin(z.lo) || !_fin(z.hi) || z.lo > z.hi) {
@@ -155,55 +164,58 @@ AiLocalResult evaluateAiLocal(AiSnapshot s) {
       invalidated++;
       continue;
     }
+    usable++;
     final p = price;
-    int rank;
-    AiZoneStatus st;
     if (p >= z.lo && p <= z.hi) {
-      rank = 0;
-      st = AiZoneStatus.insideZone;
       inside.add(z);
+      if (0 < zRank) {
+        zRank = 0;
+        zone = AiZoneStatus.insideZone;
+        zp = z;
+      }
     } else if (z.bull ? (last.l <= z.hi && last.c > z.hi) : (last.h >= z.lo && last.c < z.lo)) {
-      // candle terakhir masuk zona lalu ditutup kembali di luar sisi asal (aturan geometris pada OHLC snapshot)
-      rank = 1;
-      st = AiZoneStatus.zoneRejected;
-    } else if (atr != null) {
-      final dist = p < z.lo ? z.lo - p : p - z.hi;
-      if (dist / atr <= PoolParams.approachAtr) {
-        rank = 2;
-        st = AiZoneStatus.zoneApproaching;
-      } else {
-        continue;
+      // candle terakhir masuk zona lalu ditutup di luar sisi asal: kondisi geometris OHLC saja
+      if (1 < zRank) {
+        zRank = 1;
+        zone = AiZoneStatus.zoneExitAfterTouch;
+        zp = z;
       }
     } else {
-      rank = 3; // jarak tidak dapat dinilai tanpa ATR
-      st = AiZoneStatus.unknown;
-    }
-    if (rank < zRank) {
-      zRank = rank;
-      zone = st;
-      zp = z;
+      final dist = p < z.lo ? z.lo - p : p - z.hi;
+      if (nearest == null || dist < nearest) nearest = dist;
     }
   }
   if (zp == null) {
-    zone = invalidated > 0 && s.zones.length == invalidated + skipped ? AiZoneStatus.zoneInvalidated : AiZoneStatus.noRelevantZone;
+    if (usable > 0) {
+      zone = AiZoneStatus.outsideZones;
+    } else {
+      zone = invalidated > 0 && s.zones.length == invalidated + skipped ? AiZoneStatus.zoneInvalidated : AiZoneStatus.noRelevantZone;
+    }
   }
   if (skipped > 0) warnings.add('$skipped zona dilewati karena angka tidak valid (src: zones)');
-  if (zone == AiZoneStatus.unknown) missing.add('atr (jarak zona tidak dapat dinilai)');
+  final nearestAtr = nearest != null && atr != null ? nearest / atr : null;
   String? zoneDetail;
   AiSide? side;
-  if (zp != null && zone != AiZoneStatus.unknown) {
+  if (zp != null) {
     side = zp.bull ? AiSide.bullish : AiSide.bearish;
     zoneDetail = '${zp.bull ? 'demand (bullish)' : 'supply (bearish)'} ${zp.kind} ${zp.lo}–${zp.hi}, status zona ${zp.status}, sentuhan ${zp.touches}';
-    reasons.add('ZONE ${zone.label}: $zoneDetail; harga $price${atr == null ? '' : ', ATR $atr, batas approaching ${PoolParams.approachAtr}x ATR (konstanta Confluence existing)'}. Zona = area perhatian, BUKAN sinyal entry (src: zones/price/atr)');
-    if (inside.length > 1) warnings.add('Harga berada di ${inside.length} zona sekaligus; yang terdekat dipakai sebagai zona utama (src: zones)');
+    reasons.add('ZONE ${zone.label}: $zoneDetail; harga $price. Zona = area perhatian, BUKAN sinyal entry (src: zones/price)');
+    if (zone == AiZoneStatus.zoneExitAfterTouch) {
+      warnings.add('ZONE EXIT AFTER TOUCH hanya kondisi geometris OHLC candle terakhir (masuk zona lalu ditutup di luar zona). '
+          'BUKAN bukti rejection atau displacement LTF yang terkonfirmasi (src: lastCandle/zones)');
+    }
+    if (inside.length > 1) warnings.add('Harga berada di ${inside.length} zona sekaligus; yang pertama di daftar snapshot dipakai sebagai zona utama (src: zones)');
+  } else if (zone == AiZoneStatus.outsideZones) {
+    reasons.add('ZONE ${zone.label}: harga $price berada di luar semua zona aktif di snapshot; jarak ke zona terdekat ${nearest == null ? '-' : nearest.toStringAsFixed(4)} (harga)'
+        '${nearestAtr == null ? '' : ' = ${nearestAtr.toStringAsFixed(2)} ATR'}. Kedekatan tidak disimpulkan: tidak ada ambang zona existing yang dapat dipertanggungjawabkan (src: zones/price/atr)');
   } else if (zone == AiZoneStatus.zoneInvalidated) {
     reasons.add('ZONE ZONE INVALIDATED: semua zona di snapshot sudah terisi/invalid/kedaluwarsa (src: zones)');
-  } else if (zone == AiZoneStatus.noRelevantZone) {
-    reasons.add('ZONE NO RELEVANT ZONE: ${s.zones.isEmpty ? 'tidak ada zona live di snapshot' : 'tidak ada zona di dalam/dekat harga'} (src: zones)');
+  } else {
+    reasons.add('ZONE NO RELEVANT ZONE: tidak ada zona live di snapshot (src: zones)');
   }
   final su = s.setup;
-  if (su != null && zone == AiZoneStatus.noRelevantZone) {
-    warnings.add('Setup existing ada, tetapi harga tidak berada di dalam/dekat zona di snapshot (src: setup/zones)');
+  if (su != null && side == null) {
+    warnings.add('Setup existing ada, tetapi harga tidak berada di dalam/menyentuh zona di snapshot (src: setup/zones)');
   }
   if (su != null && side != null && (su.buy ? AiSide.bullish : AiSide.bearish) != side) {
     warnings.add('Zona utama berlawanan arah dengan setup existing (src: setup/zones)');
@@ -265,15 +277,13 @@ AiLocalResult evaluateAiLocal(AiSnapshot s) {
         'harga $price ${_fin(bm) ? (price > bm! ? '>' : (price < bm ? '<' : '=')) : '?'} tengah Bollinger $bm');
   }
   AiBias bias;
-  var strong = false;
+  // Bias hanya perbandingan jumlah indikator existing yang searah (diagnostik tampilan). Tanpa ambang "kuat", tidak jadi gate kesiapan.
   if (avail < 2) {
     bias = AiBias.unavailable;
   } else if (bull > bear) {
     bias = AiBias.bullish;
-    strong = bull >= 3 && bear == 0;
   } else if (bear > bull) {
     bias = AiBias.bearish;
-    strong = bear >= 3 && bull == 0;
   } else {
     bias = AiBias.neutral;
   }
@@ -286,13 +296,12 @@ AiLocalResult evaluateAiLocal(AiSnapshot s) {
     final same = (bias == AiBias.bullish) == (side == AiSide.bullish);
     momentum = same ? AiMomentum.supportive : AiMomentum.opposing;
   }
-  reasons.add('MOMENTUM ${momentum.label}: bias ${bias.name}${strong ? ' (kuat: ≥3 indikator searah, tanpa yang berlawanan)' : ''}; ${mReasons.join('; ')}'
-      '${side == null ? '; belum ada sisi skenario dari zona' : ''} (src: indicators)');
-  final momOppStrong = momentum == AiMomentum.opposing && strong;
-  if (momOppStrong) {
+  reasons.add('MOMENTUM ${momentum.label}: per indikator existing → ${mReasons.join('; ')}. Diagnostik: $bull bullish, $bear bearish dari $avail indikator tersedia '
+      '(hanya informasi, bukan penilaian momentum kuat dan bukan gate kesiapan)${side == null ? '; belum ada sisi skenario dari zona' : ''} (src: indicators)');
+  if (momentum == AiMomentum.opposing) {
     warnings.add(side == AiSide.bearish
-        ? 'Momentum bullish masih kuat: risiko SELL terlalu dini (src: indicators)'
-        : 'Momentum bearish masih kuat: risiko BUY terlalu dini (src: indicators)');
+        ? 'Indikator existing lebih banyak bullish ($bull dari $avail): waspadai SELL terlalu dini (diagnostik, tidak mengubah kesiapan) (src: indicators)'
+        : 'Indikator existing lebih banyak bearish ($bear dari $avail): waspadai BUY terlalu dini (diagnostik, tidak mengubah kesiapan) (src: indicators)');
   }
 
   // ---------- 5. MTF ----------
@@ -325,25 +334,23 @@ AiLocalResult evaluateAiLocal(AiSnapshot s) {
   }
 
   // ---------- Setup readiness ----------
+  // Momentum TIDAK menjadi gate. Status naik hanya dari fakta existing: zona (geometris), struktur searah, LTF existing, MTF.
   AiReadiness ready;
-  if (partial || zone == AiZoneStatus.unknown) {
+  if (partial) {
     ready = AiReadiness.incomplete;
-  } else if (zone == AiZoneStatus.noRelevantZone || zone == AiZoneStatus.zoneInvalidated) {
-    ready = AiReadiness.noSetupContext;
+  } else if (side == null) {
+    ready = AiReadiness.noSetupContext; // tidak ada zona, zona invalid, atau harga di luar semua zona
   } else {
-    final block = momOppStrong || mtf == AiMtf.conflict;
-    if (zone == AiZoneStatus.zoneApproaching) {
-      ready = AiReadiness.areaOfInterest;
-    } else if (ltf == AiLtf.met && structureAligned && !block) {
+    final block = mtf == AiMtf.conflict;
+    if (ltf == AiLtf.met && structureAligned && !block) {
       ready = AiReadiness.confirmationPresent;
-    } else if (zone == AiZoneStatus.zoneRejected && !block) {
-      ready = AiReadiness.potentialSetup;
+    } else if (zone == AiZoneStatus.zoneExitAfterTouch && !block) {
+      ready = AiReadiness.areaOfInterest; // bukan POTENTIAL SETUP: rejection/displacement belum terbukti dari snapshot
     } else {
       ready = AiReadiness.waitForConfirmation;
     }
     if (mtf == AiMtf.conflict) warnings.add('Konflik antar-timeframe: setup tidak ditingkatkan (src: eval)');
-    if ((ready == AiReadiness.potentialSetup || ready == AiReadiness.confirmationPresent) &&
-        (momentum == AiMomentum.unavailable || mtf == AiMtf.unavailable)) {
+    if (ready == AiReadiness.confirmationPresent && (momentum == AiMomentum.unavailable || mtf == AiMtf.unavailable)) {
       ready = AiReadiness.waitForConfirmation;
       warnings.add('Data momentum/MTF tidak lengkap: tidak dianggap konfirmasi positif (src: indicators/eval)');
     }
@@ -360,7 +367,8 @@ AiLocalResult evaluateAiLocal(AiSnapshot s) {
   return AiLocalResult(
     instrument: s.instrument, timeframe: s.timeframe, snapshotId: s.snapshotId, candleTimestamp: s.candleTimestamp,
     generatedAt: s.generatedAt, validity: s.validity, trend: trend, structure: structure, zone: zone, zoneDetail: zoneDetail,
-    scenarioSide: side, momentum: momentum, momentumBias: bias, momentumStrong: strong, mtf: mtf, ltf: ltf, readiness: ready,
+    scenarioSide: side, momentum: momentum, momentumBias: bias, momentumBull: bull, momentumBear: bear, momentumAvail: avail,
+    nearestZoneDistance: nearest, nearestZoneDistanceAtr: nearestAtr, mtf: mtf, ltf: ltf, readiness: ready,
     overall: overall, existingScore: ev?.score, existingDecision: s.decision?.label, existingSetup: refs,
     reasons: List.unmodifiable(reasons), warnings: List.unmodifiable(warnings), missing: List.unmodifiable(missing),
   );
