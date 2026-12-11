@@ -203,4 +203,45 @@ void main() {
       expect(confVizBuilds, b1);
     });
   });
+
+  group('Phase 1.7.2 – tabrakan label', () {
+    bool inside(Rect r, Size c) => r.left >= 0 && r.top >= 0 && r.right <= c.width && r.bottom <= c.height;
+    test('label menghindari rintangan lunak (zona/candle) bila ada ruang', () {
+      const c = Size(360, 400);
+      final zone = const Rect.fromLTWH(0, 150, 360, 40);
+      final r = ConfPlace.label(c, const Size(40, 12), const Offset(180, 200), true, [], soft: [zone]);
+      expect(zone.overlaps(r), isFalse);
+      expect(inside(r, c), isTrue);
+    });
+    test('tanpa ruang bebas: tetap di dalam chart dan tidak menimpa label keras', () {
+      const c = Size(360, 120);
+      final hardR = const Rect.fromLTWH(160, 20, 60, 14);
+      final r = ConfPlace.label(c, const Size(40, 12), const Offset(180, 60), true, [hardR], soft: [Rect.fromLTWH(0, 0, 360, 120)]);
+      expect(hardR.overlaps(r), isFalse);
+      expect(inside(r, c), isTrue);
+    });
+    test('tiga penanda pada candle sama tersusun vertikal tanpa tumpang tindih', () {
+      const c = Size(360, 400);
+      final taken = <Rect>[];
+      for (var i = 0; i < 3; i++) {
+        final dot = const Offset(200, 120);
+        final r = ConfPlace.label(c, const Size(34, 11), dot, true, taken);
+        expect(taken.any((t) => t.overlaps(r)), isFalse);
+        expect(inside(r, c), isTrue);
+        taken.add(r);
+      }
+    });
+    test('label BSL/SSL (keras) tidak ditimpa penanda', () {
+      const c = Size(360, 300);
+      final lineLbl = ConfPlace.label(c, const Size(70, 12), const Offset(0, 100), true, [], leftAlign: true, gapOverride: 2);
+      final mk = ConfPlace.label(c, const Size(34, 11), const Offset(30, 110), true, [lineLbl]);
+      expect(lineLbl.overlaps(mk), isFalse);
+    });
+    test('teks panel ringkas dan berlabel observasi', () {
+      final v = shadowAnalyze(d, sm, iv: '15m', now: now);
+      final line = ConfPlace.stageLine(confVizOf(v, d));
+      if (line.isNotEmpty) expect(line.startsWith('OBS '), isTrue);
+      expect(line.contains('BUY') || line.contains('SELL'), isFalse);
+    });
+  });
 }

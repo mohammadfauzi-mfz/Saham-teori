@@ -18,6 +18,8 @@ void _txt(Canvas c, String s, Offset o) {
 }
 
 final List<Rect> _placed = [];
+/// Persegi zona SMC yang digambar (diisi hanya saat overlay Confluence aktif; dipakai sebagai rintangan lunak penempatan label).
+final List<Rect> _zoneRects = [];
 
 /// Label yang bergeser ke bawah bila menabrak label lain; dilewati jika tetap tidak muat.
 void _txtP(Canvas c, String s, Offset o, {double? rightEdge, Color color = Colors.white70}) {
@@ -146,6 +148,7 @@ class PricePainter extends CustomPainter {
     mn -= pad;
     mx += pad;
     _placed.clear();
+    _zoneRects.clear();
     final cw = size.width / cnt;
     double x(int i) => (i - st + 0.5) * cw;
     double y(double v) => size.height * (1 - (v - mn) / (mx - mn));
@@ -244,6 +247,7 @@ class PricePainter extends CustomPainter {
         final x0 = z.from < st ? 0.0 : x(z.from);
         final al = z.kind == 'OB' ? 0.20 : (z.kind == 'IFVG' ? 0.15 : 0.12);
         canvas.drawRect(Rect.fromLTRB(x0, top(z), size.width, bot(z)), Paint()..color = zc(z).withOpacity(al));
+        if (shadow != null) _zoneRects.add(Rect.fromLTRB(x0, top(z), size.width, bot(z)));
       }
       // garis tepi di atas semua isi: tetap tegas walau zona menumpuk (OB tebal, FVG tipis, IFVG putus-putus)
       for (final z in byArea) {
@@ -356,16 +360,25 @@ class PricePainter extends CustomPainter {
     final szc = size;
     // Label Confluence mengikuti prioritas: candle/zona/indikator > penanda > panel. Semua diletakkan dengan ConfPlace (di dalam area, bebas tabrakan).
     final taken = List<Rect>.of(_placed);
-    void put(String text, Offset anchor, bool up, Color col, {bool left = false, double? gap, double fs = 10, double bg = 0.6}) {
+    // rintangan lunak: zona SMC yang tergambar + candle yang terlihat (badan+wick)
+    final soft = List<Rect>.of(_zoneRects);
+    final cw = size.width / math.max(1, end - st);
+    for (var i = math.max(0, st); i < math.min(d.length, end); i++) {
+      final hw = math.max(1.0, cw * 0.4);
+      soft.add(Rect.fromLTRB(x(i) - hw, y(d[i].h), x(i) + hw, y(d[i].l)));
+    }
+    Rect put(String text, Offset anchor, bool up, Color col, {bool left = false, double? gap, double fs = 10, bool useSoft = false}) {
       final tp = TextPainter(
           text: TextSpan(text: text, style: TextStyle(color: col, fontSize: fs)), textDirection: TextDirection.ltr)
         ..layout();
-      final r = ConfPlace.label(szc, Size(tp.width, tp.height), anchor, up, taken, leftAlign: left, gapOverride: gap);
+      final r = ConfPlace.label(szc, Size(tp.width, tp.height), anchor, up, taken, leftAlign: left, gapOverride: gap, soft: useSoft ? soft : const []);
       taken.add(r);
       _placed.add(r);
-      canvas.drawRRect(RRect.fromRectAndRadius(r.inflate(1.5), const Radius.circular(3)), Paint()..color = const Color(0xFF0B1220).withOpacity(bg));
+      canvas.drawRRect(RRect.fromRectAndRadius(r.inflate(1.5), const Radius.circular(3)), Paint()..color = const Color(0xFF0B1220).withOpacity(0.6));
       tp.paint(canvas, r.topLeft);
+      return r;
     }
+    // 1) label likuiditas BSL/SSL lebih dulu: paling diprioritaskan agar tetap terbaca
     for (final l in plan.lines) {
       final yy = y(l.level);
       if (yy < 0 || yy > size.height) continue;
@@ -380,28 +393,23 @@ class PricePainter extends CustomPainter {
       }
       put('◇ ${l.label}', Offset(0, yy), l.bsl, c, left: true, gap: 2);
     }
-    for (final m in plan.marks) {
+    // 2) penanda: titik dijauhkan dari wick, label menghindari candle/zona/label lain dan disusun vertikal bila berdekatan
+    final marks = [...plan.marks]..sort((a, b) => a.idx.compareTo(b.idx));
+    for (final m in marks) {
       if (m.idx < st || m.idx >= end) continue;
       final xx = x(m.idx), yy = y(m.price);
       if (yy < 0 || yy > size.height) continue;
-      // titik dijauhkan dari ujung wick; garis penghubung tipis ke label
-      final dy = m.above ? -ConfPlace.gap(size) * 0.5 : ConfPlace.gap(size) * 0.5;
-      final dot = Offset(xx, yy + dy);
+      final dy = (m.above ? -1 : 1) * ConfPlace.gap(size) * 0.8;
+      final dot = Offset(xx, (yy + dy).clamp(ConfPlace.margin(size), size.height - ConfPlace.margin(size)).toDouble());
       canvas.drawLine(Offset(xx, yy), dot, Paint()..color = mkC.withOpacity(0.5)..strokeWidth = 1);
       canvas.drawCircle(dot, 2.5, Paint()..color = mkC);
-      put(m.label, dot, m.above, mkC, gap: 3, fs: 9);
+      taken.add(Rect.fromCircle(center: dot, radius: 3));
+      final r = put(m.label, dot, m.above, mkC, gap: 4, fs: 9, useSoft: true);
+      // garis penghubung bila label bergeser dari titiknya
+      final near = Offset(r.center.dx.clamp(r.left, r.right).toDouble(), m.above ? r.bottom : r.top);
+      if ((near - dot).distance > 8) canvas.drawLine(dot, near, Paint()..color = mkC.withOpacity(0.4)..strokeWidth = 0.8);
     }
-    final line = ConfPlace.stageLine(plan);
-    if (line.isNotEmpty) {
-      final tp = TextPainter(
-          text: TextSpan(text: 'OBS ${line} · bukan sinyal', style: const TextStyle(color: Colors.white70, fontSize: 9)),
-          textDirection: TextDirection.ltr)
-        ..layout();
-      final r = ConfPlace.panel(size, Size(tp.width + 8, tp.height + 4), taken);
-      _placed.add(r);
-      canvas.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(4)), Paint()..color = const Color(0xFF0B1220).withOpacity(0.55));
-      tp.paint(canvas, Offset(r.left + 4, r.top + 2));
-    }
+    // Panel status TIDAK digambar di plot (menghindari zona/candle): ditampilkan di luar plot oleh halaman analisis.
   }
 
   @override

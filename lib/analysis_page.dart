@@ -102,6 +102,24 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   String? autoErr;
 
   int get offset => off.round();
+  /// Panel status Confluence di LUAR plot chart (tidak menimpa zona/candle). Hanya observasi.
+  Widget _confPanel(ShadowView v) {
+    final plan = confVizOf(v, data);
+    Color cc(VizStage s) => s.bull ? const Color(0xFF80CBC4) : const Color(0xFFF48FB1);
+    return Container(
+      margin: const EdgeInsets.only(top: 4, bottom: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(color: const Color(0x990B1220), borderRadius: BorderRadius.circular(6), border: Border.all(color: Colors.white12)),
+      child: Wrap(spacing: 12, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
+        if (plan.stages.isEmpty)
+          const Text('OBS: tidak ada skenario aktif', style: TextStyle(fontSize: 11, color: Colors.white60))
+        else
+          for (final s in plan.stages) Text('OBS ${s.text}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: cc(s))),
+        const Text('BUKAN SINYAL', style: TextStyle(fontSize: 9, color: Colors.white38, letterSpacing: 0.5)),
+      ]),
+    );
+  }
+
   /// Phase 1.7: ShadowView untuk overlay observasi. Nonaktif => null tanpa komputasi; di-cache per (kode, TF, candle terakhir, instans smc).
   ShadowView? _confShadow() {
     final sm = smc;
@@ -2094,6 +2112,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       ]),
       Text('Geser kiri/kanan • cubit 2 jari untuk zoom • ketuk candle untuk crosshair${oMA ? ' • ${[for (final e in const {5: 'MA5 cyan', 10: 'MA10 pink', 20: 'MA20 kuning', 50: 'MA50 biru', 200: 'MA200 oranye'}.entries) if (maSel.contains(e.key)) e.value].join(', ')}' : ''}',
           style: TextStyle(fontSize: 10, color: Colors.white38)),
+      if (_confShadow() != null) _confPanel(_confShadow()!),
       LayoutBuilder(builder: (ctx, cons) {
         chartW = cons.maxWidth;
         return Listener(

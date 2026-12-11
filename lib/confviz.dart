@@ -87,7 +87,7 @@ ConfViz buildConfViz(ShadowView v, List<Candle> d) {
   final stages = <VizStage>[];
   for (final bull in [true, false]) {
     final b = v.best(bull);
-    if (b != null) stages.add(VizStage(bull, '${bull ? 'naik' : 'turun'}: ${stageLabel(b)}'));
+    if (b != null) stages.add(VizStage(bull, '${bull ? '↑' : '↓'} ${stageLabel(b)}'));
   }
   return ConfViz(v.asOf, lines, marks, stages);
 }
@@ -128,24 +128,36 @@ class ConfPlace {
   static double margin(Size chart) => math.max(4.0, chart.height * 0.015);
   static double gap(Size chart) => math.max(8.0, chart.height * 0.03);
 
-  static Rect label(Size chart, Size text, Offset anchor, bool up, List<Rect> taken, {bool leftAlign = false, double? gapOverride}) {
+  /// [taken] = rintangan keras (label/penanda lain, tidak boleh ditimpa). [soft] = rintangan lunak (candle, zona SMC): dihindari bila ada ruang;
+  /// bila tidak ada posisi bebas, jatuh ke posisi yang hanya menghindari rintangan keras. Selalu di dalam area chart.
+  static Rect label(Size chart, Size text, Offset anchor, bool up, List<Rect> taken,
+      {bool leftAlign = false, double? gapOverride, List<Rect> soft = const []}) {
     final m = margin(chart), g = gapOverride ?? gap(chart);
     final w = text.width, h = text.height;
-    final x = leftAlign ? m : (anchor.dx - w / 2).clamp(m, math.max(m, chart.width - m - w)).toDouble();
     final minY = m, maxY = math.max(m, chart.height - m - h);
-    Rect? first;
+    double cx(double x) => x.clamp(m, math.max(m, chart.width - m - w)).toDouble();
+    final cands = <Rect>[];
     for (final dir in [up, !up]) {
-      for (var k = 0; k < 5; k++) {
+      for (var k = 0; k < 8; k++) {
         final off = g + k * (h + 2);
         final y0 = dir ? anchor.dy - off - h : anchor.dy + off;
         if (y0 < minY || y0 > maxY) continue;
-        final r = Rect.fromLTWH(x, y0, w, h);
-        first ??= r;
-        if (!taken.any((t) => t.overlaps(r.inflate(1)))) return r;
+        final xs = leftAlign ? [m] : [cx(anchor.dx - w / 2), cx(anchor.dx + 4), cx(anchor.dx - w - 4)];
+        for (final x in xs) {
+          cands.add(Rect.fromLTWH(x, y0, w, h));
+        }
       }
     }
+    bool hard(Rect r) => taken.any((t) => t.overlaps(r.inflate(1)));
+    for (final r in cands) {
+      if (!hard(r) && !soft.any((t) => t.overlaps(r))) return r;
+    }
+    for (final r in cands) {
+      if (!hard(r)) return r;
+    }
+    if (cands.isNotEmpty) return cands.first;
     final y = (up ? anchor.dy - g - h : anchor.dy + g).clamp(minY, maxY).toDouble();
-    return first ?? Rect.fromLTWH(x, y, w, h);
+    return Rect.fromLTWH(leftAlign ? m : cx(anchor.dx - w / 2), y, w, h);
   }
 
   /// Panel status: coba kiri-atas, kiri-bawah, kanan-atas, kanan-bawah; pakai yang pertama tidak menimpa label/penanda lain.
@@ -164,6 +176,6 @@ class ConfPlace {
     return first!;
   }
 
-  /// Ringkasan status satu baris: "naik: SWEPT · turun: IDENTIFIED". Kosong bila tidak ada skenario.
-  static String stageLine(ConfViz v) => v.stages.isEmpty ? '' : v.stages.map((s) => s.text).join(' · ');
+  /// Ringkasan status: "OBS ↑ ENTRY SETUP   OBS ↓ APPROACHING". Kosong bila tidak ada skenario.
+  static String stageLine(ConfViz v) => v.stages.map((s) => 'OBS ${s.text}').join('   ');
 }
