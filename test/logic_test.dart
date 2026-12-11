@@ -4031,7 +4031,7 @@ void main() {
       expect(_ss(b.sublist(0, 108), be), isEmpty);
       final m = mapLiquidity(b.sublist(0, 108), const [], be);
       expect(m.breakouts.length, 1);
-      expect(cases(b.sublist(0, 108), const [], _ss(b.sublist(0, 108), be), be, const []).where((c) => c.eventId != null), isEmpty);
+      expect(buildCases(b.sublist(0, 108), const [], _ss(b.sublist(0, 108), be), be, const []).where((c) => c.eventId != null), isEmpty);
     });
 
     // ---------- 8-12. tahap skenario ----------
