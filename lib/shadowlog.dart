@@ -9,10 +9,15 @@ import 'smc.dart';
 /// Shadow Logging (Phase 1A): mencatat hasil Confluence Engine untuk OBSERVASI. Hanya membaca keluaran mesin existing; tidak mengubah sinyal,
 /// skor, notifikasi, Learner, maupun AutoScan. Kegagalan pencatatan tidak boleh menghentikan analisis (pemanggil membungkus try/catch).
 ///
-/// Format: JSON Lines (`shadow_log.jsonl`), satu rekaman per baris, hanya ditambah di akhir (append). Satu rekaman ditulis HANYA bila
+/// Konkurensi: `File.open(append)` di Dart TIDAK menjamin penulisan atomik antar-penulis (terbukti di tes: dua penulis serentak ke satu berkas menghilangkan
+/// satu rekaman). Karena itu tiap jalur pemanggil (alarm / manual / monitor) menulis ke berkasnya SENDIRI (`shadow_log.<tag>.jsonl`; satu penulis per berkas),
+/// cek duplikasi membaca ujung semua berkas, dan pembacaan menggabung serta membuang kembaran (code+iv+t). Tidak perlu kunci.
+///
+/// Format: JSON Lines (`shadow_log.<tag>.jsonl`), satu rekaman per baris, hanya ditambah di akhir (append). Satu rekaman ditulis HANYA bila
 /// (a) candle analisis (kunci `t`) belum tercatat untuk instrumen+TF tersebut dan (b) tanda-tangan keadaan (`sig`) berbeda dari rekaman
 /// terakhir instrumen+TF itu. Itu mencegah duplikasi antar-jalur (alarm/manual/monitor) dan membatasi ukuran berkas.
-const shadowFile = 'shadow_log.jsonl';
+const shadowPrefix = 'shadow_log.';
+const shadowSuffix = '.jsonl';
 const shadowMaxBytes = 1500000; // di atas ini berkas diputar ke `.1` (total maksimum ±3 MB)
 const shadowTailBytes = 98304; // bagian akhir berkas yang dibaca untuk cek duplikasi
 
@@ -106,12 +111,37 @@ class ShadowWrite {
 
 class ShadowLog {
   final String dir;
-  ShadowLog(this.dir);
-  static Future<ShadowLog> app() async => ShadowLog((await getApplicationSupportDirectory()).path);
-  String get path => '$dir${Platform.pathSeparator}$shadowFile';
+  final String tag; // jalur penulis: 'alarm' | 'manual' | 'monitor' (hanya huruf/angka)
+  ShadowLog(this.dir, {String tag = 'x'}) : tag = tag.replaceAll(RegExp(r'[^A-Za-z0-9]'), '');
+  static Future<ShadowLog> app({String tag = 'x'}) async => ShadowLog((await getApplicationSupportDirectory()).path, tag: tag);
+  String get path => '$dir${Platform.pathSeparator}$shadowPrefix$tag$shadowSuffix';
+
+  /// Semua berkas log (utama dan hasil rotasi `.1`) dari semua jalur.
+  List<File> _files() {
+    final d = Directory(dir);
+    if (!d.existsSync()) return [];
+    final out = <File>[];
+    for (final e in d.listSync()) {
+      if (e is! File) continue;
+      final n = e.uri.pathSegments.last;
+      if (n.startsWith(shadowPrefix) && (n.endsWith(shadowSuffix) || n.endsWith('$shadowSuffix.1'))) out.add(e);
+    }
+    out.sort((a, b) => a.path.compareTo(b.path));
+    return out;
+  }
 
   /// Rekaman terakhir (di bagian akhir berkas) untuk code+iv, atau null.
-  Future<Map<String, dynamic>?> _last(File f, String code, String iv) async {
+  Future<Map<String, dynamic>?> _last(String code, String iv) async {
+    Map<String, dynamic>? best;
+    for (final f in _files()) {
+      if (f.path.endsWith('.1')) continue;
+      final r = await _lastIn(f, code, iv);
+      if (r != null && (best == null || ((r['t'] as num?) ?? 0) > ((best['t'] as num?) ?? 0))) best = r;
+    }
+    return best;
+  }
+
+  Future<Map<String, dynamic>?> _lastIn(File f, String code, String iv) async {
     final len = await f.length();
     if (len == 0) return null;
     final raf = await f.open();
@@ -140,7 +170,7 @@ class ShadowLog {
       await Directory(dir).create(recursive: true);
       final f = File(path);
       if (!await f.exists()) await f.create();
-      final last = await _last(f, '${rec['code']}', '${rec['iv']}');
+      final last = await _last('${rec['code']}', '${rec['iv']}');
       if (last != null) {
         final lt = last['t'], rt = rec['t'];
         if (lt is num && rt is num && rt <= lt) return ShadowWrite('dup', size: await f.length());
@@ -174,19 +204,19 @@ class ShadowLog {
     }
   }
 
-  /// Semua rekaman (berkas `.1` lalu utama), baris rusak dilewati. Untuk ekspor/analisis.
+  /// Semua rekaman dari semua jalur, baris rusak dilewati, kembaran (code+iv+t) dibuang, urut waktu. Untuk ekspor/analisis.
   Future<List<Map<String, dynamic>>> readAll() async {
+    final seen = <String>{};
     final out = <Map<String, dynamic>>[];
-    for (final p in ['$path.1', path]) {
-      final f = File(p);
-      if (!await f.exists()) continue;
+    for (final f in _files()) {
       for (final s in const LineSplitter().convert(await f.readAsString())) {
         try {
           final j = jsonDecode(s);
-          if (j is Map) out.add(Map<String, dynamic>.from(j));
+          if (j is Map && seen.add('${j['code']}|${j['iv']}|${j['t']}')) out.add(Map<String, dynamic>.from(j));
         } catch (_) {}
       }
     }
+    out.sort((a, b) => ((a['t'] as num?) ?? 0).compareTo((b['t'] as num?) ?? 0));
     return out;
   }
 }

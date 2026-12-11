@@ -53,13 +53,18 @@ void main() {
     });
 
     test('dua pemanggil (instansi) bersamaan tidak menggandakan rekaman yang sama', () async {
-      final a = ShadowLog(tmp.path), b = ShadowLog(tmp.path);
+      final a = ShadowLog(tmp.path, tag: 'alarm'), b = ShadowLog(tmp.path, tag: 'manual');
+      // jalur berbeda menulis ke berkas berbeda: tidak ada rekaman hilang walau serentak
       final rs = await Future.wait([a.record(_rec('XAUUSD', '15m', 500, 'A')), b.record(_rec('BTCUSD', '15m', 500, 'A'))]);
       expect(rs.every((r) => r.status == 'written'), true);
-      final all = await a.readAll();
-      expect(all.length, 2);
-      // pencatatan ulang dari instansi lain: dup
+      expect((await a.readAll()).length, 2);
+      expect(a.path == b.path, false);
+      // pencatatan ulang dari jalur lain (sesudah selesai): dup
       expect((await b.record(_rec('XAUUSD', '15m', 500, 'A'))).status, 'dup');
+      // balapan sebenarnya pada rekaman yang sama: boleh tertulis dua kali di dua berkas, tetapi pembacaan membuang kembarannya
+      final rs2 = await Future.wait([a.record(_rec('ETH', '15m', 900, 'A')), b.record(_rec('ETH', '15m', 900, 'A'))]);
+      expect(rs2.every((r) => r.ok), true);
+      expect((await a.readAll()).where((e) => e['code'] == 'ETH').length, 1);
     });
 
     test('baris terakhir terpotong/rusak: tidak menggagalkan; rekaman berikutnya mulai di baris baru dan dapat dibaca', () async {
@@ -75,14 +80,13 @@ void main() {
     test('rotasi: berkas melewati batas diputar ke .1 dan data lama tetap dapat dibaca; total terbatas', () async {
       final l = ShadowLog(tmp.path);
       final f = File(l.path)..createSync();
-      final filler = jsonEncode({'v': 1, 't': 1, 'code': 'OLD', 'iv': '1h', 'sig': 'x', 'pad': 'z' * 900});
       final sink = f.openWrite();
       for (var i = 0; i < 1700; i++) {
-        sink.writeln(filler);
+        sink.writeln(jsonEncode({'v': 1, 't': i + 1, 'code': 'OLD', 'iv': '1h', 'sig': 'x', 'pad': 'z' * 900}));
       }
       await sink.close();
       expect(f.lengthSync() > shadowMaxBytes, true);
-      final w = await l.record(_rec('XAUUSD', '15m', 10, 'A'));
+      final w = await l.record(_rec('XAUUSD', '15m', 100000, 'A'));
       expect(w.status, 'written');
       expect(File('${l.path}.1').existsSync(), true);
       expect(File(l.path).lengthSync() < 1000, true);
@@ -139,9 +143,12 @@ void main() {
         for (var rep = 0; rep < 2; rep++) {
           // dua jalur memanggil untuk candle yang sama (alarm + manual)
           final w = await l.record(rec);
-          if (w.status == 'written') written++;
-          if (w.status == 'same') same++;
-          if (w.status == 'dup') dup++;
+          if (rep == 0 && w.status == 'written') written++;
+          if (rep == 0 && w.status == 'same') same++;
+          if (rep == 1) {
+            expect(w.status == 'dup' || w.status == 'same', true);
+            if (w.status == 'dup') dup++;
+          }
         }
       }
       final all = await l.readAll();

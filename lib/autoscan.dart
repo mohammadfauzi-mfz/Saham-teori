@@ -169,7 +169,7 @@ class AutoScan {
           try {
             final tl2 = DateTime.now();
             final hm2 = '${two(tl2.hour)}:${two(tl2.minute)}';
-            shLog ??= await ShadowLog.app();
+            shLog ??= await ShadowLog.app(tag: via);
             sp = 'analisis';
             final sv = shadowAnalyze(d, sm, iv: iv);
             final sc = compareWithExisting(sm, sv);
