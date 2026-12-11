@@ -4252,9 +4252,10 @@ void main() {
 
     test('sinyal sweep: dua sweep berbagi satu CHoCH hanya menghasilkan satu sinyal primer; yang lain ditandai non-primer', () {
       final d = base(160);
-      put(d, 20, h: 102.0);
-      put(d, 100, h: 101.4, c: 100.2); // sweep level 101 (idx 10)
-      put(d, 104, h: 102.3, c: 101.2); // sweep level 102 (idx 20)
+      put(d, 10, h: 102.0);
+      put(d, 20, h: 101.0);
+      put(d, 100, h: 101.4, c: 100.2); // sweep level 101 (idx 20)
+      put(d, 104, h: 102.3, c: 101.2); // sweep level 102 (idx 10)
       final dd = d.sublist(0, 112);
       final e = buildLiqEvents(dd, 3, [10, 20], const [], const [], const []);
       expect(e.length, 2);
