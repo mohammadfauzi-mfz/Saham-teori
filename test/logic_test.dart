@@ -3471,7 +3471,7 @@ void main() {
           await compA.future; // A "beku" di antara menulis temp dan rename
         }
       });
-      final B = lk2(br: () async => await compB.future);
+      final B = lk2(hb: const Duration(milliseconds: 40), br: () async => await compB.future); // B hidup (heartbeat) tetapi lambat
       final fa = A.upsert([a]);
       await Future.delayed(const Duration(milliseconds: 600)); // > batas basi 250 ms, tanpa heartbeat
       final fb = B.upsert([b]); // mengambil alih kunci basi A
@@ -3543,7 +3543,7 @@ void main() {
     test('kunci: setiap kunci berisi token unik; pelepasan hanya oleh pemilik', () async {
       final toks = <String>{};
       final hold = Completer<void>();
-      final A = LiqLog(tmp.path, beforeRename: () async => await hold.future);
+      final A = LiqLog(tmp.path, lockWait: const Duration(milliseconds: 400), beforeRename: () async => await hold.future);
       final fa = A.upsert([mk(100)]);
       await Future.delayed(const Duration(milliseconds: 150));
       toks.add(File(lg().lockPath).readAsStringSync());
@@ -3552,7 +3552,7 @@ void main() {
       hold.complete();
       final r = await fa;
       expect(r.ok, false);
-      expect(r.error, 'lost'); // kepemilikan hilang -> batal, tidak menulis
+      expect(['lost', 'lock'].contains(r.error), true); // batal; pengulangan menemui kunci asing yang segar -> 'lock'
       expect(File(lg().mainPath).existsSync(), false);
       expect(File(lg().lockPath).readAsStringSync(), 'milik-orang-lain');
       expect(toks.single.isNotEmpty && toks.single != 'milik-orang-lain', true);
