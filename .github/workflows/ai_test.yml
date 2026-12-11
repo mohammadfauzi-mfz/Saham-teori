@@ -8,6 +8,8 @@ on:
       - 'lib/ai/**'
       - 'test/ai_snapshot_test.dart'
       - 'test/ai_local_test.dart'
+      - 'test/ai_local_panel_test.dart'
+      - 'lib/analysis_page.dart'
       - 'pubspec.yaml'
       - 'pubspec.lock'
 permissions:
@@ -26,10 +28,15 @@ jobs:
       - run: flutter --version
       - run: flutter pub get
       - name: Analisis statis file baru (harus bersih)
-        run: flutter analyze lib/ai test/ai_snapshot_test.dart test/ai_local_test.dart
+        run: flutter analyze lib/ai test/ai_snapshot_test.dart test/ai_local_test.dart test/ai_local_panel_test.dart
+      - name: Info analisis analysis_page.dart (file existing, tidak menggagalkan)
+        continue-on-error: true
+        run: flutter analyze lib/analysis_page.dart
       - name: Tes Tahap 2 (17 tes)
         run: flutter test test/ai_snapshot_test.dart --reporter expanded
       - name: Tes Tahap 3 Local Intelligence
         run: flutter test test/ai_local_test.dart --reporter expanded
+      - name: Widget test Tahap 4
+        run: flutter test test/ai_local_panel_test.dart --reporter expanded
       - name: Seluruh test suite
         run: flutter test --reporter expanded

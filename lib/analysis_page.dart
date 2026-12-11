@@ -20,6 +20,8 @@ import 'service.dart';
 import 'smc.dart';
 import 'confluence.dart' show shadowAnalyze, ShadowView;
 import 'confviz.dart';
+import 'ai/ai_data_adapter.dart';
+import 'ai/ai_local_panel.dart';
 import 'session.dart';
 import 'decision.dart';
 import 'risk.dart';
@@ -78,6 +80,13 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   BbResult? bbr;
   List<RsiDiv> rdv = [];
   SetupEval? evalSmc;
+  // Tahap 4 (Local Intelligence): referensi ke objek yang SUDAH dihitung halaman (tidak dihitung ulang)
+  Indicators? indClosed; // Indicators untuk candle close (ic)
+  List<Candle> dataClosed = const []; // candle close yang dipakai analisis (dc)
+  String loadedIv = ''; // TF data yang sedang dimuat
+  Smc? evalOf; // Smc yang menjadi dasar evalSmc
+  Decision? _decRef; // Decision existing terakhir yang ditampilkan banner
+  SetupEval? _decFor; // evalSmc dasar _decRef
   Smc? smcAlt; // setup alternatif searah timeframe besar (bila setup utama BENTROK HTF)
   SetupEval? evalAlt;
   bool evalBusy = false;
@@ -224,6 +233,9 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         if (off > 0 && added > 0) off += added; // tetap di candle yang sama saat melihat riwayat
         data = nd;
         ind = i;
+        indClosed = ic;
+        dataClosed = ndc;
+        loadedIv = iv;
         sigs = s;
         reco = recommend(ndc, ic, s);
         recoS = recommendShort(ndc, ic, s);
@@ -427,6 +439,9 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       setState(() {
         data = d;
         ind = i;
+        indClosed = ic;
+        dataClosed = dc;
+        loadedIv = interval;
         fund = f;
         sigs = s;
         reco = recommend(dc, ic, s);
@@ -577,6 +592,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       if (mounted && c == loadedCode && iv == interval) {
         setState(() {
           evalSmc = e;
+          evalOf = sm;
           smcAlt = sa;
           evalAlt = ea;
           lastEval = DateTime.now();
@@ -1565,6 +1581,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
           ),
           decisionBanner(su),
           ...evalWidgets(),
+          aiLocalSection(),
           Text(
               'Struktur: ${s.trendName}'
               '${b == null ? '' : ' • ${b.label} ${b.bull ? 'bullish' : 'bearish'} di ${f0(b.p)} (${n - 1 - b.to} candle lalu)'}',
@@ -1682,11 +1699,34 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     );
   }
 
+  /// Tahap 4: panel Local Intelligence. Snapshot dibuat hanya saat tombol ditekan, dari objek yang sudah dihitung halaman.
+  Widget aiLocalSection() {
+    final sm = smc;
+    final ready = !loading && sm != null && indClosed != null && dataClosed.isNotEmpty && loadedCode.isNotEmpty && loadedCode == code && loadedIv == interval;
+    final id = ready ? '$loadedCode|$loadedIv|${dataClosed.last.t.millisecondsSinceEpoch}|${dataClosed.length}' : null;
+    return AiLocalSection(
+      identity: id,
+      buildSnapshot: () => buildAiSnapshot(
+        code: loadedCode,
+        iv: loadedIv,
+        d: dataClosed,
+        ind: indClosed,
+        sm: smc,
+        eval: identical(evalOf, smc) ? evalSmc : null,
+        decision: identical(_decFor, evalSmc) && identical(evalOf, smc) && smc?.setup != null ? _decRef : null,
+        reco: cur,
+        dataSource: loadedSrc ?? 'tidak diketahui',
+      ),
+    );
+  }
+
   Widget decisionBanner(SmcSetup? su) {
     if (su == null || evalSmc == null) return const SizedBox.shrink();
     final fs = hasFxSessions(loadedCode) ? fxSession(loadedCode, DateTime.now()) : null;
     final th = su.buy ? reco?.ratio : recoS?.ratio;
     final d0 = decide(evalSmc, su, session: fs, dayLimit: dayLimit, theory: th);
+    _decRef = d0; // hanya menyimpan referensi hasil existing untuk Local Intelligence
+    _decFor = evalSmc;
     final cor = correlatedPos(loadedCode, su.buy, otherPos);
     final extra = <String>[
       if (cor.isNotEmpty) 'Paparan USD searah dengan ${cor.map((p) => '${p.code} ${p.buy ? 'BUY' : 'SELL'}').join(', ')}: risiko menumpuk, kecilkan lot.',
