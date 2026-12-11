@@ -220,8 +220,16 @@ class AiSnapshot {
         ...contentJson(),
       };
 
-  String toJsonString() => jsonEncode(toJson());
+  String toJsonString() => jsonEncode(_finite(toJson()));
 
   /// JSON isi saja (tanpa snapshot_id/generated_at), dasar hash snapshot_id.
-  String toJsonStringContentOnly() => jsonEncode(contentJson());
+  String toJsonStringContentOnly() => jsonEncode(_finite(contentJson()));
+}
+
+/// NaN/Infinity tidak dapat di-encode JSON; ganti dengan null (data rusak tetap dapat dicatat sebagai snapshot invalid).
+Object? _finite(Object? v) {
+  if (v is double) return v.isNaN || v.isInfinite ? null : v;
+  if (v is Map) return {for (final e in v.entries) e.key: _finite(e.value)};
+  if (v is List) return [for (final e in v) _finite(e)];
+  return v;
 }

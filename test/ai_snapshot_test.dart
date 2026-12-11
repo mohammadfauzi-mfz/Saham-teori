@@ -132,8 +132,10 @@ void main() {
     });
     test('adapter tidak memanggil mesin lain (pemindaian kode sumber)', () {
       final src = File('lib/ai/ai_data_adapter.dart').readAsStringSync();
-      for (final f in ['analyzeSmc(', 'Indicators(', 'evaluateSetup(', 'decide(', 'recommend(', 'recommendShort(', 'fetchCandles(', 'http.', 'SharedPreferences']) {
-        expect(src.contains(f), isFalse, reason: 'adapter tidak boleh memakai $f');
+      for (final f in ['analyzeSmc', 'Indicators', 'evaluateSetup', 'decide', 'recommend', 'recommendShort', 'fetchCandles', 'http.', 'SharedPreferences']) {
+        // nama dipanggil sebagai fungsi/konstruktor mandiri (bukan bagian nama lain, mis. AiIndicators)
+        final re = RegExp('(?<![A-Za-z0-9_])${RegExp.escape(f)}\\(');
+        expect(re.hasMatch(src) || (f == 'http.' && src.contains(f)) || (f == 'SharedPreferences' && src.contains(f)), isFalse, reason: 'adapter tidak boleh memakai $f');
       }
       final mod = File('lib/ai/ai_models.dart').readAsStringSync();
       expect(mod.contains('analyzeSmc('), isFalse);
