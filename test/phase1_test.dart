@@ -95,6 +95,20 @@ void main() {
       expect(all.last['code'], 'XAUUSD');
     });
 
+    test('ekspor: gabungan semua jalur, urut waktu, tanpa kembaran, berkas JSONL valid', () async {
+      final a = ShadowLog(tmp.path, tag: 'alarm'), m = ShadowLog(tmp.path, tag: 'manual'), x = ShadowLog(tmp.path, tag: 'export');
+      await a.record(_rec('XAUUSD', '15m', 300, 'A'));
+      await m.record(_rec('BTCUSD', '5m', 100, 'A'));
+      await a.record(_rec('XAUUSD', '15m', 500, 'B'));
+      final out = Directory('${tmp.path}/out')..createSync();
+      final (path, n) = await x.exportMerged(toDir: out.path);
+      expect(n, 3);
+      final lines = File(path).readAsLinesSync().map((l) => jsonDecode(l) as Map).toList();
+      expect(lines.map((e) => e['t']).toList(), [100, 300, 500]);
+      // berkas ekspor tidak ikut terbaca sebagai log
+      expect((await x.readAll()).length, 3);
+    });
+
     test('kegagalan penyimpanan dikembalikan sebagai err (tidak melempar)', () async {
       final blocker = File('${tmp.path}/blok')..writeAsStringSync('x');
       final l = ShadowLog(blocker.path); // "direktori" adalah berkas biasa

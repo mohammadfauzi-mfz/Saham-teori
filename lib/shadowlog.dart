@@ -43,7 +43,7 @@ Map<String, dynamic> shadowRecord(String code, String iv, List<Candle> d, Smc sm
     'px': d[at].c,
     if (live != null) 'live': live,
     'ses': '${liqSession(t)}',
-    'vol': {'r': v.vol.regime.name, if (v.vol.pct != null) 'p': _r(v.vol.pct!, 3)},
+    'vol': {'r': v.vol.regime.name, 'a': v.vol.atr, if (v.vol.pct != null) 'p': _r(v.vol.pct!, 3)},
     'pd': {'z': v.pd.zoneStruct.name, if (v.pd.pdStruct != null) 'v': _r(v.pd.pdStruct!, 1)},
     'bsl': pool(v.map.nearestAbove),
     'ssl': pool(v.map.nearestBelow),
@@ -66,6 +66,9 @@ Map<String, dynamic> shadowRecord(String code, String iv, List<Candle> d, Smc sm
           'inv': k.invalidated,
           if (k.zone != null) 'z': [k.zone!.kind, k.zone!.lo, k.zone!.hi],
           if (k.rr != null) 'rr': _r(k.rr!, 2),
+          if (k.entry != null) 'en': k.entry,
+          if (k.sl != null) 'sl': k.sl,
+          if (k.target != null) 'tg': k.target,
         }
     ],
     'ex': u == null ? null : {'buy': u.buy, 'ref': u.ref, 'entry': u.entry, 'sl': u.sl, 'tp1': u.tp1},
@@ -218,6 +221,29 @@ class ShadowLog {
     }
     out.sort((a, b) => ((a['t'] as num?) ?? 0).compareTo((b['t'] as num?) ?? 0));
     return out;
+  }
+}
+
+/// Ekspor semua rekaman (digabung, tanpa kembaran, urut waktu) ke satu berkas JSONL untuk analisis lanjutan. Mengembalikan (path, jumlah).
+/// Ditulis ke penyimpanan eksternal khusus aplikasi bila ada (dapat diambil lewat pengelola berkas), jika tidak ke folder aplikasi.
+extension ShadowExport on ShadowLog {
+  Future<(String, int)> exportMerged({String? toDir}) async {
+    final all = await readAll();
+    var out = toDir;
+    if (out == null) {
+      try {
+        out = (await getExternalStorageDirectory())?.path;
+      } catch (_) {}
+    }
+    out ??= dir;
+    await Directory(out).create(recursive: true);
+    final f = File('$out${Platform.pathSeparator}shadow_export.jsonl');
+    final sink = f.openWrite();
+    for (final r in all) {
+      sink.writeln(jsonEncode(r));
+    }
+    await sink.close();
+    return (f.path, all.length);
   }
 }
 

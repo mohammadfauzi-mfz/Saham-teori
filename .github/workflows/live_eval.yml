@@ -1,0 +1,33 @@
+name: Evaluasi live bayangan (dari ekspor perangkat)
+# Hanya manual. Membaca live/shadow_export.jsonl (ekspor dari aplikasi) dan menilai harga sesudahnya dengan candle nyata Deriv. Tanpa token.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: live-eval
+  cancel-in-progress: true
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - name: Evaluasi
+        run: flutter test tools/live_eval_test.dart --reporter expanded
+      - name: Cetak laporan ke log
+        if: always()
+        run: |
+          echo '=====REPORT-BEGIN====='
+          cat backtest_out/live_report.md 2>/dev/null || echo 'tidak ada laporan'
+          echo '=====REPORT-END====='
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-out
+          path: backtest_out/
+          retention-days: 14

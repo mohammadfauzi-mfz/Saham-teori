@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/material.dart';
+import 'shadowlog.dart';
 import 'data.dart';
 import 'deriv.dart';
 import 'notifier.dart';
@@ -127,7 +128,22 @@ class _SignalsPageState extends State<SignalsPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Notifikasi Sinyal')),
+      appBar: AppBar(title: const Text('Notifikasi Sinyal'), actions: [
+        IconButton(
+          tooltip: 'Ekspor log bayangan (observasi)',
+          icon: const Icon(Icons.ios_share, size: 20),
+          onPressed: () async {
+            String msg;
+            try {
+              final (path, n) = await (await ShadowLog.app(tag: 'export')).exportMerged();
+              msg = n == 0 ? 'Log bayangan masih kosong' : '$n rekaman → $path';
+            } catch (e) {
+              msg = 'Ekspor gagal: ${e.runtimeType}';
+            }
+            if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg), duration: const Duration(seconds: 8)));
+          },
+        ),
+      ]),
       body: SafeArea(
         child: ListView(padding: const EdgeInsets.all(12), children: [
           SwitchListTile(
