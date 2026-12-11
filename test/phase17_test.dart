@@ -1,0 +1,136 @@
+import 'dart:math' as math;
+import 'dart:ui';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:saham_teori/charts.dart';
+import 'package:saham_teori/confluence.dart';
+import 'package:saham_teori/confviz.dart';
+import 'package:saham_teori/data.dart';
+import 'package:saham_teori/indicators.dart';
+import 'package:saham_teori/smc.dart';
+
+List<Candle> _walk(int n, int seed, {Duration step = const Duration(minutes: 15)}) {
+  final r = math.Random(seed);
+  final t0 = DateTime.utc(2026, 1, 5);
+  var p = 100.0;
+  final out = <Candle>[];
+  for (var i = 0; i < n; i++) {
+    final o = p;
+    final c = o + (r.nextDouble() - 0.5) * 1.2;
+    out.add(Candle(t0.add(step * i), o, math.max(o, c) + r.nextDouble() * 0.4, math.min(o, c) - r.nextDouble() * 0.4, c, 0));
+    p = c;
+  }
+  return out;
+}
+
+void _paint(List<Candle> d, Smc sm, ShadowView? sh, {int count = 120, int offset = 0, bool oSMC = true}) {
+  final rec = PictureRecorder();
+  final cv = Canvas(rec);
+  PricePainter(d: d, ind: Indicators(d), count: count, offset: offset, smc: sm, oSMC: oSMC, shadow: sh).paint(cv, const Size(400, 300));
+  rec.endRecording();
+}
+
+void main() {
+  final d = _walk(400, 7);
+  final sm = analyzeSmc(d, idx: false, live: d.last.c);
+  final now = d.last.t.add(const Duration(hours: 1));
+
+  group('Phase 1.7 – visualisasi Confluence', () {
+    test('toggle OFF: cache tidak menghitung, hasil null', () {
+      final c = ShadowCache();
+      var calls = 0;
+      for (var i = 0; i < 50; i++) {
+        expect(c.get(false, 'k', () { calls++; return shadowAnalyze(d, sm, iv: '15m', now: now); }), isNull);
+      }
+      expect(calls, 0);
+      expect(c.computes, 0);
+    });
+
+    test('toggle ON: hitung sekali per kunci, ulang hanya saat kunci berubah', () {
+      final c = ShadowCache();
+      var calls = 0;
+      ShadowView mk() { calls++; return shadowAnalyze(d, sm, iv: '15m', now: now); }
+      final a = c.get(true, 'k1', mk);
+      for (var i = 0; i < 20; i++) { expect(identical(c.get(true, 'k1', mk), a), isTrue); }
+      expect(calls, 1);
+      c.get(true, 'k2', mk);
+      expect(calls, 2);
+    });
+
+    test('kegagalan komputasi tidak melempar ke chart', () {
+      final c = ShadowCache();
+      expect(c.get(true, 'x', () => throw StateError('x')), isNull);
+    });
+
+    test('rencana gambar di-cache per instans (repaint tidak menghitung ulang)', () {
+      final v = shadowAnalyze(d, sm, iv: '15m', now: now);
+      final b0 = confVizBuilds;
+      for (var i = 0; i < 100; i++) { confVizOf(v, d); }
+      expect(confVizBuilds, b0 + 1);
+    });
+
+    test('OFF: painter tidak menyentuh modul viz; ON: menggambar tanpa error', () {
+      final b0 = confVizBuilds;
+      _paint(d, sm, null);
+      expect(confVizBuilds, b0);
+      final v = shadowAnalyze(d, sm, iv: '15m', now: now);
+      _paint(d, sm, v);
+      expect(confVizBuilds, b0 + 1);
+      _paint(d, sm, v, offset: 50); // geser
+      _paint(d, sm, v, count: 30); // zoom
+      _paint(d, sm, v, oSMC: false); // SMC off, Confluence on
+      expect(confVizBuilds, b0 + 1);
+    });
+
+    test('rencana: batas jumlah, indeks valid, sinkron dengan asOf & data', () {
+      for (final seed in [1, 2, 3, 4, 5]) {
+        final dd = _walk(500, seed);
+        final s = analyzeSmc(dd, idx: false, live: dd.last.c);
+        final v = shadowAnalyze(dd, s, iv: '15m', now: dd.last.t.add(const Duration(hours: 1)));
+        final p = buildConfViz(v, dd);
+        expect(p.asOf, v.asOf);
+        expect(p.lines.length, lessThanOrEqualTo(VizParams.linesPerSide * 2));
+        for (final l in p.lines) { expect(l.fromIdx, lessThanOrEqualTo(v.asOf)); }
+        for (final m in p.marks) { expect(m.idx >= 0 && m.idx < dd.length, isTrue); }
+        expect(p.stages.length, lessThanOrEqualTo(2));
+      }
+    });
+
+    test('sinkronisasi timeframe: pool/penanda mengikuti data TF masing-masing', () {
+      final m15 = _walk(1200, 11);
+      final h1 = <Candle>[];
+      for (var i = 0; i + 3 < m15.length; i += 4) {
+        final g = m15.sublist(i, i + 4);
+        h1.add(Candle(g.first.t, g.first.o, g.map((e) => e.h).reduce(math.max), g.map((e) => e.l).reduce(math.min), g.last.c, 0));
+      }
+      final s15 = analyzeSmc(m15, idx: false, live: m15.last.c), s1h = analyzeSmc(h1, idx: false, live: h1.last.c);
+      final v15 = shadowAnalyze(m15, s15, iv: '15m', now: m15.last.t.add(const Duration(hours: 5)));
+      final v1h = shadowAnalyze(h1, s1h, iv: '1h', now: h1.last.t.add(const Duration(hours: 5)));
+      final p15 = buildConfViz(v15, m15), p1h = buildConfViz(v1h, h1);
+      expect(p15.asOf, m15.length - 1);
+      expect(p1h.asOf, h1.length - 1);
+      for (final m in p1h.marks) { expect(m.idx, lessThan(h1.length)); }
+    });
+
+    test('overlay tidak mengubah analisis SMC existing (zona OB/FVG/IFVG, break, level)', () {
+      String snap(Smc s) => [
+            for (final z in s.obs) '${z.kind}${z.bull}${z.from}${z.lo}${z.hi}',
+            for (final z in s.fvgs) '${z.kind}${z.bull}${z.from}${z.lo}${z.hi}',
+            '${s.trend}${s.breaks.length}${s.allBreaks.length}${s.liqEvents.length}'
+          ].join('|');
+      final before = snap(sm);
+      final v = shadowAnalyze(d, sm, iv: '15m', now: now);
+      confVizOf(v, d);
+      _paint(d, sm, v);
+      expect(snap(sm), before);
+      final again = analyzeSmc(d, idx: false, live: d.last.c);
+      expect(snap(again), before);
+    });
+
+    test('label bertuliskan observasi, bukan sinyal', () {
+      for (final s in LiqStage.values) {
+        final t = stageLabel(s);
+        expect(t.contains('BUY') || t.contains('SELL'), isFalse);
+      }
+    });
+  });
+}

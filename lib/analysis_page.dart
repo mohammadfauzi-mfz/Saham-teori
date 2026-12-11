@@ -18,6 +18,8 @@ import 'help_page.dart';
 import 'fxlive.dart';
 import 'service.dart';
 import 'smc.dart';
+import 'confluence.dart' show shadowAnalyze, ShadowView;
+import 'confviz.dart';
 import 'session.dart';
 import 'decision.dart';
 import 'risk.dart';
@@ -68,6 +70,8 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   bool pinching = false;
   bool klasik = false; // mode Klasik: hanya MA5/MA20, Bollinger, ADX(+DI/−DI), RSI
   Set<int> maSel = {5, 10, 20, 50, 200}; // periode MA yang ditampilkan (disimpan di 'ui_ma')
+  bool oConf = false; // Phase 1.7: lapisan observasi Confluence (default OFF)
+  final ShadowCache _shCache = ShadowCache();
   bool oMA = true, oBB = true, oSR = true, oSMC = true, oFib = false, oMoon = false;
   Smc? smc;
   Butterfly? bfly;
@@ -98,6 +102,14 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   String? autoErr;
 
   int get offset => off.round();
+  /// Phase 1.7: ShadowView untuk overlay observasi. Nonaktif => null tanpa komputasi; di-cache per (kode, TF, candle terakhir, instans smc).
+  ShadowView? _confShadow() {
+    final sm = smc;
+    if (!oConf || sm == null || data.length < 100) return null;
+    final key = '$code|$interval|${data.length}|${data.last.t.millisecondsSinceEpoch}|${identityHashCode(sm)}';
+    return _shCache.get(true, key, () => shadowAnalyze(closedOnly(data, interval, code), sm, iv: interval, now: DateTime.now()));
+  }
+
   bool get fx => isForex(loadedCode);
   Reco? get cur => (fx && short) ? recoS : reco;
 
@@ -2123,6 +2135,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   fibPlan: (oFib && smc != null) ? fibPlanOf(closedOnly(data, interval, code), smc) : null,
                   oMoon: oMoon,
                   sr: sr,
+                  shadow: _confShadow(),
                   cross: cross),
             ),
           ),
@@ -2582,6 +2595,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   fc('SMC', oSMC, (v) => oSMC = v),
                   fc('Fib', oFib, (v) => oFib = v),
                   fc('Bulan', oMoon, (v) => oMoon = v),
+                  fc('Confluence (obs.)', oConf, (v) => oConf = v),
                   if (!fx) fc('Volume', pVol, (v) => pVol = v),
                   fc('RSI', pRSI, (v) => pRSI = v),
                   fc('MACD', pMACD, (v) => pMACD = v),

@@ -6,6 +6,8 @@ import 'smc.dart';
 import 'astro.dart';
 import 'theories.dart';
 import 'keylevel.dart';
+import 'confluence.dart' show ShadowView;
+import 'confviz.dart';
 
 void _txt(Canvas c, String s, Offset o) {
   final tp = TextPainter(
@@ -94,6 +96,7 @@ class PricePainter extends CustomPainter {
   final Smc? smc;
   final bool oSMC, oFib, oMoon;
   final FibPlan? fibPlan;
+  final ShadowView? shadow; // Phase 1.7: lapisan observasi Confluence (null = nonaktif, tanpa biaya)
   PricePainter(
       {required this.d,
       required this.ind,
@@ -112,6 +115,7 @@ class PricePainter extends CustomPainter {
       this.oFib = false,
       this.oMoon = false,
       this.fibPlan,
+      this.shadow,
       this.cross});
 
   @override
@@ -309,6 +313,7 @@ class PricePainter extends CustomPainter {
         }
       }
     }
+    if (shadow != null) _paintConf(canvas, size, shadow!, st, end, x, y);
     if (oBB) {
       _line(canvas, ind.bbUp, lo, hi, x, y, Colors.grey);
       _line(canvas, ind.bbLow, lo, hi, x, y, Colors.grey);
@@ -341,6 +346,38 @@ class PricePainter extends CustomPainter {
         ..strokeWidth = 1;
       canvas.drawLine(Offset(x(cr), 0), Offset(x(cr), size.height), p);
       canvas.drawLine(Offset(0, y(d[cr].c)), Offset(size.width, y(d[cr].c)), p);
+    }
+  }
+
+  /// Lapisan observasi Confluence (BUKAN sinyal). Hanya menggambar rencana ter-cache; label di sisi kiri agar tidak menabrak label SMC di kanan.
+  void _paintConf(Canvas canvas, Size size, ShadowView sv, int st, int end, double Function(int) x, double Function(double) y) {
+    final plan = confVizOf(sv, d);
+    const bslC = Color(0xFFE0E0E0), sslC = Color(0xFF90A4AE), mkC = Color(0xFFC6FF00);
+    for (final l in plan.lines) {
+      final yy = y(l.level);
+      if (yy < 0 || yy > size.height) continue;
+      final c = l.bsl ? bslC : sslC;
+      final p = Paint()
+        ..color = c.withOpacity(0.7)
+        ..strokeWidth = 1;
+      var x0 = math.max(0.0, x(l.fromIdx));
+      while (x0 < size.width) {
+        canvas.drawLine(Offset(x0, yy), Offset(math.min(x0 + 2, size.width), yy), p);
+        x0 += 5;
+      }
+      _txtP(canvas, '◇ ${l.label}', Offset(4, yy - 12), color: c);
+    }
+    for (final m in plan.marks) {
+      if (m.idx < st || m.idx >= end) continue;
+      final xx = x(m.idx), yy = y(m.price);
+      if (yy < 0 || yy > size.height) continue;
+      canvas.drawCircle(Offset(xx, yy), 2.5, Paint()..color = mkC);
+      _txtP(canvas, m.label, Offset(xx - 10, m.above ? yy - 16 : yy + 6), color: mkC);
+    }
+    var ty = 4.0;
+    for (final s in plan.stages) {
+      _txtP(canvas, 'OBSERVASI ${s.text} (bukan sinyal)', Offset(4, ty), color: Colors.white54);
+      ty += 14;
     }
   }
 
