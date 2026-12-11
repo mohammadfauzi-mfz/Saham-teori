@@ -102,7 +102,7 @@ void main() {
         final g = m15.sublist(i, i + 4);
         h1.add(Candle(g.first.t, g.first.o, g.map((e) => e.h).reduce(math.max), g.map((e) => e.l).reduce(math.min), g.last.c, 0));
       }
-      final s15 = analyzeSmc(m15, idx: false, live: m15.last.c), s1h = analyzeSmc(h1, idx: false, live: h1.last.c)!;
+      final s15 = analyzeSmc(m15, idx: false, live: m15.last.c)!, s1h = analyzeSmc(h1, idx: false, live: h1.last.c)!;
       final v15 = shadowAnalyze(m15, s15, iv: '15m', now: m15.last.t.add(const Duration(hours: 5)));
       final v1h = shadowAnalyze(h1, s1h, iv: '1h', now: h1.last.t.add(const Duration(hours: 5)));
       final p15 = buildConfViz(v15, m15), p1h = buildConfViz(v1h, h1);
