@@ -7,6 +7,7 @@ on:
       - '.github/workflows/ai_test.yml'
       - 'lib/ai/**'
       - 'test/ai_snapshot_test.dart'
+      - 'test/ai_local_test.dart'
       - 'pubspec.yaml'
       - 'pubspec.lock'
 permissions:
@@ -25,8 +26,10 @@ jobs:
       - run: flutter --version
       - run: flutter pub get
       - name: Analisis statis file baru (harus bersih)
-        run: flutter analyze lib/ai test/ai_snapshot_test.dart
+        run: flutter analyze lib/ai test/ai_snapshot_test.dart test/ai_local_test.dart
       - name: Tes Tahap 2 (17 tes)
         run: flutter test test/ai_snapshot_test.dart --reporter expanded
+      - name: Tes Tahap 3 Local Intelligence
+        run: flutter test test/ai_local_test.dart --reporter expanded
       - name: Seluruh test suite
         run: flutter test --reporter expanded
