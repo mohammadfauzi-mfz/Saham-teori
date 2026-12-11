@@ -26,14 +26,14 @@ class _Ser {
 }
 
 const _series = [
-  _Ser('XAUUSD', '5m', 300, 3, 3),
-  _Ser('XAUUSD', '15m', 900, 3, 2),
-  _Ser('XAUUSD', '60m', 3600, 3, 1),
-  _Ser('XAUUSD', '4h', 3600, 3, 1, agg4h: true),
-  _Ser('BTCUSD', '5m', 300, 3, 3),
-  _Ser('BTCUSD', '15m', 900, 3, 2),
-  _Ser('BTCUSD', '60m', 3600, 3, 1),
-  _Ser('BTCUSD', '4h', 14400, 3, 1),
+  _Ser('XAUUSD', '5m', 300, 15, 3),
+  _Ser('XAUUSD', '15m', 900, 15, 2),
+  _Ser('XAUUSD', '60m', 3600, 10, 1),
+  _Ser('XAUUSD', '4h', 3600, 12, 1, agg4h: true),
+  _Ser('BTCUSD', '5m', 300, 15, 3),
+  _Ser('BTCUSD', '15m', 900, 15, 2),
+  _Ser('BTCUSD', '60m', 3600, 10, 1),
+  _Ser('BTCUSD', '4h', 14400, 8, 1),
 ];
 
 class _Obs {
@@ -127,6 +127,7 @@ Future<List<Candle>> _fetch(String sym, int gran, int pages) async {
   try {
     final byEpoch = <int, Candle>{};
     Object end = 'latest';
+    var prevFirst = 1 << 40;
     for (var pg = 0; pg < pages; pg++) {
       final id = pg + 1;
       final c = Completer<Map>();
@@ -142,7 +143,9 @@ Future<List<Candle>> _fetch(String sym, int gran, int pages) async {
       }
       final first = (cs.first['epoch'] as num).toInt();
       end = first - 1;
-      if (cs.length < 5000) break;
+      if (first >= prevFirst) break; // tidak ada kemajuan ke masa lalu
+      prevFirst = first;
+      await Future<void>.delayed(const Duration(milliseconds: 300));
     }
     final keys = byEpoch.keys.toList()..sort();
     return [for (final k in keys) byEpoch[k]!];
