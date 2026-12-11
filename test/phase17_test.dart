@@ -31,7 +31,7 @@ void _paint(List<Candle> d, Smc sm, ShadowView? sh, {int count = 120, int offset
 
 void main() {
   final d = _walk(400, 7);
-  final sm = analyzeSmc(d, idx: false, live: d.last.c);
+  final sm = analyzeSmc(d, idx: false, live: d.last.c)!;
   final now = d.last.t.add(const Duration(hours: 1));
 
   group('Phase 1.7 – visualisasi Confluence', () {
@@ -84,7 +84,7 @@ void main() {
     test('rencana: batas jumlah, indeks valid, sinkron dengan asOf & data', () {
       for (final seed in [1, 2, 3, 4, 5]) {
         final dd = _walk(500, seed);
-        final s = analyzeSmc(dd, idx: false, live: dd.last.c);
+        final s = analyzeSmc(dd, idx: false, live: dd.last.c)!;
         final v = shadowAnalyze(dd, s, iv: '15m', now: dd.last.t.add(const Duration(hours: 1)));
         final p = buildConfViz(v, dd);
         expect(p.asOf, v.asOf);
@@ -102,7 +102,7 @@ void main() {
         final g = m15.sublist(i, i + 4);
         h1.add(Candle(g.first.t, g.first.o, g.map((e) => e.h).reduce(math.max), g.map((e) => e.l).reduce(math.min), g.last.c, 0));
       }
-      final s15 = analyzeSmc(m15, idx: false, live: m15.last.c), s1h = analyzeSmc(h1, idx: false, live: h1.last.c);
+      final s15 = analyzeSmc(m15, idx: false, live: m15.last.c), s1h = analyzeSmc(h1, idx: false, live: h1.last.c)!;
       final v15 = shadowAnalyze(m15, s15, iv: '15m', now: m15.last.t.add(const Duration(hours: 5)));
       final v1h = shadowAnalyze(h1, s1h, iv: '1h', now: h1.last.t.add(const Duration(hours: 5)));
       final p15 = buildConfViz(v15, m15), p1h = buildConfViz(v1h, h1);
@@ -122,7 +122,7 @@ void main() {
       confVizOf(v, d);
       _paint(d, sm, v);
       expect(snap(sm), before);
-      final again = analyzeSmc(d, idx: false, live: d.last.c);
+      final again = analyzeSmc(d, idx: false, live: d.last.c)!;
       expect(snap(again), before);
     });
 
