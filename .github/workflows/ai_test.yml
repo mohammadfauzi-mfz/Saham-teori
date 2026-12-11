@@ -1,0 +1,32 @@
+name: Uji Tahap 2 AI (sementara, hanya branch ai-integration)
+# Test-only. Tanpa APK, artifact, rilis, secrets, atau push otomatis. JANGAN di-merge ke main.
+on:
+  push:
+    branches: [ai-integration]
+    paths:
+      - '.github/workflows/ai_test.yml'
+      - 'lib/ai/**'
+      - 'test/ai_snapshot_test.dart'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+permissions:
+  contents: read
+jobs:
+  ai-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ai-integration
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter --version
+      - run: flutter pub get
+      - name: Analisis statis file baru (harus bersih)
+        run: flutter analyze lib/ai test/ai_snapshot_test.dart
+      - name: Tes Tahap 2 (17 tes)
+        run: flutter test test/ai_snapshot_test.dart --reporter expanded
+      - name: Seluruh test suite
+        run: flutter test --reporter expanded
