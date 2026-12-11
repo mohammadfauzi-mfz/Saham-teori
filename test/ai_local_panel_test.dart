@@ -1,5 +1,6 @@
 // Widget test Tahap 4. Fixture deterministik; tidak ada jaringan. Membuktikan perilaku tampilan, bukan kemampuan prediksi.
 import 'dart:io';
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:saham_teori/ai/ai_local.dart';

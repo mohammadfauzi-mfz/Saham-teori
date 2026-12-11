@@ -1,6 +1,7 @@
 // Hybrid AI – Tahap 4: tampilan Local Intelligence. HANYA menampilkan AiSnapshot/AiLocalResult yang sudah ada.
 // Tombol "ANALISIS LOKAL" = satu-satunya pemicu (tanpa timer, tanpa tick, tanpa jaringan, tanpa notifikasi).
 // Tidak menghitung analisis teknikal; snapshot dibuat oleh pemanggil dari objek yang sudah dihitung halaman.
+// ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 import 'ai_local.dart';
 import 'ai_models.dart';
