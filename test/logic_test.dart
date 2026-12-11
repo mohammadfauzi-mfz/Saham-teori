@@ -20,6 +20,7 @@ import 'package:saham_teori/near.dart';
 import 'package:saham_teori/rsidiv.dart';
 import 'package:saham_teori/liqsample.dart';
 import 'package:saham_teori/liqlog.dart';
+import 'package:saham_teori/confluence.dart';
 import 'package:saham_teori/smc.dart';
 import 'package:saham_teori/theories.dart' show f0;
 
@@ -3810,6 +3811,547 @@ void main() {
       expect(got, 1);
     });
   });
+
+  group('Phase 0 – confluence (mode bayangan)', () {
+    final t0 = DateTime.utc(2026, 1, 1);
+    List<Candle> bars(int n, {DateTime? start}) {
+      final s = start ?? t0;
+      return [for (var i = 0; i < n; i++) Candle(s.add(Duration(minutes: 5 * i)), 100, 100.5, 99.5, 100, 100)];
+    }
+
+    void put(List<Candle> d, int i, {double? o, double? h, double? l, double? c}) =>
+        d[i] = Candle(d[i].t, o ?? d[i].o, h ?? d[i].h, l ?? d[i].l, c ?? d[i].c, d[i].v);
+
+    // candle dengan close konstan 100 dan range r[i]: TR = r[i], ATR = rata-rata r
+    List<Candle> volData(List<double> r) =>
+        [for (var i = 0; i < r.length; i++) Candle(t0.add(Duration(minutes: 5 * i)), 100, 100 + r[i] / 2, 100 - r[i] / 2, 100, 100)];
+
+    SmcBreak brk(int to, {required bool bull, bool mss = false, bool fvg = false, int? confAt}) {
+      final b = SmcBreak(to - 5, to, 100, bull, true, prevTrend: 1);
+      if (mss) {
+        b.dirOk = true;
+        b.dispBodyAtr = true;
+        b.dispRatio = true;
+        b.confirmedAt = confAt ?? to;
+      }
+      if (fvg) {
+        b.dispFvg = true;
+        b.confirmedAt = confAt ?? to + 1;
+      }
+      return b;
+    }
+
+    // data datar + swing high [lvl] di idx 10
+    List<Candle> base(int n, {double lvl = 101.0}) {
+      final d = bars(n);
+      put(d, 10, h: lvl);
+      return d;
+    }
+
+    List<LiqEvent> evs(List<Candle> d, {bool high = true, int piv = 10}) =>
+        buildLiqEvents(d, 3, high ? [piv] : const [], high ? const [] : [piv], const [], const []);
+
+    String sig(ShadowView v) =>
+        '${v.asOf}|${v.vol.regime}|${v.vol.pct}|${v.pd.pdStruct}|${v.pd.pd100}|${v.map.pools.map((p) => '${p.id}:${p.level}:${p.status}:${p.sweptIdx}:${p.scope}:${p.distAtr}').join(',')}|'
+        '${v.signals.map((s) => '${s.id}:${s.grade}:${s.dispIdx}:${s.breakIdx}:${s.primary}').join(',')}|'
+        '${v.cases.map((c) => '${c.id}:${c.bull}:${c.stage}:${c.rejection}:${c.contested}:${c.invalidated}:${c.rr}').join(',')}';
+
+    List<LiqCase> cases(List<Candle> d, List<SweepSignal> s, List<LiqEvent> e, List<SmcZone> z, {List<LiqPool> pools = const []}) =>
+        buildCases(d, pools, s, e, z);
+
+    LiqCase one(List<LiqCase> c) => c.singleWhere((x) => x.eventId != null);
+
+    // ---------- 1. regime volatilitas ----------
+    test('ATR percentile: unknown bila riwayat kurang; normal/high/extreme/low; konstan = normal; deterministik dan tidak bergantung candle sesudahnya', () {
+      expect(volRegimeAt(volData([for (var i = 0; i < 100; i++) 1.0])).regime, VolRegime.unknown);
+      expect(volRegimeAt(volData([for (var i = 0; i < 400; i++) 1.0])).regime, VolRegime.normal); // semua sama: peringkat 50%
+      final saw = volData([for (var i = 0; i < 500; i++) 1 + (i % 100) / 100]);
+      expect(volRegimeAt(saw, 350).regime, VolRegime.normal);
+      expect(volRegimeAt(saw, 384).regime, VolRegime.high);
+      expect(volRegimeAt(saw, 399).regime, VolRegime.extreme);
+      final low = volData([for (var i = 0; i < 330; i++) i < 300 ? 1.0 : 0.4]);
+      expect(volRegimeAt(low).regime, VolRegime.low);
+      final spike = volData([for (var i = 0; i < 314; i++) i < 300 ? 1.0 : 3.0]);
+      final sp = volRegimeAt(spike);
+      expect(sp.regime, VolRegime.extreme);
+      expect(sp.pct, 1.0);
+      // sama input -> sama output; candle sesudah idx tidak berpengaruh
+      expect(volRegimeAt(saw, 384).pct, volRegimeAt(saw, 384).pct);
+      expect(volRegimeAt(saw, 384).pct, volRegimeAt(saw.sublist(0, 385)).pct);
+      final mut = [...saw.sublist(0, 385), for (var i = 385; i < 500; i++) Candle(saw[i].t, 100, 900, 1, 50, 1)];
+      expect(volRegimeAt(mut, 384).pct, volRegimeAt(saw, 384).pct);
+      // data tidak valid: indeks di luar rentang
+      expect(volRegimeAt(saw, 9999).regime, VolRegime.unknown);
+      expect(volRegimeAt(<Candle>[]).regime, VolRegime.unknown);
+    });
+
+    // ---------- 2-3. dealing range struktural dan premium/discount ----------
+    List<Candle> zig(int n) {
+      double p(int i) => i <= 20 ? 100 - i * 0.5 : (i <= 60 ? 90 + (i - 20) * 0.5 : (i <= 100 ? 110 - (i - 60) * 0.25 : 100 - (i - 100) * 0.2));
+      return [for (var i = 0; i < n; i++) Candle(t0.add(Duration(minutes: 5 * i)), p(i), p(i) + 0.1, p(i) - 0.1, p(i), 100)];
+    }
+
+    test('dealing range struktural: hanya swing TERKONFIRMASI; equilibrium; premium dan discount; pembanding range 100 candle', () {
+      final d = zig(141);
+      expect(structuralRange(d, 65), isNull); // high idx 60 baru sah di idx 70
+      final r = structuralRange(d, 70)!;
+      expect(r.hiIdx, 60);
+      expect(r.loIdx, 20);
+      expect(r.confirmedAt, 70);
+      expect(r.hi, closeTo(110.1, 1e-9));
+      expect(r.lo, closeTo(89.9, 1e-9));
+      expect(r.eq, closeTo(100.0, 1e-9));
+      final mid = comparePd(d, 100); // close 100 = equilibrium
+      expect(mid.zoneStruct, PdZone.equilibrium);
+      final prem = comparePd(d, 85); // close 103.75
+      expect(prem.zoneStruct, PdZone.premium);
+      expect(prem.pdStruct!, greaterThan(55));
+      final dis = comparePd(d, 140); // close 92: discount; pivot low baru belum terkonfirmasi, range tetap
+      expect(dis.zoneStruct, PdZone.discount);
+      expect(dis.zone100, PdZone.discount);
+      expect(dis.agree, true);
+      expect(dis.range!.lo, closeTo(89.9, 1e-9));
+      // harga di luar dealing range
+      final out = [...zig(101), Candle(t0.add(const Duration(minutes: 505)), 100, 112, 99, 111, 100)];
+      expect(comparePd(out, 101).zoneStruct, PdZone.outside);
+      // konfirmasi struktur tidak berubah oleh candle sesudahnya
+      final mutd = [...d.sublist(0, 101), for (var i = 101; i < 141; i++) Candle(d[i].t, 500, 900, 1, 700, 1)];
+      expect(structuralRange(mutd, 100)!.eq, structuralRange(d, 100)!.eq);
+      expect(comparePd(<Candle>[]).zoneStruct, PdZone.unknown);
+    });
+
+    // ---------- 4-5. EQH/EQL, BSL/SSL ----------
+    test('pool EQH/EQL: BSL di atas dan SSL di bawah; band klaster; jarak ATR; tersapu terdeteksi; klaster belum sah atau terlalu tua dilewati', () {
+      final d = bars(80);
+      put(d, 10, h: 101.0);
+      put(d, 20, h: 101.0);
+      put(d, 12, l: 99.0);
+      put(d, 22, l: 99.0);
+      final eh = EqLevel(true, 101.0, [10, 20], 0.15, 3)..anchorT = d[10].t;
+      final el = EqLevel(false, 99.0, [12, 22], 0.15, 3)..anchorT = d[12].t;
+      final pools = buildPools(d, eqLevels: [eh, el], iv: '5m');
+      final h = pools.singleWhere((p) => p.kind == 'EQH');
+      final l = pools.singleWhere((p) => p.kind == 'EQL');
+      expect(h.side, PoolSide.bsl);
+      expect(l.side, PoolSide.ssl);
+      expect(h.active && l.active, true);
+      expect(h.lo, closeTo(100.85, 1e-9));
+      expect(h.hi, 101.0);
+      expect(l.lo, 99.0);
+      expect(h.distAtr, greaterThan(0));
+      expect(l.distAtr, lessThan(0));
+      expect(h.iv, '5m');
+      expect(h.knownIdx, 23);
+      final m = mapLiquidity(d, pools, const []);
+      expect(m.above.any((p) => p.id == h.id), true);
+      expect(m.below.any((p) => p.id == l.id), true);
+      expect(m.above.every((p) => p.distAtr > 0), true);
+      expect(m.below.every((p) => p.distAtr < 0), true);
+      // asOf sebelum klaster sah (idx 23): tidak ada pool EQ
+      expect(buildPools(d, eqLevels: [eh], asOf: 22).where((p) => p.kind == 'EQH'), isEmpty);
+      // tersapu
+      final d2 = [...d]..[50] = Candle(d[50].t, 100, 101.3, 99.9, 100, 100);
+      final ph = buildPools(d2, eqLevels: [eh]).singleWhere((p) => p.kind == 'EQH');
+      expect(ph.status, PoolStatus.swept);
+      expect(ph.sweptIdx, 50);
+      expect(mapLiquidity(d2, [ph], const []).above, isEmpty);
+      // sweptIdx tidak melihat masa depan: asOf=40 -> masih aktif
+      expect(buildPools(d2, eqLevels: [eh], asOf: 40).singleWhere((p) => p.kind == 'EQH').active, true);
+      // terlalu tua
+      final old = bars(400);
+      put(old, 10, h: 101.0);
+      put(old, 20, h: 101.0);
+      expect(buildPools(old, eqLevels: [EqLevel(true, 101.0, [10, 20], 0.15, 3)..anchorT = old[10].t]).where((p) => p.kind == 'EQH'), isEmpty);
+    });
+
+    // ---------- 6. PDH / PDL dan sesi sebelumnya ----------
+    test('PDH/PDL dan high/low sesi sebelumnya: nilai, waktu sah, tersapu; hari/sesi parsial di awal data dilewati', () {
+      final d = bars(700); // mulai 00:00 UTC; 288 candle per hari
+      put(d, 100, h: 105.0); // hari 1, sesi london (07:00-13:00 = idx 84..155)
+      put(d, 150, l: 95.0);
+      put(d, 200, h: 103.0); // hari 1, sesi NY (13:00-21:00 = idx 156..251)
+      final p = buildPools(d, asOf: 300); // hari 2 pukul 01:00 (sesi Asia berjalan)
+      final pdh = p.singleWhere((x) => x.kind == 'PDH');
+      final pdl = p.singleWhere((x) => x.kind == 'PDL');
+      expect(pdh.level, 105.0);
+      expect(pdl.level, 95.0);
+      expect(pdh.knownIdx, 288);
+      expect(pdh.active && pdl.active, true);
+      final psh = p.singleWhere((x) => x.kind == 'PSH');
+      expect(psh.id.startsWith('PSH:ny@'), true); // sesi lengkap terakhir = NY hari 1
+      expect(psh.level, 103.0);
+      expect(psh.knownIdx, 252);
+      // asOf di sesi london hari 1 (idx 120): sebelumnya = Asia hari 1; belum ada PDH (tidak ada hari sebelumnya)
+      final p2 = buildPools(d, asOf: 120);
+      expect(p2.where((x) => x.kind == 'PDH'), isEmpty);
+      expect(p2.singleWhere((x) => x.kind == 'PSH').id.startsWith('PSH:asia@'), true);
+      // tersapu hari 2
+      final d2 = [...d]..[320] = Candle(d[320].t, 100, 106.0, 99, 100, 100);
+      final q = buildPools(d2, asOf: 330);
+      expect(q.singleWhere((x) => x.kind == 'PDH').status, PoolStatus.swept);
+      expect(q.singleWhere((x) => x.kind == 'PDH').sweptIdx, 320);
+      expect(buildPools(d2, asOf: 310).singleWhere((x) => x.kind == 'PDH').active, true); // tanpa melihat idx 320
+      // data dimulai di tengah hari: hari/sesi parsial tidak dipakai
+      final part = bars(700, start: DateTime.utc(2026, 1, 1, 3));
+      final pp = buildPools(part, asOf: 330);
+      expect(pp.where((x) => x.kind == 'PDH' || x.kind == 'PDL'), isEmpty);
+      expect(pp.where((x) => x.kind == 'PSH' && x.id.startsWith('PSH:asia')), isEmpty);
+    });
+
+    // ---------- swing pool ----------
+    test('swing high/low belum disapu menjadi pool aktif; yang sudah disapu tidak; scope internal/eksternal terhadap dealing range', () {
+      final d = zig(101);
+      final p = buildPools(d);
+      final swh = p.where((x) => x.kind == 'SWH' && x.id.startsWith('SW10H')).single;
+      final swl = p.where((x) => x.kind == 'SWL' && x.id.startsWith('SW10L')).single;
+      expect(swh.level, closeTo(110.1, 1e-9));
+      expect(swh.side, PoolSide.bsl);
+      expect(swh.scope, PoolScope.external); // tepat di ujung dealing range
+      expect(swl.scope, PoolScope.external);
+      expect(swh.knownIdx, 70);
+      final f = base(80);
+      put(f, 50, h: 101.2); // menyapu high idx 10
+      expect(buildPools(f).where((x) => x.kind == 'SWH' && (x.level - 101.0).abs() < 1e-9), isEmpty);
+      expect(buildPools(f, asOf: 40).where((x) => x.kind == 'SWH' && (x.level - 101.0).abs() < 1e-9).length, 1);
+    });
+
+    // ---------- 7. sweep vs breakout ----------
+    test('sweep (close kembali) dibedakan dari breakout (close bertahan di luar): breakout masuk peta, bukan skenario reversal', () {
+      final s = base(120);
+      put(s, 100, h: 101.4, c: 100.2);
+      final se = evs(s.sublist(0, 108));
+      expect(se.single.kind, LiqKind.fast);
+      expect(_ss(s.sublist(0, 108), se).length, 1);
+      final b = base(120);
+      for (var i = 100; i < 108; i++) {
+        put(b, i, o: 101.5, h: 101.8, l: 101.2, c: 101.6);
+      }
+      final be = evs(b.sublist(0, 108));
+      expect(be.single.kind, LiqKind.breakout);
+      expect(_ss(b.sublist(0, 108), be), isEmpty);
+      final m = mapLiquidity(b.sublist(0, 108), const [], be);
+      expect(m.breakouts.length, 1);
+      expect(cases(b.sublist(0, 108), const [], _ss(b.sublist(0, 108), be), be, const []).where((c) => c.eventId != null), isEmpty);
+    });
+
+    // ---------- 8-12. tahap skenario ----------
+    test('sweep tanpa displacement dan tanpa CHoCH/MSS: berhenti di REJECTED (wick) atau SWEPT; tidak pernah confirmed', () {
+      final s = base(160);
+      put(s, 100, h: 101.4, c: 100.2); // wick atas 63% range: penolakan
+      for (final n in [104, 130, 150]) {
+        final d = s.sublist(0, n);
+        final e = evs(d);
+        final c = one(cases(d, _ss(d, e), e, const []));
+        expect(c.bull, false);
+        expect(c.stage, LiqStage.rejected, reason: 'n=$n');
+        expect(c.rejection, true);
+        expect(c.grade == SweepGrade.pending || c.grade == SweepGrade.none, true);
+      }
+      expect(_ss(s.sublist(0, 104), evs(s.sublist(0, 104))).single.grade, SweepGrade.pending);
+      expect(_ss(s.sublist(0, 130), evs(s.sublist(0, 130))).single.grade, SweepGrade.none);
+      // tanpa penolakan (close kembali dekat high, bukan wick panjang): hanya SWEPT
+      final w = base(160);
+      put(w, 100, o: 100.3, h: 101.05, l: 100.2, c: 100.98); // wick atas kecil, close naik: bukan penolakan
+      final dw = w.sublist(0, 110);
+      final ew = evs(dw);
+      expect(one(cases(dw, _ss(dw, ew), ew, const [])).stage, LiqStage.swept);
+    });
+
+    test('sweep dengan displacement tetapi tanpa CHoCH/MSS: DISPLACEMENT, belum CONFIRMED', () {
+      final s = base(160);
+      put(s, 100, h: 101.4, c: 100.2);
+      put(s, 101, o: 100.3, h: 100.4, l: 98.2, c: 98.3); // body 2.0, range 2.2
+      final d = s.sublist(0, 104);
+      final e = evs(d);
+      final sg = _ss(d, e).single;
+      expect(sg.grade, SweepGrade.displacementOnly);
+      expect(sg.dispIdx, 101);
+      final c = one(cases(d, [sg], e, const []));
+      expect(c.stage, LiqStage.displacement);
+      expect(c.stage.index, lessThan(LiqStage.confirmed.index));
+    });
+
+    test('sweep + CHoCH bearish = CONFIRMED (CHoCH) atau MSS; konfirmasi struktur setelah sweep; break berlawanan arah tidak dihitung', () {
+      final s = base(160);
+      put(s, 100, h: 101.4, c: 100.2);
+      final d = s.sublist(0, 108);
+      final e = evs(d);
+      final choch = classifySweeps(d, e, [brk(103, bull: false)]);
+      expect(choch.single.grade, SweepGrade.choch);
+      expect(one(cases(d, choch, e, const [])).stage, LiqStage.confirmed);
+      final mss = classifySweeps(d, e, [brk(103, bull: false, mss: true)]);
+      expect(mss.single.grade, SweepGrade.mss);
+      expect(one(cases(d, mss, e, const [])).stage, LiqStage.confirmed);
+      final wrong = classifySweeps(d, e, [brk(103, bull: true)]); // CHoCH bullish tidak mengonfirmasi sweep high
+      expect(wrong.single.grade, isNot(SweepGrade.choch));
+      expect(wrong.single.grade, isNot(SweepGrade.mss));
+      // break sebelum candle konfirmasi sweep tidak dihitung
+      expect(classifySweeps(d, e, [brk(98, bull: false)]).single.grade, isNot(SweepGrade.choch));
+    });
+
+    test('ENTRY SETUP: konfirmasi + retracement ke OB valid + invalidasi + RR; gugur bila close melewati ekstrem; tanpa target/retracement tidak naik', () {
+      final s = base(160);
+      put(s, 100, h: 101.4, c: 100.2);
+      put(s, 108, h: 100.9, l: 99.9, c: 100.0); // retracement ke zona OB bearish [100.6, 101.2]
+      final d = s.sublist(0, 112);
+      final e = evs(d);
+      final sg = classifySweeps(d, e, [brk(103, bull: false)]);
+      final zone = SmcZone(101, 103, 100.6, 101.2, false, 'OB');
+      final tg = LiqPool('T', 'SWL', '5m', PoolSide.ssl, 98.0, null, null, 50, PoolStatus.active, null, PoolScope.unknown, -2);
+      final c = one(cases(d, sg, e, [zone], pools: [tg]));
+      expect(c.stage, LiqStage.entrySetup);
+      expect(c.entry, 100.6);
+      expect(c.sl, closeTo(101.4, 1e-9));
+      expect(c.target, 98.0);
+      expect(c.rr, closeTo((100.6 - 98.0) / (101.4 - 100.6), 1e-9));
+      expect(c.zone, same(zone));
+      // tanpa target likuiditas: RR tak bisa dihitung -> tetap CONFIRMED
+      expect(one(cases(d, sg, e, [zone])).stage, LiqStage.confirmed);
+      // tanpa retracement: candle 108 tidak menyentuh zona
+      final nr = base(160);
+      put(nr, 100, h: 101.4, c: 100.2);
+      final dn = nr.sublist(0, 112);
+      final en = evs(dn);
+      expect(one(cases(dn, classifySweeps(dn, en, [brk(103, bull: false)]), en, [zone], pools: [tg])).stage, LiqStage.confirmed);
+      // zona IFVG tidak dipakai sebagai entry (hanya OB/FVG)
+      final ifv = SmcZone(101, 103, 100.6, 101.2, false, 'IFVG');
+      expect(one(cases(d, sg, e, [ifv], pools: [tg])).stage, LiqStage.confirmed);
+      // zona bullish tidak cocok untuk skenario turun
+      final wrongZ = SmcZone(101, 103, 100.6, 101.2, true, 'OB');
+      expect(one(cases(d, sg, e, [wrongZ], pools: [tg])).stage, LiqStage.confirmed);
+      // gugur: close di atas ekstrem sweep
+      final iv = [...s]..[109] = Candle(s[109].t, 100.0, 101.8, 100.0, 101.6, 100);
+      final di = iv.sublist(0, 112);
+      final ei = evs(di);
+      final ci = one(cases(di, classifySweeps(di, ei, [brk(103, bull: false)]), ei, [zone], pools: [tg]));
+      expect(ci.invalidated, true);
+      expect(ci.stage, LiqStage.swept);
+      expect(ci.stage, isNot(LiqStage.entrySetup));
+    });
+
+    test('momentum berlawanan masih dominan (impuls searah level lebih kuat dari reversal): tidak naik ke ENTRY SETUP', () {
+      final s = base(160);
+      put(s, 100, h: 101.4, c: 100.2);
+      put(s, 102, o: 98.9, h: 101.3, l: 98.8, c: 101.2); // impuls naik kuat, tetap di bawah ekstrem sweep
+      put(s, 108, h: 100.9, l: 99.9, c: 100.0);
+      final d = s.sublist(0, 112);
+      final e = evs(d);
+      final sg = classifySweeps(d, e, [brk(103, bull: false)]);
+      final zone = SmcZone(101, 103, 100.6, 101.2, false, 'OB');
+      final tg = LiqPool('T', 'SWL', '5m', PoolSide.ssl, 98.0, null, null, 50, PoolStatus.active, null, PoolScope.unknown, -2);
+      final c = one(cases(d, sg, e, [zone], pools: [tg]));
+      expect(c.contested, true);
+      expect(c.stage, LiqStage.confirmed);
+      expect(c.stage, isNot(LiqStage.entrySetup));
+    });
+
+    test('pool aktif: IDENTIFIED bila jauh, APPROACHING bila dalam batas ATR; pool tersapu tidak menjadi skenario pool', () {
+      final d = base(80);
+      final pools = buildPools(d);
+      final swh = pools.firstWhere((p) => p.kind == 'SWH');
+      final far = base(80, lvl: 110.0);
+      final pf = buildPools(far);
+      final cf = buildCases(far, pf, const [], const [], const []);
+      expect(cf.firstWhere((c) => c.poolId == pf.firstWhere((p) => p.kind == 'SWH').id).stage, LiqStage.identified);
+      final cn = buildCases(d, pools, const [], const [], const []);
+      expect(cn.firstWhere((c) => c.poolId == swh.id).stage, LiqStage.approaching); // 101.0 vs close 100: 1 ATR
+      expect(cn.firstWhere((c) => c.poolId == swh.id).bull, false);
+    });
+
+    // ---------- 15. kasus XAUUSD 11 Desember ----------
+    test('XAUUSD 11 Des (konseptual): sentuhan zona IFVG dengan momentum bullish kuat BUKAN konfirmasi SELL; wick sweep tanpa displacement/MSS bearish tidak confirmed; kelanjutan naik menggugurkan', () {
+      // harga naik bertahap menuju pool BSL 103,0 (PDH/swing) dan masuk zona IFVG bearish [102,0-102,6]; RSI/MACD tidak dimodelkan: hanya struktur harga
+      final d = base(130, lvl: 103.0);
+      for (var i = 100; i < 115; i++) {
+        final c = 100 + (i - 99) * 0.17;
+        put(d, i, o: c - 0.17, h: c + 0.3, l: c - 0.3, c: c);
+      }
+      final ifvg = SmcZone(60, 62, 102.0, 102.6, false, 'IFVG');
+      // langkah 1: harga hanya menyentuh zona IFVG
+      final d1 = d.sublist(0, 115);
+      final e1 = evs(d1);
+      expect(e1, isEmpty);
+      final c1 = buildCases(d1, buildPools(d1), classifySweeps(d1, e1, const []), e1, [ifvg]);
+      expect(c1.where((c) => !c.bull && c.stage.index >= LiqStage.confirmed.index), isEmpty);
+      expect(c1.where((c) => !c.bull && c.stage == LiqStage.approaching).length, greaterThanOrEqualTo(1));
+      expect(c1.where((c) => c.stage == LiqStage.entrySetup), isEmpty);
+      // langkah 2: wick menyapu 103,0 lalu close kembali, tanpa displacement turun dan tanpa CHoCH bearish
+      put(d, 115, o: 102.4, h: 103.4, l: 102.3, c: 102.7);
+      final d2 = d.sublist(0, 117);
+      final e2 = evs(d2);
+      expect(e2.single.kind, LiqKind.fast);
+      final c2 = one(buildCases(d2, buildPools(d2), classifySweeps(d2, e2, const []), e2, [ifvg]));
+      expect(c2.bull, false);
+      expect(c2.stage.index, lessThanOrEqualTo(LiqStage.rejected.index));
+      expect(c2.stage.index, lessThan(LiqStage.confirmed.index));
+      // langkah 3: momentum bullish berlanjut dan close di atas ekstrem sweep -> skenario SELL gugur
+      put(d, 117, o: 102.7, h: 104.3, l: 102.6, c: 104.2);
+      final d3 = d.sublist(0, 119);
+      final e3 = evs(d3);
+      final c3 = one(buildCases(d3, buildPools(d3), classifySweeps(d3, e3, const []), e3, [ifvg]));
+      expect(c3.invalidated, true);
+      expect(c3.stage, LiqStage.swept);
+      // langkah 4: tidak pernah ada ENTRY SETUP pada urutan ini, bahkan dengan zona IFVG yang disentuh
+      for (final n in [115, 117, 119]) {
+        final dd = d.sublist(0, n);
+        final ee = evs(dd);
+        final cc = buildCases(dd, buildPools(dd), classifySweeps(dd, ee, const []), ee, [ifvg]);
+        expect(cc.where((c) => c.stage == LiqStage.entrySetup), isEmpty, reason: 'n=$n');
+      }
+    });
+
+    // ---------- candle belum selesai, look-ahead, determinisme ----------
+    test('candle belum selesai: closedFor membuang candle berjalan; shadowAnalyze tidak memakai candle itu', () {
+      final now = DateTime.utc(2026, 3, 3, 10, 0);
+      final d = bars(5);
+      final a = [...d.sublist(0, 4), Candle(now.subtract(const Duration(minutes: 2)), 100, 101, 99, 100, 1)];
+      final b = [...d.sublist(0, 4), Candle(now.subtract(const Duration(minutes: 6)), 100, 101, 99, 100, 1)];
+      expect(closedFor(a, '5m', now).length, 4);
+      expect(closedFor(b, '5m', now).length, 5);
+      final w = walk(300, seed: 5, vol: 1.1);
+      final sm = analyzeSmc(w)!;
+      final nowW = w.last.t.add(const Duration(minutes: 3)); // candle terakhir (15m) belum selesai
+      final v1 = shadowAnalyze(w, sm, iv: '15m', now: nowW);
+      expect(v1.droppedForming, true);
+      expect(v1.asOf, 298);
+      final w2 = [...w.sublist(0, 299), Candle(w.last.t, 1, 99999, 0.5, 5000, 1)]; // candle berjalan berubah liar
+      expect(sig(shadowAnalyze(w2, sm, iv: '15m', now: nowW)), sig(v1)); // hasil tidak bergantung candle berjalan
+      final v2 = shadowAnalyze(w, sm, iv: '15m', now: w.last.t.add(const Duration(minutes: 20)));
+      expect(v2.droppedForming, false);
+      expect(v2.asOf, 299);
+    });
+
+    test('tanpa look-ahead: hasil pada asOf sama walau candle sesudahnya diganti; deterministik untuk input sama', () {
+      var checked = 0;
+      for (var seed = 1; seed <= 6; seed++) {
+        final d0 = walk(320, seed: seed, vol: 1.2);
+        final sm = analyzeSmc(d0);
+        if (sm == null) continue;
+        final junk = walk(120, seed: 90 + seed, start: 5000, vol: 8);
+        final d1 = [...d0, ...junk];
+        final at = d0.length - 1;
+        List<LiqPool> pools(List<Candle> x) => buildPools(x, eqLevels: sm.eqLevels, iv: '15m', asOf: at);
+        final p0 = pools(d0), p1 = pools(d1);
+        String ps(List<LiqPool> l) => l.map((p) => '${p.id}:${p.level}:${p.status}:${p.sweptIdx}:${p.scope}:${p.distAtr}').join(',');
+        expect(ps(p1), ps(p0));
+        expect(ps(pools(d0)), ps(p0)); // deterministik
+        final s0 = classifySweeps(d0, sm.liqEvents, sm.allBreaks, asOf: at);
+        final s1 = classifySweeps(d1, sm.liqEvents, sm.allBreaks, asOf: at);
+        String ss(List<SweepSignal> l) => l.map((s) => '${s.id}:${s.grade}:${s.dispIdx}:${s.breakIdx}:${s.primary}:${s.dispBodyAtr}').join(',');
+        expect(ss(s1), ss(s0));
+        final c0 = buildCases(d0, p0, s0, sm.liqEvents, [...sm.obs, ...sm.fvgs], asOf: at);
+        final c1 = buildCases(d1, p1, s1, sm.liqEvents, [...sm.obs, ...sm.fvgs], asOf: at);
+        String cs(List<LiqCase> l) => l.map((c) => '${c.id}:${c.stage}:${c.rejection}:${c.contested}:${c.invalidated}:${c.rr}').join(',');
+        expect(cs(c1), cs(c0));
+        expect(volRegimeAt(d1, at).pct, volRegimeAt(d0, at).pct);
+        expect(comparePd(d1, at).pdStruct, comparePd(d0, at).pdStruct);
+        checked++;
+      }
+      expect(checked, greaterThan(0));
+    });
+
+    test('sinyal sweep: dua sweep berbagi satu CHoCH hanya menghasilkan satu sinyal primer; yang lain ditandai non-primer', () {
+      final d = base(160);
+      put(d, 20, h: 102.0);
+      put(d, 100, h: 101.4, c: 100.2); // sweep level 101 (idx 10)
+      put(d, 104, h: 102.3, c: 101.2); // sweep level 102 (idx 20)
+      final dd = d.sublist(0, 112);
+      final e = buildLiqEvents(dd, 3, [10, 20], const [], const [], const []);
+      expect(e.length, 2);
+      final s = classifySweeps(dd, e, [brk(106, bull: false)]);
+      expect(s.length, 2);
+      expect(s.every((x) => x.grade == SweepGrade.choch), true);
+      expect(s.where((x) => x.primary).length, 1);
+      expect(s.where((x) => !x.primary).single.sharedWith, s.singleWhere((x) => x.primary).id);
+      expect(countIndependent(s)[SweepGrade.choch], 1);
+    });
+
+    test('shadow vs mesin existing: ringkasan pada data acak; tidak ada exception; invarian ENTRY SETUP; hasil tidak mengubah sm.setup', () {
+      var n = 0, withSetup = 0, aligned = 0, weak = 0, conflict = 0, noEx = 0, entry = 0, confirmed = 0, swept = 0;
+      final sw = Stopwatch();
+      for (var seed = 1; seed <= 10; seed++) {
+        final full = walk(500, seed: seed, vol: 1 + (seed % 3) * 0.4);
+        for (final len in [260, 330, 400, 500]) {
+          final d = full.sublist(0, len);
+          final sm = analyzeSmc(d);
+          if (sm == null) continue;
+          final before = sm.setup;
+          final bk = before == null ? null : '${before.buy}${before.lo}${before.hi}${before.entry}${before.sl}${before.tp1}';
+          sw.start();
+          final v = shadowAnalyze(d, sm, iv: '15m');
+          sw.stop();
+          n++;
+          final cmp = compareWithExisting(sm, v);
+          expect(sm.setup == null ? null : '${sm.setup!.buy}${sm.setup!.lo}${sm.setup!.hi}${sm.setup!.entry}${sm.setup!.sl}${sm.setup!.tp1}', bk);
+          if (before != null) withSetup++;
+          switch (cmp.agreement) {
+            case ShadowAgreement.aligned:
+              aligned++;
+              break;
+            case ShadowAgreement.weakShadow:
+              weak++;
+              break;
+            case ShadowAgreement.conflict:
+              conflict++;
+              break;
+            case ShadowAgreement.noExisting:
+              noEx++;
+              break;
+          }
+          for (final c in v.cases) {
+            if (c.stage == LiqStage.entrySetup) {
+              entry++;
+              expect(c.rr, isNotNull);
+              expect(c.zone, isNotNull);
+              expect(c.invalidated, false);
+              expect(c.contested, false);
+              expect(c.bull ? c.sl! < c.entry! : c.sl! > c.entry!, true);
+            }
+            if (c.stage.index >= LiqStage.confirmed.index) confirmed++;
+            if (c.stage == LiqStage.swept) swept++;
+            if (c.eventId != null) expect(c.stage.index >= LiqStage.swept.index, true);
+          }
+        }
+      }
+      // ignore: avoid_print
+      print('SHADOW: tampilan=$n setup_existing=$withSetup aligned=$aligned weak=$weak conflict=$conflict tanpa_existing=$noEx '
+          'kasus>=confirmed=$confirmed entry_setup=$entry swept=$swept waktu_total_ms=${sw.elapsedMilliseconds} (mesin CI, bukan Android)');
+      expect(n, greaterThan(0));
+    });
+
+    test('pengukuran waktu fungsi (500 candle, mesin CI): hanya informasi', () {
+      final d = walk(600, seed: 3, vol: 1.2);
+      final sm = analyzeSmc(d)!;
+      final sw = Stopwatch()..start();
+      for (var i = 0; i < 50; i++) {
+        volRegimeAt(d);
+      }
+      final tv = sw.elapsedMicroseconds / 50;
+      sw.reset();
+      for (var i = 0; i < 50; i++) {
+        buildPools(d, eqLevels: sm.eqLevels, iv: '15m');
+      }
+      final tp = sw.elapsedMicroseconds / 50;
+      sw.reset();
+      for (var i = 0; i < 50; i++) {
+        comparePd(d);
+      }
+      final td = sw.elapsedMicroseconds / 50;
+      sw.reset();
+      for (var i = 0; i < 20; i++) {
+        shadowAnalyze(d, sm, iv: '15m');
+      }
+      final ts = sw.elapsedMicroseconds / 20;
+      sw.reset();
+      for (var i = 0; i < 5; i++) {
+        analyzeSmc(d);
+      }
+      final ta = sw.elapsedMicroseconds / 5;
+      // ignore: avoid_print
+      print('WAKTU(us, mesin CI): volRegime=${tv.round()} pools=${tp.round()} comparePd=${td.round()} shadowAnalyze=${ts.round()} analyzeSmc(pembanding)=${ta.round()}');
+      expect(ts, greaterThan(0));
+    });
+  });
 }
 
 int _msOf(DateTime t) => t.toUtc().millisecondsSinceEpoch;
@@ -3830,3 +4372,5 @@ Future<void> _liqIsoEntry(List m) async {
     sp.send(false);
   }
 }
+
+List<SweepSignal> _ss(List<Candle> d, List<LiqEvent> e) => classifySweeps(d, e, const []);
