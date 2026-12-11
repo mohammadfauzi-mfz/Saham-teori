@@ -1,0 +1,111 @@
+name: APK preview Hybrid AI (khusus branch ai-integration)
+# Hanya untuk pengujian di HP. TIDAK membuat GitHub Release / tag, TIDAK memakai secret, TIDAK mengubah main.
+# APK preview: package com.fauzi.saham_teori.preview, label "Saham Teori AI", ditandatangani kunci DEBUG bawaan runner (bukan kunci produksi),
+# pembaruan dalam aplikasi dinonaktifkan. Perubahan khusus preview hanya dilakukan pada salinan kerja runner saat build; tidak di-commit.
+on:
+  push:
+    branches: [ai-integration]
+    paths:
+      - '.github/workflows/ai_preview.yml'
+      - 'lib/**'
+      - 'test/**'
+      - 'pubspec.yaml'
+      - 'pubspec.lock'
+permissions:
+  contents: read
+concurrency:
+  group: ai-preview
+  cancel-in-progress: true
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/ai-integration'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ai-integration
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter --version
+      - run: flutter pub get
+      - name: Analisis statis ketat file Hybrid AI (harus bersih)
+        run: flutter analyze lib/ai test/ai_snapshot_test.dart test/ai_local_test.dart test/ai_local_panel_test.dart
+      - name: Analisis seluruh proyek (gagal bila ada error; info/peringatan lama tidak memblokir)
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Seluruh test suite
+        run: flutter test --reporter expanded
+      - name: Siapkan platform android (sama dengan build produksi)
+        env:
+          KS_FILE: ${{ runner.temp }}/tidak-dipakai.jks
+          KS_PASS: tidak-dipakai
+          KS_ALIAS: tidak-dipakai
+          KS_KEYPASS: tidak-dipakai
+        run: |
+          flutter create --platforms=android --project-name saham_teori --org com.fauzi tmp_app
+          cp -r tmp_app/android ./android
+          rm -rf tmp_app
+          python3 tools/patch_android.py
+      - name: Patch KHUSUS PREVIEW (salinan kerja runner saja; tidak di-commit)
+        run: |
+          python3 - <<'PY'
+          import re, pathlib, sys
+          def die(m):
+              print('PATCH PREVIEW GAGAL:', m); sys.exit(1)
+          g = pathlib.Path('android/app/build.gradle.kts')
+          if not g.exists(): die('build.gradle.kts tidak ada')
+          s = g.read_text()
+          s, n = re.subn(r'applicationId\s*=\s*"com\.fauzi\.saham_teori"', 'applicationId = "com.fauzi.saham_teori.preview"', s)
+          if n != 1: die('applicationId tidak ditemukan tepat sekali (%d)' % n)
+          s, n = re.subn(r'signingConfig\s*=\s*signingConfigs\.getByName\("release"\)', 'signingConfig = signingConfigs.getByName("debug")', s)
+          if n != 1: die('signingConfig release tidak ditemukan tepat sekali (%d)' % n)
+          g.write_text(s)
+          m = pathlib.Path('android/app/src/main/AndroidManifest.xml')
+          t = m.read_text()
+          t, n = re.subn(r'android:label="Saham Teori"', 'android:label="Saham Teori AI"', t)
+          if n != 1: die('label tidak ditemukan tepat sekali (%d)' % n)
+          m.write_text(t)
+          u = pathlib.Path('lib/updater.dart')
+          x = u.read_text()
+          a = 'static Future<UpdateInfo?> check() async {'
+          if x.count(a) != 1: die('Updater.check tidak ditemukan tepat sekali')
+          x = x.replace(a, a + "\n    throw Exception('Pembaruan dinonaktifkan pada APK preview');")
+          u.write_text(x)
+          print('patch preview OK: applicationId=.preview, signing=debug, label=Saham Teori AI, updater nonaktif')
+          PY
+          grep -n "applicationId\|signingConfig" android/app/build.gradle.kts
+          git status --short
+      - name: Ikon aplikasi
+        run: dart run flutter_launcher_icons
+      - name: Build APK preview (release, kunci debug)
+        env:
+          KS_FILE: ${{ runner.temp }}/tidak-dipakai.jks
+          KS_PASS: tidak-dipakai
+          KS_ALIAS: tidak-dipakai
+          KS_KEYPASS: tidak-dipakai
+        run: flutter build apk --release --build-number=${{ github.run_number }} --build-name=1.0.0-ai-preview.${{ github.run_number }}
+      - name: Verifikasi APK (package, label, tanda tangan, ukuran)
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          echo "build-tools: $BT"
+          "$BT/aapt2" dump badging "$APK" | grep -E "^package:|application-label:" | tee /tmp/badging.txt
+          grep -q "name='com.fauzi.saham_teori.preview'" /tmp/badging.txt
+          grep -q "application-label:'Saham Teori AI'" /tmp/badging.txt
+          "$BT/apksigner" verify --print-certs "$APK" | tee /tmp/cert.txt
+          grep -qi "Android Debug" /tmp/cert.txt
+          cp "$APK" saham-teori-ai-preview.apk
+          ls -l saham-teori-ai-preview.apk
+          echo "UKURAN_APK_BYTES=$(stat -c %s saham-teori-ai-preview.apk)"
+          echo "COMMIT_SHA=$GITHUB_SHA"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: saham-teori-ai-preview
+          path: saham-teori-ai-preview.apk
+          retention-days: 14
+          if-no-files-found: error
