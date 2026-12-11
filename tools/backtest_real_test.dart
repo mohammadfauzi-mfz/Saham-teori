@@ -16,7 +16,7 @@ import 'package:saham_teori/smc.dart';
 const _url = 'wss://api.derivws.com/trading/v1/options/ws/public';
 const _horizon = 24; // candle ke depan untuk menilai reversal/kelanjutan
 const _fillWait = 20, _tradeMax = 60; // simulasi trade: tunggu fill, lalu batas waktu
-const _budget = Duration(minutes: 17); // batas waktu total analisis (tidak ada pekerjaan tak terbatas)
+const _budget = Duration(minutes: 30); // batas waktu total analisis (tidak ada pekerjaan tak terbatas)
 
 class _Ser {
   final String code, iv;
@@ -129,12 +129,20 @@ Future<List<Candle>> _fetch(String sym, int gran, int pages) async {
     Object end = 'latest';
     var prevFirst = 1 << 40;
     for (var pg = 0; pg < pages; pg++) {
-      final id = pg + 1;
-      final c = Completer<Map>();
-      pend[id] = c;
-      ws.add(jsonEncode({'ticks_history': sym, 'adjust_start_time': 1, 'count': 5000, 'end': end, 'start': 1, 'style': 'candles', 'granularity': gran, 'req_id': id}));
-      final j = await c.future.timeout(const Duration(seconds: 40));
-      final cs = (j['candles'] as List?) ?? const [];
+      Map? j;
+      for (var attempt = 0; attempt < 5 && j == null; attempt++) {
+        final rid = pg * 10 + attempt + 1;
+        final c = Completer<Map>();
+        pend[rid] = c;
+        ws.add(jsonEncode({'ticks_history': sym, 'adjust_start_time': 1, 'count': 5000, 'end': end, 'start': 1, 'style': 'candles', 'granularity': gran, 'req_id': rid}));
+        try {
+          j = await c.future.timeout(const Duration(seconds: 40));
+        } catch (e) {
+          if (!'$e'.contains('rate limit') || attempt == 4) rethrow; // hanya batas laju yang diulang; kesalahan lain = gagal apa adanya
+          await Future<void>.delayed(Duration(seconds: 20 * (attempt + 1)));
+        }
+      }
+      final cs = (j!['candles'] as List?) ?? const [];
       if (cs.isEmpty) break;
       for (final x in cs) {
         final e = (x['epoch'] as num).toInt();
@@ -145,7 +153,7 @@ Future<List<Candle>> _fetch(String sym, int gran, int pages) async {
       end = first - 1;
       if (first >= prevFirst) break; // tidak ada kemajuan ke masa lalu
       prevFirst = first;
-      await Future<void>.delayed(const Duration(milliseconds: 300));
+      await Future<void>.delayed(const Duration(milliseconds: 2500));
     }
     final keys = byEpoch.keys.toList()..sort();
     return [for (final k in keys) byEpoch[k]!];
@@ -342,5 +350,5 @@ void main() {
     // ignore: avoid_print
     print('BACKTEST selesai: obs=${obs.length} gagal=${fails.length} dipotong=$truncated dir=${dir.path}');
     expect(codes.isNotEmpty, true, reason: 'tidak ada data Deriv nyata yang berhasil diproses: ${fails.join('; ')}');
-  }, timeout: const Timeout(Duration(minutes: 28)));
+  }, timeout: const Timeout(Duration(minutes: 36)));
 }
