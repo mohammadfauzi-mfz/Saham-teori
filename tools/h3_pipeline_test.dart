@@ -352,4 +352,52 @@ void main() {
       }
     });
   });
+
+  group('P6 amandemen v5 dan keputusan A5(a): toleransi 60 detik tanpa pengecualian', () {
+    test('T1 candle Jumat 20:45 dengan tick terakhir 20:55:00 (300 s) = PARTIAL_BOUNDARY_CANDLE', () {
+      final b = DateTime.utc(2026, 3, 6, 20, 45).millisecondsSinceEpoch ~/ 1000;
+      final f = classifyBoundary(bucketStart: b, side: 'before', firstTick: b, lastTick: DateTime.utc(2026, 3, 6, 20, 55).millisecondsSinceEpoch ~/ 1000);
+      expect(f.offsetSec, 300);
+      expect(f.status, partialBoundary);
+      expect(classifyBoundary(bucketStart: b, side: 'before', firstTick: b, lastTick: b + 840).status, acceptedBoundary); // tepat 60 s
+    });
+    test('T2 tidak ada pengecualian jam/hari/300 detik pada kode; toleransi 60; approvedGapRanges kosong', () {
+      expect(boundaryToleranceSec, 60);
+      for (final f in ['tools/research/gaps.dart', 'tools/research/series_prep.dart', 'tools/research/h3_events.dart', 'tools/research/probe_plan.dart']) {
+        final src = File(f).readAsStringSync();
+        expect(RegExp(r'\.weekday|Friday|jumat|isFriday', caseSensitive: false).hasMatch(src), isFalse, reason: f);
+      }
+      final g = File('tools/research/gaps.dart').readAsStringSync();
+      expect(g, contains('int tol = boundaryToleranceSec'));
+      expect(g, contains('const boundaryToleranceSec = 60;'));
+      expect(File('tools/research/pagination.dart').readAsStringSync(), contains('const List<List<int>> approvedGapRanges = <List<int>>[];'));
+    });
+    test('T3 konsekuensi A5(a): candle parsial tiap ±460 candle (pola Jumat) memblokir seluruh posisi break', () {
+      final m = master(3000, seed: 3);
+      final t0 = m[1300].t.millisecondsSinceEpoch;
+      final pm = {for (var i = 1200; i < 3000; i += 460) m[i].t.millisecondsSinceEpoch};
+      final inv = buildSample('XAUUSD', m, t0Ms: t0, partialMs: pm);
+      expect(inv, isNotEmpty);
+      expect(inv.every((e) => e.partial != null), isTrue);
+      expect(inv.any((e) => e.inPool || e.thin80), isFalse);
+      final ref = buildSample('XAUUSD', m, t0Ms: t0);
+      expect(ref.any((e) => e.inPool), isTrue, reason: 'tanpa parsial ada event layak; eksklusi murni akibat aturan boundary');
+    });
+    test('T4 preregistrasi v5: butir 4B baru ada, whitelist monitoring 4A tidak berubah', () {
+      final p = File('research/H3_PREREG.md').readAsStringSync();
+      for (final t in ['Amandemen v5', '5. **Cakupan data.**', '6. **Keputusan toleransi (H3.3.7 A5a).**', 'menggagalkan validasi dataset', 'TICK_NETWORK_ERROR', 'eligibility_report.md', 'Hasil monitoring bersifat sementara']) {
+        expect(p, contains(t), reason: t);
+      }
+      expect(p, contains('- **Daftar putih keluaran monitoring** (hanya ini): jumlah event kuat dan weak per instrumen setelah penjarangan; jumlah pekan unik berisi entri (per instrumen dan gabungan); event/pekan; estimasi MDE dari jumlah (rumus bagian 9); status kriteria minimum (ya/tidak per butir). Tidak ada keluaran lain, termasuk hasil per kelompok.'));
+      expect(p, contains('jendela SMC** (indeks break−599 sampai break+1)'));
+      expect(p, contains('jendela touch** (indeks touch−14 sampai touch+1)'));
+    });
+    test('T5 metrik eligibility tidak ada di monitoring', () {
+      for (final f in ['tools/h3_count_test.dart', 'tools/research/h3_count_report.dart']) {
+        final src = File(f).readAsStringSync();
+        expect(RegExp('eligibility|partial_smc|partial_touch|tahap[1-5]_', caseSensitive: false).hasMatch(src), isFalse, reason: f);
+      }
+      expect(File('.github/workflows/h3_count.yml').readAsStringSync().contains('eligibility'), isFalse);
+    });
+  });
 }
