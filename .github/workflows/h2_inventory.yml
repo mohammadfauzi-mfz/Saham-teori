@@ -1,0 +1,38 @@
+name: H2.1 inventaris data dan event OB (riset, sementara)
+# Hanya branch riset. Tanpa secrets, tanpa APK, tanpa release/tag. Data publik Deriv (WebSocket). Tanpa backtest outcome.
+on:
+  push:
+    branches: [research/h2-inventory]
+    paths:
+      - '.github/workflows/h2_inventory.yml'
+      - 'tools/h2_inventory_test.dart'
+permissions:
+  contents: read
+concurrency:
+  group: h2-inventory
+  cancel-in-progress: true
+jobs:
+  inventory:
+    if: github.ref == 'refs/heads/research/h2-inventory'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - name: Inventaris H2.1 (data nyata; gagal unduh = gagal, tanpa data sintetis)
+        run: flutter test tools/h2_inventory_test.dart --reporter expanded
+      - name: Cetak laporan ke log
+        if: always()
+        run: |
+          echo '=====REPORT-BEGIN====='
+          cat h2_out/report.md 2>/dev/null || echo 'tidak ada laporan'
+          echo '=====REPORT-END====='
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: h2-inventory-out
+          path: h2_out/
+          retention-days: 14
