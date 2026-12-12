@@ -28,7 +28,7 @@ void main() {
     if (eMs > nowMs) fail('E berada di masa depan; belum boleh dihitung');
     final xs = <InstrCounts>[];
     for (final code in ['XAUUSD', 'BTCUSD']) {
-      final ps = await prepareSeries(code, derivSymbol(code));
+      final ps = await prepareSeries(code, derivSymbol(code), t0Ms: _t0Ms, eMs: eMs);
       if (!ps.ok) fail('NO-GO: validasi pagination/gap/candle batas $code gagal: ${ps.failures.take(10).join('; ')} | ${ps.merge.report.summary()}');
       final a = cutSeries(ps.candles, eMs: eMs, nowMs: nowMs, stepMs: _stepMs);
       if (!coversT0(a, _t0Ms, _stepMs)) fail('NO-GO: riwayat $code tidak mencakup T0 beserta warm-up 600 candle (pertama: ${a.isEmpty ? 'kosong' : a.first.t.toIso8601String()})');

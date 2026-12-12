@@ -40,12 +40,43 @@ jobs:
         env:
           H3_E_UTC: ${{ steps.g.outputs.e }}
         run: flutter test tools/h3_freeze_test.dart --reporter expanded
-      - name: Komit data beku (folder baru)
+      - name: Verifikasi SHA-256 dan catat
+        id: sha
         if: steps.g.outputs.run == 'true'
         run: |
           cd research_data_h3 && sha256sum -c SHA256SUMS && cd ..
+          {
+            echo '## H3 freeze: SHA-256'
+            echo '```'
+            cat research_data_h3/SHA256SUMS
+            sha256sum research_data_h3/manifest.json
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Simpan hasil sementara (artifact unik; tidak menimpa)
+        id: art
+        if: steps.g.outputs.run == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: h3-freeze-${{ github.run_id }}-${{ github.run_attempt }}
+          path: research_data_h3/
+          if-no-files-found: error
+          retention-days: 90
+      - name: Komit data beku ke branch riset (folder baru)
+        id: push
+        if: steps.g.outputs.run == 'true'
+        continue-on-error: true
+        run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add research_data_h3
           git commit -m 'H3: data beku final (research_data_h3/) - dibuat CI, tanpa outcome'
           git push origin HEAD:research/h2-inventory
+      - name: Laporan penyimpanan (gagal bila ada penyimpanan yang gagal)
+        if: steps.g.outputs.run == 'true'
+        run: |
+          echo "artifact=${{ steps.art.outcome }} push=${{ steps.push.outcome }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "${{ steps.art.outcome }}" != success ] || [ "${{ steps.push.outcome }}" != success ]; then
+            echo 'PENYIMPANAN TIDAK LENGKAP: lihat SHA-256 di ringkasan; data beku mungkin hanya tersimpan di salah satu tempat atau tidak sama sekali.' | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi

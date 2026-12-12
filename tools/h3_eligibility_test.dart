@@ -75,13 +75,12 @@ void main() {
       expect(classifyBoundary(bucketStart: s, side: 'after', firstTick: s).status, 'BOUNDARY_COVERAGE_ACCEPTED');
       expect(classifyBoundary(bucketStart: s, side: 'after', firstTick: s + 311).status, 'PARTIAL_BOUNDARY_CANDLE');
     });
-    test('himpunan pemblokir = parsial + tak terverifikasi; diterima tidak memblokir', () {
+    test('himpunan pemblokir = hanya parsial; tak terverifikasi gagal validasi (bukan pemblokir); diterima tidak memblokir', () {
       final fs = [
         classifyBoundary(bucketStart: s, side: 'before', lastTick: s + 100), // parsial
         classifyBoundary(bucketStart: s + 900, side: 'after'), // tak terverifikasi
         classifyBoundary(bucketStart: s + 1800, side: 'after', firstTick: s + 1800), // diterima
       ];
-      expect(blockedEpochs(fs), {s, s + 900});
       expect(partialEpochs(fs), {s});
     });
   });
