@@ -1,0 +1,28 @@
+name: Uji OB Strength (tanpa build)
+# Hanya dijalankan manual (workflow_dispatch). Tidak ada langkah pembangunan aplikasi, tidak ada rilis, tidak ada rahasia.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  uji:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Persiapan proyek (sama dengan analyze.yml; hanya untuk resolusi paket)
+        run: |
+          flutter create --platforms=android --project-name saham_teori --org com.fauzi tmp_app
+          cp -r tmp_app/android android
+          rm -rf tmp_app
+          flutter pub get
+      - name: flutter analyze (error = gagal)
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Uji OB Strength (test/ob_*_test.dart)
+        if: ${{ !cancelled() }}
+        run: flutter test --reporter expanded test/ob_*_test.dart
+      - name: Uji lengkap untuk regresi (flutter test)
+        if: ${{ !cancelled() }}
+        run: flutter test --reporter expanded

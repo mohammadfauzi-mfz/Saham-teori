@@ -1,5 +1,6 @@
 import 'confirm.dart';
 import 'notiflog.dart';
+import 'ob_alert.dart';
 import 'dart:convert';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -134,6 +135,7 @@ class AutoScan {
         try {
           await ZoneAlert.check(code, iv, d, recent: all);
         } catch (_) {}
+        await ObAlert.check(code, iv, d, recent: all);
         try {
           await Bfly.check(code, iv, d);
         } catch (_) {}
