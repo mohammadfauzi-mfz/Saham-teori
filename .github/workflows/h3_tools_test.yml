@@ -6,6 +6,7 @@ on:
     paths:
       - '.github/workflows/h3_tools_test.yml'
       - 'tools/h3_tooling_test.dart'
+      - 'tools/h3_pagination_test.dart'
       - 'tools/h3_count_test.dart'
       - 'tools/h3_freeze_test.dart'
       - 'tools/h3_outcome_test.dart'
@@ -29,12 +30,14 @@ jobs:
           channel: stable
       - run: flutter pub get
       - name: Compile-check runner (hanya error yang fatal)
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings tools/h3_count_test.dart tools/h3_freeze_test.dart tools/h3_outcome_test.dart tools/h3_tooling_test.dart tools/research
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings tools/h3_count_test.dart tools/h3_freeze_test.dart tools/h3_outcome_test.dart tools/h3_tooling_test.dart tools/h3_pagination_test.dart tools/research
       - name: Unit test perangkat (C1-C8)
         run: flutter test tools/h3_tooling_test.dart --reporter expanded
+      - name: Unit test pagination (fixture sintetis)
+        run: flutter test tools/h3_pagination_test.dart --reporter expanded
       - name: SHA-256 skrip
         if: always()
         run: |
           echo '=====REPORT-BEGIN====='
-          sha256sum research/H3_PREREG.md tools/research/*.dart tools/h3_count_test.dart tools/h3_freeze_test.dart tools/h3_outcome_test.dart tools/h3_tooling_test.dart .github/workflows/h3_count.yml .github/workflows/h3_freeze.yml
+          sha256sum research/H3_PREREG.md tools/research/*.dart tools/h3_count_test.dart tools/h3_freeze_test.dart tools/h3_outcome_test.dart tools/h3_tooling_test.dart tools/h3_pagination_test.dart tools/h3_feas_test.dart tools/h3_diag_test.dart .github/workflows/h3_count.yml .github/workflows/h3_freeze.yml
           echo '=====REPORT-END====='

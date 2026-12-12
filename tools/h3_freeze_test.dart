@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'research/deriv_fetch.dart';
 import 'research/series_io.dart';
 import 'research/series_qa.dart';
+import 'research/pagination.dart';
 import 'research/h3_events.dart';
 
 final _t0Ms = DateTime.utc(2026, 12, 14).millisecondsSinceEpoch;
@@ -20,6 +21,7 @@ const _scripts = [
   'tools/research/h3_events.dart',
   'tools/research/h3_count_report.dart',
   'tools/research/h3_outcome.dart',
+  'tools/research/pagination.dart',
   'tools/h3_count_test.dart',
   'tools/h3_freeze_test.dart',
   'tools/h3_outcome_test.dart',
@@ -42,22 +44,29 @@ void main() {
     final events = StringBuffer('$h3EventsCsvHeader\n');
     final problems = <String>[];
     for (final code in ['XAUUSD', 'BTCUSD']) {
-      final raw = await fetchCandlePages(derivSymbol(code), 900, 15);
-      final a = cutSeries(raw, eMs: eMs, nowMs: nowMs, stepMs: _stepMs);
+      final mr = await fetchCandlesValidated(derivSymbol(code), 900, gapPolicy: gapPolicyFor(code));
+      final rp = mr.report;
+      if (!rp.ok) problems.add('$code: validasi pagination gagal: ${rp.failures.take(10).join('; ')}');
+      final a = cutSeries(mr.candles, eMs: eMs, nowMs: nowMs, stepMs: _stepMs);
       final q = seriesQuality(a, 900);
       if (!q.ok) problems.add('$code: kualitas data gagal (urutan tak naik ${q.nonMono}, OHLC rusak ${q.badOhlc})');
       if (!coversT0(a, _t0Ms, _stepMs)) problems.add('$code: riwayat tidak mencakup T0 + warm-up 600 candle');
       final frozen = loadCandlesGz('research_data/${code}_15m.csv.gz');
-      final ov = compareOverlap(frozen, a);
-      if (!ov.feasible(_minOverlap)) problems.add('$code: overlap dengan data beku ${ov.overlap} < $_minOverlap candle');
+      final ov = compareOverlapValidated(frozen, a);
+      if (!ov.feasible(_minOverlap)) problems.add('$code: candle valid yang cocok ${ov.matched} < $_minOverlap');
       series.add({
         'code': code,
         'candles': a.length,
         'first_epoch': a.isEmpty ? null : a.first.t.millisecondsSinceEpoch ~/ 1000,
         'last_epoch': a.isEmpty ? null : a.last.t.millisecondsSinceEpoch ~/ 1000,
-        'overlap_candles': ov.overlap,
-        'overlap_mismatch_ohlc': ov.mismatches,
-        'frozen_in_range_missing_in_fresh': ov.onlyFrozenInRange,
+        'pagination': rp.summary(),
+        'pagination_dikecualikan': [for (final x in rp.excluded) x.toString()],
+        'pagination_beda_tepi': [for (final x in rp.edgeDiffs) '${x.epoch} tepi=${x.edge.show()} dipilih=${x.chosen.show()}'],
+        'pagination_gap': [for (final g in rp.gaps) '${g.fromEpoch}->${g.toEpoch} slot=${g.slots} alasan=${g.reason ?? 'BELUM_TERJELASKAN'}'],
+        'overlap': ov.summary(),
+        'overlap_dikecualikan': [for (final e in ov.excluded.entries) '${e.key} ${e.value}'],
+        'overlap_tidak_cocok': ov.mismatched,
+        'overlap_hilang_di_baru': ov.missingInFresh,
         'quality_not_multiple_of_step': q.notMultiple,
       });
       if (problems.isNotEmpty) continue;

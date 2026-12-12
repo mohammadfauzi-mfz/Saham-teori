@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'research/deriv_fetch.dart';
 import 'research/series_qa.dart';
+import 'research/pagination.dart';
 import 'research/h3_events.dart';
 import 'research/h3_count_report.dart';
 
@@ -27,8 +28,9 @@ void main() {
     if (eMs > nowMs) fail('E berada di masa depan; belum boleh dihitung');
     final xs = <InstrCounts>[];
     for (final code in ['XAUUSD', 'BTCUSD']) {
-      final raw = await fetchCandlePages(derivSymbol(code), 900, 15);
-      final a = cutSeries(raw, eMs: eMs, nowMs: nowMs, stepMs: _stepMs);
+      final mr = await fetchCandlesValidated(derivSymbol(code), 900, gapPolicy: gapPolicyFor(code));
+      if (!mr.report.ok) fail('NO-GO: validasi pagination/kualitas $code gagal: ${mr.report.failures.take(10).join('; ')} | ${mr.report.summary()}');
+      final a = cutSeries(mr.candles, eMs: eMs, nowMs: nowMs, stepMs: _stepMs);
       if (!coversT0(a, _t0Ms, _stepMs)) fail('NO-GO: riwayat $code tidak mencakup T0 beserta warm-up 600 candle (pertama: ${a.isEmpty ? 'kosong' : a.first.t.toIso8601String()})');
       final inv = buildSample(code, a, t0Ms: _t0Ms);
       xs.add(countSample(code, a, inv));
