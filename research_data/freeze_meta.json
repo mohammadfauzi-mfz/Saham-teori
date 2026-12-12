@@ -1,0 +1,56 @@
+{
+  "frozen_at_utc": "2026-12-12T02:35:48.552178Z",
+  "series": [
+    {
+      "file": "XAUUSD_15m.csv.gz",
+      "code": "XAUUSD",
+      "iv": "15m",
+      "gran_s": 900,
+      "pages_requested": 15,
+      "candles": 20130,
+      "first_epoch": 1769990400,
+      "last_epoch": 1797021900
+    },
+    {
+      "file": "XAUUSD_60m.csv.gz",
+      "code": "XAUUSD",
+      "iv": "60m",
+      "gran_s": 3600,
+      "pages_requested": 12,
+      "candles": 5837,
+      "first_epoch": 1765323106,
+      "last_epoch": 1797019200
+    },
+    {
+      "file": "BTCUSD_15m.csv.gz",
+      "code": "BTCUSD",
+      "iv": "15m",
+      "gran_s": 900,
+      "pages_requested": 15,
+      "candles": 29994,
+      "first_epoch": 1770043500,
+      "last_epoch": 1797041700
+    },
+    {
+      "file": "BTCUSD_60m.csv.gz",
+      "code": "BTCUSD",
+      "iv": "60m",
+      "gran_s": 3600,
+      "pages_requested": 12,
+      "candles": 8760,
+      "first_epoch": 1765507071,
+      "last_epoch": 1797037200
+    },
+    {
+      "file": "BTCUSD_4h.csv.gz",
+      "code": "BTCUSD",
+      "iv": "4h",
+      "gran_s": 14400,
+      "pages_requested": 8,
+      "candles": 2190,
+      "first_epoch": 1765507078,
+      "last_epoch": 1797019200
+    }
+  ],
+  "failures": []
+}

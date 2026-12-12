@@ -1,0 +1,70 @@
+{
+  "frozen_at_utc": "2026-12-12T02:35:48.552178Z",
+  "series": [
+    {
+      "file": "XAUUSD_15m.csv.gz",
+      "code": "XAUUSD",
+      "iv": "15m",
+      "gran_s": 900,
+      "pages_requested": 15,
+      "candles": 20130,
+      "first_epoch": 1769990400,
+      "last_epoch": 1797021900,
+      "sha256_gz": "e7323f449285514076f8fab671a87730f22bb333ab86916b393e1f289e7c9f7d",
+      "sha256_csv": "faab5ed6def1b73a0448e88f179911a439633aa15ab395c7dc1f5e710b0b171a",
+      "bytes_gz": 285775
+    },
+    {
+      "file": "XAUUSD_60m.csv.gz",
+      "code": "XAUUSD",
+      "iv": "60m",
+      "gran_s": 3600,
+      "pages_requested": 12,
+      "candles": 5837,
+      "first_epoch": 1765323106,
+      "last_epoch": 1797019200,
+      "sha256_gz": "12851b4497e7848a9fd885cf22dc31387970d5fbef568fb97ef5cde058de3629",
+      "sha256_csv": "ae130d433a8002ef5cc0f231509c58bf1ecd314989a18ab54c4e237ee2f84e09",
+      "bytes_gz": 88153
+    },
+    {
+      "file": "BTCUSD_15m.csv.gz",
+      "code": "BTCUSD",
+      "iv": "15m",
+      "gran_s": 900,
+      "pages_requested": 15,
+      "candles": 29994,
+      "first_epoch": 1770043500,
+      "last_epoch": 1797041700,
+      "sha256_gz": "5a97acf2968058f503e889231b22ecb4abbf5f493bfe740c6907809b74916ad3",
+      "sha256_csv": "bb7f811c90a947fd6f62f62760540cd6aaf5028811c60c2dbf22c93e36828de3",
+      "bytes_gz": 584775
+    },
+    {
+      "file": "BTCUSD_60m.csv.gz",
+      "code": "BTCUSD",
+      "iv": "60m",
+      "gran_s": 3600,
+      "pages_requested": 12,
+      "candles": 8760,
+      "first_epoch": 1765507071,
+      "last_epoch": 1797037200,
+      "sha256_gz": "fe42c00714608c47bbb216676119d6ebb821b26e65e4c8dc5e2d73ee294fdcc4",
+      "sha256_csv": "8808b421100957a08fd859b1369f561f0bf0205a8499029d23da1d9ce8aae123",
+      "bytes_gz": 176421
+    },
+    {
+      "file": "BTCUSD_4h.csv.gz",
+      "code": "BTCUSD",
+      "iv": "4h",
+      "gran_s": 14400,
+      "pages_requested": 8,
+      "candles": 2190,
+      "first_epoch": 1765507078,
+      "last_epoch": 1797019200,
+      "sha256_gz": "8357a67677cc0e36371cf20e0b27f3ce7ceff312299411ac91ce506e582f30cb",
+      "sha256_csv": "ae2e07ef48108b5ac31938cda2adf070ebb4f57512e80e9a474bc7c6d2582477",
+      "bytes_gz": 45946
+    }
+  ]
+}
