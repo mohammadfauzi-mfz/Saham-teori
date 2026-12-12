@@ -95,6 +95,29 @@ void main() {
       }
     });
 
+    test('workflow APK OB-Test: hanya push feature/ob-strength, artifact saja, tanpa Release/secret/kunci produksi', () {
+      final w = File('.github/workflows/ob_apk.yml').readAsStringSync();
+      final on = w.substring(w.indexOf('\non:'), w.indexOf('\npermissions:'));
+      final lines = [for (final l in on.split('\n')) if (l.trim().isNotEmpty && !l.trim().startsWith('#')) l.trim()];
+      expect(lines, ['on:', 'push:', 'branches:', '- feature/ob-strength']); // tidak ada dispatch/tag/branch lain
+      expect(w.contains('contents: read'), isTrue);
+      final low = w.toLowerCase();
+      for (final bad in ['gh release', 'release create', 'secrets.', 'ks_', 'keystore', '.jks', 'contents: write', 'sahamteori2026', 'pull_request', 'schedule:']) {
+        expect(low.contains(bad), isFalse, reason: bad);
+      }
+      for (final good in [
+        'com.fauzi.saham_teori.obtest',
+        'Saham Teori OB-Test',
+        '--build-number=2000000000',
+        'signingConfigs.getByName("debug")',
+        'actions/upload-artifact@v4',
+        'retention-days: 7',
+        'if-no-files-found: error',
+      ]) {
+        expect(w.contains(good), isTrue, reason: good);
+      }
+    });
+
     test('modul ob_* tidak mengimpor jalur sinyal/notifikasi lama', () {
       for (final f in ['ob_config.dart', 'ob_strength.dart', 'ob_fib.dart', 'ob_confirm.dart', 'ob_alert.dart', 'ob_panel.dart']) {
         final s = src(f);

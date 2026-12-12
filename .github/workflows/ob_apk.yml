@@ -1,0 +1,76 @@
+name: APK Uji OB-Test (artifact saja)
+# APK PENGUJIAN, bukan produksi: application ID com.fauzi.saham_teori.obtest, nama "Saham Teori OB-Test", tanda tangan debug otomatis
+# (kunci produksi tidak dipakai/dibaca), nomor build sangat besar agar pemeriksaan update ke rilis produksi tidak menawarkan apa pun.
+# Hanya push ke feature/ob-strength. Hasil = artifact 7 hari. Tidak ada Release.
+on:
+  push:
+    branches:
+      - feature/ob-strength
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Buat proyek android (sama dengan build produksi)
+        run: |
+          flutter create --platforms=android --project-name saham_teori --org com.fauzi tmp_app
+          cp -r tmp_app/android ./android
+          rm -rf tmp_app
+          python3 tools/patch_android.py
+      - name: Ubah menjadi build uji (ID, nama, tanda tangan debug)
+        run: |
+          python3 - <<'PY'
+          import re, pathlib, sys
+          def die(m):
+              print('PENYESUAIAN GAGAL:', m); sys.exit(1)
+          # 1) application ID
+          g = None
+          for n in ('android/app/build.gradle.kts', 'android/app/build.gradle'):
+              if pathlib.Path(n).exists():
+                  g = pathlib.Path(n); break
+          if g is None: die('build.gradle(.kts) tidak ada')
+          s = g.read_text()
+          s, n = re.subn(r'(applicationId\s*=?\s*)"com\.fauzi\.saham_teori"', r'\1"com.fauzi.saham_teori.obtest"', s)
+          if n != 1: die('applicationId tidak ditemukan tepat sekali (%d)' % n)
+          # 2) buang konfigurasi tanda tangan produksi hasil patch, kembali ke tanda tangan debug otomatis
+          s, n = re.subn(r'\n    signingConfigs \{\n        (?:create\("release"\)|release) \{.*?\n        \}\n    \}\n', '\n', s, flags=re.S)
+          if n != 1: die('blok signingConfigs tidak ditemukan tepat sekali (%d)' % n)
+          s, n1 = re.subn(r'signingConfigs\.getByName\("release"\)', 'signingConfigs.getByName("debug")', s)
+          s, n2 = re.subn(r'signingConfigs\.release\b', 'signingConfigs.debug', s)
+          if n1 + n2 != 1: die('signingConfig release tidak ditemukan tepat sekali (%d)' % (n1 + n2))
+          if 'getenv' in s or 'storeFile' in s: die('masih ada konfigurasi tanda tangan produksi')
+          g.write_text(s)
+          # 3) nama aplikasi
+          mf = pathlib.Path('android/app/src/main/AndroidManifest.xml')
+          m = mf.read_text()
+          m, n = re.subn(r'android:label="Saham Teori"', 'android:label="Saham Teori OB-Test"', m, count=1)
+          if n != 1: die('label aplikasi tidak ditemukan')
+          mf.write_text(m)
+          print('penyesuaian OB-Test OK')
+          PY
+          grep -n "applicationId" android/app/build.gradle* ; grep -n "signingConfig" android/app/build.gradle* ; grep -n "android:label" android/app/src/main/AndroidManifest.xml
+      - run: flutter pub get
+      - name: Generate launcher icons
+        run: dart run flutter_launcher_icons
+      - name: Build APK uji (release, tanda tangan debug)
+        run: flutter build apk --release --build-name=1.0.0-obtest --build-number=2000000000
+      - name: Ringkas APK
+        run: |
+          cp build/app/outputs/flutter-apk/app-release.apk saham-teori-obtest-${GITHUB_SHA::7}.apk
+          ls -l saham-teori-obtest-*.apk
+          sha256sum saham-teori-obtest-*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: saham-teori-obtest-${{ github.sha }}
+          path: saham-teori-obtest-*.apk
+          retention-days: 7
+          if-no-files-found: error
