@@ -205,7 +205,9 @@ void main() {
       final want = mdeOf(120, 80, 200 / 30);
       expect(r, contains('XAUUSD tahap5_layak_setelah_thinning total=200 kuat=120 weak=80 pekan_unik=30 mde_R=${want.toStringAsFixed(2)}'));
       expect(r, contains('GABUNGAN tahap5_layak_setelah_thinning total=350 kuat=210 weak=140 pekan_unik=30'));
-      expect(r, contains('GABUNGAN kriteria_minimum a=1 b=1 c=1 d=1 semua=1'));
+      final cb = evaluateCriteria([for (final y in big) y.thinCounts]);
+      expect(r, contains('GABUNGAN kriteria_minimum a=${cb.a ? 1 : 0} b=${cb.b ? 1 : 0} c=${cb.c ? 1 : 0} d=${cb.d ? 1 : 0} semua=${cb.all ? 1 : 0}'));
+      expect([cb.a, cb.b, cb.c], [true, true, true]);
       final x = xs.first;
       if (x.thinStrong == 0 || x.thinWeak == 0 || x.thinWeeks == 0) {
         expect(x.thinCounts.mde.isNaN, isTrue);

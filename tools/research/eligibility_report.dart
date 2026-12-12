@@ -94,7 +94,7 @@ final List<RegExp> eligibilityLinePatterns = [
   RegExp(r'^# H3 eligibility report \(khusus freeze; statistik kelayakan sampel\)$'),
   RegExp(r'^titik_freeze: minggu \d+ E=\d{4}-\d{2}-\d{2}T[\d:.]+Z$'),
   RegExp(r'^definisi_(raw|dikecualikan|layak_sebelum_thinning|layak_setelah_thinning): [A-Za-z0-9_ ().,+-]+$'),
-  RegExp(r'^(XAUUSD|BTCUSD|GABUNGAN) (tahap[1-5]_[a-z_]+|ref_tanpa_boundary_(sebelum|setelah)_thinning|candle_batas|kriteria_minimum)( [A-Za-z_]+=(\d+(\.\d+)?|NA))+$'),
+  RegExp(r'^(XAUUSD|BTCUSD|GABUNGAN) (tahap[1-5]_[a-z_]+|ref_tanpa_boundary_(sebelum|setelah)_thinning|candle_batas|kriteria_minimum)( (total|kuat|weak|md_tidak_valid|partial_smc_window|partial_touch_window|pekan_unik|event_per_pekan|mde_R|diterima|PARTIAL_BOUNDARY_CANDLE|BOUNDARY_UNVERIFIED|probe_gagal|a|b|c|d|semua)=(\d+(\.\d+)?|NA))+$'),
 ];
 
 /// Hanya baris yang cocok pola di atas yang diizinkan; kata kunci outcome (win, TP, SL, MFE, MAE, rate, profit) tidak mungkin lolos.
