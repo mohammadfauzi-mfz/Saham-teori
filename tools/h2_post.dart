@@ -51,7 +51,7 @@ int eff(String code, int t1, int t2) {
   while (wk.millisecondsSinceEpoch <= t2) {
     final fri = wk.add(const Duration(days: 4, hours: 21)).millisecondsSinceEpoch;
     final sun = wk.add(const Duration(days: 6, hours: 22)).millisecondsSinceEpoch;
-    final ov = math.min(t2, sun) - math.max(t1, fri);
+    final int ov = (math.min(t2, sun) - math.max(t1, fri)).toInt();
     if (ov > 0) d -= ov;
     wk = wk.add(const Duration(days: 7));
   }
@@ -125,8 +125,8 @@ void main(List<String> args) {
     final rep = thinFwd(code, ev).length;
     checks.add('- $code: reproduksi indep(80) H2.1 (semua tersentuh, kronologis, jarak ${gapCandles} candle ≈ ${gapCandles * 15 / 60} jam): $rep (H2.1: ${h21Indep80[code]}) ${rep == h21Indep80[code] ? 'COCOK' : '**selisih ${rep - h21Indep80[code]!}** (aproksimasi jarak berbasis waktu)'}.');
     // IS sebelum OOS (kronologis)
-    final isMax = ev.where((e) => e.oos == 0).map((e) => e.touchMs).fold<int>(0, math.max);
-    final oosMin = ev.where((e) => e.oos == 1).map((e) => e.touchMs).fold<int>(1 << 60, math.min);
+    final isMax = ev.where((e) => e.oos == 0).map((e) => e.touchMs).fold<int>(0, (a, b) => a > b ? a : b);
+    final oosMin = ev.where((e) => e.oos == 1).map((e) => e.touchMs).fold<int>(1 << 60, (a, b) => a < b ? a : b);
     checks.add('- $code: IS maksimum ${DateTime.fromMillisecondsSinceEpoch(isMax, isUtc: true).toIso8601String()} < OOS minimum ${DateTime.fromMillisecondsSinceEpoch(oosMin, isUtc: true).toIso8601String()}: ${isMax < oosMin ? 'KRONOLOGIS' : '**TUMPANG TINDIH**'}.');
   }
   b.writeln('## Validasi silang terhadap H2.1 dan integritas\n');
