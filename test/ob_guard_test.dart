@@ -69,10 +69,23 @@ void main() {
       expect(lines[i - 1].trim(), '} catch (_) {}'); // tepat sesudah blok ZoneAlert yang sudah ada
     });
 
-    test('workflow uji OB: hanya manual, tanpa build, rilis, atau rahasia', () {
+    test('workflow uji OB: push hanya feature/ob-strength, tanpa build, rilis, atau rahasia', () {
       final w = File('.github/workflows/ob_test.yml').readAsStringSync();
       expect(w.contains('workflow_dispatch'), isTrue);
-      expect(RegExp(r'^\s*(push|pull_request|schedule):', multiLine: true).hasMatch(w), isFalse);
+      expect(RegExp(r'^\s*(pull_request|pull_request_target|schedule|release|workflow_run|create|delete):', multiLine: true).hasMatch(w), isFalse);
+      // blok pemicu (antara 'on:' dan 'permissions:'): push hanya boleh dengan daftar branch persis [feature/ob-strength]
+      final on = w.substring(w.indexOf('\non:'), w.indexOf('\npermissions:'));
+      final pushes = RegExp(r'^\s{2}push:', multiLine: true).allMatches(on).length;
+      expect(pushes, 1);
+      final lines = [for (final l in on.split('\n')) if (l.trim().isNotEmpty && !l.trim().startsWith('#')) l.trim()];
+      final i = lines.indexOf('push:');
+      expect(lines[i + 1], 'branches:');
+      expect(lines[i + 2], '- feature/ob-strength');
+      expect(lines[i + 3], 'workflow_dispatch:'); // tidak ada branch lain, tags, paths, atau branches-ignore
+      expect(on.contains('branches-ignore'), isFalse);
+      expect(on.contains('tags'), isFalse);
+      expect(on.contains('main'), isFalse);
+      expect(on.contains('*'), isFalse);
       final low = w.toLowerCase();
       for (final bad in ['flutter build', 'gh release', 'secrets.', 'apk', 'contents: write', 'keystore']) {
         expect(low.contains(bad), isFalse, reason: bad);

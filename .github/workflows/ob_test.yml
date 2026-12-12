@@ -1,6 +1,10 @@
 name: Uji OB Strength (tanpa build)
-# Hanya dijalankan manual (workflow_dispatch). Tidak ada langkah pembangunan aplikasi, tidak ada rilis, tidak ada rahasia.
+# Pemicu: push HANYA ke branch feature/ob-strength (bukan main/branch lain) dan manual (workflow_dispatch; baru bisa dipakai bila file ini ada di branch default).
+# Tidak ada langkah pembangunan aplikasi, tidak ada rilis, tidak ada rahasia.
 on:
+  push:
+    branches:
+      - feature/ob-strength
   workflow_dispatch:
 permissions:
   contents: read
