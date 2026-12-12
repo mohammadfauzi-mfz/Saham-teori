@@ -6,7 +6,7 @@ import 'gaps.dart';
 
 class PreparedSeries {
   final List<Candle> candles; // seri kanonik apa adanya (candle parsial tidak diubah/dihapus)
-  final Set<int> partialMs; // open candle parsial (ms)
+  final Set<int> partialMs; // open (ms) candle PARTIAL_BOUNDARY_CANDLE atau BOUNDARY_UNVERIFIED
   final MergeResult merge;
   final GapResolution resolution;
   final List<BoundaryFinding> boundaries;
@@ -61,10 +61,7 @@ Future<PreparedSeries> prepareSeries(String code, String sym, {int step = 900, i
       } catch (_) {}
       findings.add(classifyBoundary(bucketStart: bucket, side: t.value, firstTick: first, lastTick: last, step: step));
     }
-    for (final f in findings.where((f) => f.status == unverifiedBoundary)) {
-      fails.add('candle_batas_tidak_terverifikasi epoch=${f.epoch} sisi=${f.side}');
-    }
-    final pe = partialEpochs(findings);
+    final pe = blockedEpochs(findings); // parsial + tidak terverifikasi: tetap di seri, memblokir eligibility event
     return PreparedSeries(m.candles, {for (final e in pe) e * 1000}, m, res, findings, fails);
   } finally {
     await c.close();

@@ -50,7 +50,7 @@ class H3Event {
   int touchIdx = -1;
   bool a1 = false, sensor = false, s1Filter = false, inPool = false, thin80 = false;
   String state = 'open'; // touched | open | invalid | expired
-  String? partial; // null | formasi | touch: candle parsial pada jendela konteks (tidak layak)
+  String? partial; // null | partial_smc_window | partial_touch_window: alasan eksklusi (candle parsial/tak terverifikasi pada jendela)
   H3Event(this.code, this.kind, this.bull, this.fromIdx, this.brkIdx, this.fromMs, this.brkMs, this.lo, this.hi, this.md);
   /// Kunci identitas lintas pengambilan = timestamp (bukan indeks).
   String get id => '$code|15m|${bull ? 'B' : 'S'}|$fromMs|$brkMs';
@@ -141,9 +141,9 @@ List<H3Event> buildSample(String code, List<Candle> a, {required int t0Ms, List<
   final pIdx = [for (var i = 0; i < n; i++) if (partialMs.contains(a[i].t.millisecondsSinceEpoch)) i];
   bool anyIn(int lo, int hi) => pIdx.any((i) => i >= lo && i <= hi);
   for (final e in inv) {
-    e.partial = anyIn(e.brkIdx - (h3Win - 1), e.brkIdx + 1) ? 'formasi' : null;
+    e.partial = anyIn(e.brkIdx - (h3Win - 1), e.brkIdx + 1) ? 'partial_smc_window' : null;
     scanTouch(a, e);
-    if (e.touched && e.partial == null && anyIn(e.touchIdx - 14, e.touchIdx + 1)) e.partial = 'touch';
+    if (e.touched && e.partial == null && anyIn(e.touchIdx - 14, e.touchIdx + 1)) e.partial = 'partial_touch_window';
     if (!e.touched) continue;
     e.sensor = e.touchIdx + h3Hor > n - 1;
     if (!e.sensor) {

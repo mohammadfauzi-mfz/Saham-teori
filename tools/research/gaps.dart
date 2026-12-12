@@ -8,10 +8,10 @@ const fetchErrorClass = 'FETCH_ERROR';
 const unresolvedClass = 'UNRESOLVED';
 
 const partialBoundary = 'PARTIAL_BOUNDARY_CANDLE';
-const completeBoundary = 'COMPLETE_BOUNDARY_CANDLE';
+const acceptedBoundary = 'BOUNDARY_COVERAGE_ACCEPTED';
 const unverifiedBoundary = 'BOUNDARY_UNVERIFIED';
 
-/// Toleransi cakupan tick pada tepi candle (detik). USULAN, menunggu persetujuan pengguna; tidak diubah otomatis.
+/// Toleransi cakupan tick pada tepi candle (detik). Disetujui pengguna (H3.3.5); aturan operasional kelayakan data, tidak diubah otomatis.
 const boundaryToleranceSec = 60;
 
 class ProbeResult {
@@ -109,7 +109,7 @@ class BoundaryFinding {
 BoundaryFinding classifyBoundary({required int bucketStart, required String side, int? firstTick, int? lastTick, int step = 900, int tol = boundaryToleranceSec}) {
   final int? off = side == 'before' ? (lastTick == null ? null : bucketStart + step - lastTick) : (firstTick == null ? null : firstTick - bucketStart);
   if (off == null) return BoundaryFinding(bucketStart, side, unverifiedBoundary, firstTick, lastTick, null);
-  return BoundaryFinding(bucketStart, side, off > tol ? partialBoundary : completeBoundary, firstTick, lastTick, off);
+  return BoundaryFinding(bucketStart, side, off > tol ? partialBoundary : acceptedBoundary, firstTick, lastTick, off);
 }
 
 /// Candle yang langsung mendahului dan mengikuti setiap gap.
@@ -126,6 +126,9 @@ List<MapEntry<int, String>> boundaryTargets(List<GapInfo> gaps) {
 
 /// Epoch candle parsial (satu candle dapat memiliki dua sisi). Tidak mengubah seri.
 Set<int> partialEpochs(List<BoundaryFinding> fs) => {for (final f in fs) if (f.status == partialBoundary) f.epoch};
+
+/// Candle yang memblokir eligibility event: PARTIAL_BOUNDARY_CANDLE atau BOUNDARY_UNVERIFIED (tetap berada di seri; tidak dihapus).
+Set<int> blockedEpochs(List<BoundaryFinding> fs) => {for (final f in fs) if (f.status == partialBoundary || f.status == unverifiedBoundary) f.epoch};
 
 class TickOhlc {
   final double o, h, l, c;

@@ -158,13 +158,13 @@ void main() {
     });
     test('tick terakhir 30 detik sebelum akhir bucket -> lengkap (toleransi 60 detik)', () {
       final s = DateTime.utc(2026, 4, 2, 20, 45).millisecondsSinceEpoch ~/ 1000;
-      expect(classifyBoundary(bucketStart: s, side: 'before', lastTick: s + 870).status, completeBoundary);
+      expect(classifyBoundary(bucketStart: s, side: 'before', lastTick: s + 870).status, acceptedBoundary);
     });
     test('batas toleransi tepat: 60 lengkap, 61 parsial; sisi sesudah memakai tick pertama', () {
       const s = _b;
-      expect(classifyBoundary(bucketStart: s, side: 'before', lastTick: s + 900 - 60).status, completeBoundary);
+      expect(classifyBoundary(bucketStart: s, side: 'before', lastTick: s + 900 - 60).status, acceptedBoundary);
       expect(classifyBoundary(bucketStart: s, side: 'before', lastTick: s + 900 - 61).status, partialBoundary);
-      expect(classifyBoundary(bucketStart: s, side: 'after', firstTick: s + 60).status, completeBoundary);
+      expect(classifyBoundary(bucketStart: s, side: 'after', firstTick: s + 60).status, acceptedBoundary);
       expect(classifyBoundary(bucketStart: s, side: 'after', firstTick: s + 61).status, partialBoundary);
       expect(classifyBoundary(bucketStart: s, side: 'after', firstTick: s + 600).status, partialBoundary);
       expect(boundaryToleranceSec, 60);
