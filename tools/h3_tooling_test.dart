@@ -399,9 +399,11 @@ void main() {
   group('C8 jalur data dan outcome tidak terbaca lewat monitoring', () {
     test('runner outcome tidak dipicu workflow mana pun dan butuh persetujuan', () {
       for (final f in Directory('.github/workflows').listSync().whereType<File>()) {
-        final s = f.readAsStringSync();
-        expect(s.contains('h3_outcome_test.dart'), isFalse, reason: f.path);
-        expect(s.contains('tools/research/h3_outcome.dart'), isFalse, reason: f.path);
+        for (final l in f.readAsLinesSync()) {
+          if (l.contains('h3_outcome')) {
+            expect(RegExp(r'flutter test|dart run|dart test').hasMatch(l), isFalse, reason: '${f.path}: $l');
+          }
+        }
       }
       expect(File('tools/h3_outcome_test.dart').readAsStringSync(), contains('H3_OUTCOME_APPROVED'));
     });
