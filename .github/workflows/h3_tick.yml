@@ -1,0 +1,28 @@
+name: H3.3.4 pemeriksaan tick BTCUSD (hanya trigger-file; perlu persetujuan)
+# Hanya branch riset. contents: read; tanpa artifact; tanpa event/outcome; tanpa simpan data.
+on:
+  push:
+    branches: [research/h2-inventory]
+    paths:
+      - 'research/triggers/H3_TICK.trigger'
+permissions:
+  contents: read
+concurrency:
+  group: h3-tick
+  cancel-in-progress: false
+jobs:
+  tick:
+    if: github.ref == 'refs/heads/research/h2-inventory'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Guard persetujuan
+        run: grep -qx 'APPROVED_BY_USER=yes' research/triggers/H3_TICK.trigger
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings tools/h3_tickcheck_test.dart
+      - name: Pemeriksaan tick
+        run: flutter test tools/h3_tickcheck_test.dart --reporter expanded
