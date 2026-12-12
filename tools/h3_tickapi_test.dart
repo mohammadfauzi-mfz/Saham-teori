@@ -178,7 +178,27 @@ void main() {
       // E5 jendela kosong yang valid (XAUUSD Sabtu)
       final sat = DateTime.utc(2026, 12, 12, 10).millisecondsSinceEpoch ~/ 1000;
       final h = await _hist(c, derivSymbol('XAUUSD'), {'start': sat, 'end': sat + 899, 'count': 5000}, out, 'E5');
-      if (h != null) out.writeln('\nE5 jendela kosong XAUUSD Sabtu: n=${h.ticks.length} (respons valid, bukan galat)');
+      if (h != null) {
+        final inside = h.ticks.where((x) => x.t >= sat && x.t <= sat + 899).length, before = h.ticks.where((x) => x.t < sat).length, after = h.ticks.where((x) => x.t > sat + 899).length;
+        out.writeln('\nE5 jendela kosong XAUUSD Sabtu: ${_sum(h.ticks)} di_dalam=$inside sebelum_start=$before sesudah_end=$after');
+      }
+      // E5b: jendela kosong dengan count kecil, dan jendela kosong tanpa count
+      final h2 = await _hist(c, derivSymbol('XAUUSD'), {'start': sat, 'end': sat + 899, 'count': 5}, out, 'E5b');
+      if (h2 != null) out.writeln('E5b count=5: ${_sum(h2.ticks)}');
+      // E7: pagination pada batas server nyata (jendela 4 jam, k=2000, overlap) dibanding gabungan 16 jendela 900 detik
+      final w0 = day + 13 * 3600;
+      for (final code in ['XAUUSD', 'BTCUSD']) {
+        final sym = derivSymbol(code);
+        final refAll = <_T>[];
+        var ok = true;
+        for (var i = 0; i < 16 && ok; i++) {
+          final r = await _hist(c, sym, {'start': w0 + i * 900, 'end': w0 + i * 900 + 899, 'count': 5000}, out, 'E7ref$i');
+          if (r == null) ok = false;
+          else refAll.addAll(r.ticks);
+        }
+        final pg = await _paged(c, sym, w0, w0 + 4 * 3600 - 1, 2000, true, out, 'E7 $code');
+        if (ok && pg != null) out.writeln('E7 $code 4 jam k=2000 overlap: n=${pg.length} referensi=${refAll.length} urutan_identik=${_same(pg, refAll)} multiset_sama=${_sameMultiset(pg, refAll)}');
+      }
     } finally {
       await c.close();
     }
