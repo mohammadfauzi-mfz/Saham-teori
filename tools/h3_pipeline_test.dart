@@ -315,6 +315,11 @@ void main() {
       final d = p1.where((t) => t.category == 'harian').map((t) => t.fromEpoch).toList();
       expect(d.first < es[es.length ~/ 5], isTrue); // tersebar: awal dan akhir periode terwakili
       expect(d.last > es[es.length * 4 ~/ 5], isTrue);
+      final rem = planRemainingWeekend(es);
+      expect(rem.length, 38);
+      final used = p1.where((t) => t.category == 'akhir_pekan').map((t) => t.fromEpoch).toSet();
+      expect(rem.any((t) => used.contains(t.fromEpoch)), isFalse);
+      expect(rem.map((t) => t.fromEpoch).toSet().length, 38);
       expect(spreadIndices(175, 10), [8, 26, 43, 61, 78, 96, 113, 131, 148, 166]);
     });
   });

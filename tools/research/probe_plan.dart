@@ -42,3 +42,10 @@ List<ProbeTarget> planXauProbe(List<int> epochs, {int daily = 10, int weekend = 
   }
   return out;
 }
+
+/// H3.3.8: seluruh gap akhir pekan (200..250 slot) KECUALI lima yang sudah diprobe pada H3.3.7 (indeks spreadIndices(N, 5)). Urut kronologis.
+List<ProbeTarget> planRemainingWeekend(List<int> epochs, {int step = 900}) {
+  final w = gapRows(epochs, step: step).where((r) => gapCategory(r.slots) == 'akhir_pekan').toList();
+  final done = spreadIndices(w.length, 5).toSet();
+  return [for (var i = 0; i < w.length; i++) if (!done.contains(i)) ProbeTarget('akhir_pekan', i, w[i].from, w[i].to, w[i].slots)];
+}
