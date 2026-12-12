@@ -1,0 +1,41 @@
+name: H2.2 outcome IS saja (riset, sementara)
+# Hanya branch riset. Tanpa secrets, tanpa jaringan data, tanpa release/tag. Membaca research_data/ beku. OOS terkunci.
+on:
+  push:
+    branches: [research/h2-inventory]
+    paths:
+      - '.github/workflows/h2_outcome_is.yml'
+      - 'tools/h2_outcome_test.dart'
+permissions:
+  contents: read
+concurrency:
+  group: h2-outcome-is
+  cancel-in-progress: true
+jobs:
+  outcome-is:
+    if: github.ref == 'refs/heads/research/h2-inventory'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verifikasi SHA-256 data beku
+        run: |
+          cd research_data && sha256sum -c SHA256SUMS
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - name: H2.2 IS saja (OOS terkunci)
+        run: flutter test tools/h2_outcome_test.dart --reporter expanded
+      - name: Cetak laporan ke log
+        if: always()
+        run: |
+          echo '=====REPORT-BEGIN====='
+          cat h2_out4/report_IS.md 2>/dev/null || echo 'tidak ada laporan'
+          echo '=====REPORT-END====='
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: h2-outcome-is-out
+          path: h2_out4/
+          retention-days: 14
