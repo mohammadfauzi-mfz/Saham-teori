@@ -1,0 +1,53 @@
+name: H2.1.1 pascaproses inventaris (riset, sementara)
+# Hanya branch riset. Membaca artifact H2.1 (run 48905798394); TIDAK mengunduh data Deriv, TIDAK menghitung outcome. Tanpa secrets selain GITHUB_TOKEN bawaan (hanya baca).
+on:
+  push:
+    branches: [research/h2-inventory]
+    paths:
+      - '.github/workflows/h2_post.yml'
+      - 'tools/h2_post.dart'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: h2-post
+  cancel-in-progress: true
+jobs:
+  post:
+    if: github.ref == 'refs/heads/research/h2-inventory'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Sumber artifact H2.1 (run dan commit)
+        id: src
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/${{ github.repository }}/actions/runs/48905798394 --jq '.head_sha + " " + .conclusion + " " + .name' | tee src.txt
+          echo "sha=$(cut -d' ' -f1 src.txt)" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@v4
+        with:
+          name: h2-inventory-out
+          run-id: 48905798394
+          github-token: ${{ github.token }}
+          path: h2_in
+      - name: Pascaproses (read-only)
+        run: |
+          wc -l h2_in/events.csv
+          dart tools/h2_post.dart h2_in/events.csv h2_out2 "${{ steps.src.outputs.sha }}"
+      - name: Cetak laporan ke log
+        if: always()
+        run: |
+          echo '=====REPORT-BEGIN====='
+          cat h2_out2/report.md 2>/dev/null || echo 'tidak ada laporan'
+          echo '=====REPORT-END====='
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: h2-post-out
+          path: h2_out2/
+          retention-days: 14
