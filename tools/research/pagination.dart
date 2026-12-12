@@ -261,7 +261,6 @@ Future<MergeResult> fetchValidated(PageSource src,
   return m;
 }
 
-/// Kebijakan gap per instrumen. `approvedGapRanges` kosong sampai pengguna menyetujui daftar gap tertentu secara eksplisit.
+/// Kebijakan gap sinkron: hanya daftar yang disetujui pengguna secara eksplisit (kosong). Gap lain diklasifikasikan lewat probe sumber (gaps.dart).
 const List<List<int>> approvedGapRanges = <List<int>>[];
-GapPolicy gapPolicyFor(String code) =>
-    composeGapPolicies([approvedGaps(approvedGapRanges, 'disetujui_pengguna'), if (code != 'BTCUSD') fxClosureGaps]);
+GapPolicy gapPolicyFor(String code) => approvedGaps(approvedGapRanges, 'disetujui_pengguna');

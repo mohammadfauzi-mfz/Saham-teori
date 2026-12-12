@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'research/deriv_fetch.dart';
 import 'research/series_qa.dart';
-import 'research/pagination.dart';
+import 'research/series_prep.dart';
 import 'research/h3_events.dart';
 import 'research/h3_count_report.dart';
 
@@ -28,11 +28,11 @@ void main() {
     if (eMs > nowMs) fail('E berada di masa depan; belum boleh dihitung');
     final xs = <InstrCounts>[];
     for (final code in ['XAUUSD', 'BTCUSD']) {
-      final mr = await fetchCandlesValidated(derivSymbol(code), 900, gapPolicy: gapPolicyFor(code));
-      if (!mr.report.ok) fail('NO-GO: validasi pagination/kualitas $code gagal: ${mr.report.failures.take(10).join('; ')} | ${mr.report.summary()}');
-      final a = cutSeries(mr.candles, eMs: eMs, nowMs: nowMs, stepMs: _stepMs);
+      final ps = await prepareSeries(code, derivSymbol(code));
+      if (!ps.ok) fail('NO-GO: validasi pagination/gap/candle batas $code gagal: ${ps.failures.take(10).join('; ')} | ${ps.merge.report.summary()}');
+      final a = cutSeries(ps.candles, eMs: eMs, nowMs: nowMs, stepMs: _stepMs);
       if (!coversT0(a, _t0Ms, _stepMs)) fail('NO-GO: riwayat $code tidak mencakup T0 beserta warm-up 600 candle (pertama: ${a.isEmpty ? 'kosong' : a.first.t.toIso8601String()})');
-      final inv = buildSample(code, a, t0Ms: _t0Ms);
+      final inv = buildSample(code, a, t0Ms: _t0Ms, partialMs: ps.partialMs);
       xs.add(countSample(code, a, inv));
     }
     final report = renderCountReport(xs, eUtc: e.toIso8601String(), weekFromT0: week.round());

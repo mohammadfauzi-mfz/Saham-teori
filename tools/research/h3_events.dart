@@ -50,6 +50,7 @@ class H3Event {
   int touchIdx = -1;
   bool a1 = false, sensor = false, s1Filter = false, inPool = false, thin80 = false;
   String state = 'open'; // touched | open | invalid | expired
+  String? partial; // null | formasi | touch: candle parsial pada jendela konteks (tidak layak)
   H3Event(this.code, this.kind, this.bull, this.fromIdx, this.brkIdx, this.fromMs, this.brkMs, this.lo, this.hi, this.md);
   /// Kunci identitas lintas pengambilan = timestamp (bukan indeks).
   String get id => '$code|15m|${bull ? 'B' : 'S'}|$fromMs|$brkMs';
@@ -134,18 +135,22 @@ int weekOf(int ms) => (ms + 3 * 86400000) ~/ 604800000; // pekan UTC mulai Senin
 
 /// Urutan penyaringan: tersentuh -> bukan A1 -> tak tersensor -> bukan S1-filter -> penjarangan 80. Metadata tidak valid dikeluarkan.
 /// [a] harus sudah dipotong pada E dan tanpa candle berjalan.
-List<H3Event> buildSample(String code, List<Candle> a, {required int t0Ms, List<H3Event>? inventory}) {
+List<H3Event> buildSample(String code, List<Candle> a, {required int t0Ms, List<H3Event>? inventory, Set<int> partialMs = const {}}) {
   final inv = inventory ?? inventoryOb(code, a, t0Ms: t0Ms);
   final n = a.length;
+  final pIdx = [for (var i = 0; i < n; i++) if (partialMs.contains(a[i].t.millisecondsSinceEpoch)) i];
+  bool anyIn(int lo, int hi) => pIdx.any((i) => i >= lo && i <= hi);
   for (final e in inv) {
+    e.partial = anyIn(e.brkIdx - (h3Win - 1), e.brkIdx + 1) ? 'formasi' : null;
     scanTouch(a, e);
+    if (e.touched && e.partial == null && anyIn(e.touchIdx - 14, e.touchIdx + 1)) e.partial = 'touch';
     if (!e.touched) continue;
     e.sensor = e.touchIdx + h3Hor > n - 1;
     if (!e.sensor) {
       final o = a[e.touchIdx + 1].o;
       e.s1Filter = e.bull ? o < e.lo : o > e.hi;
     }
-    e.inPool = !e.a1 && !e.sensor && !e.s1Filter && e.md.valid;
+    e.inPool = !e.a1 && !e.sensor && !e.s1Filter && e.md.valid && e.partial == null;
   }
   final pool = inv.where((e) => e.inPool).toList();
   final thin = thinForward(pool, h3Gap);
@@ -204,7 +209,7 @@ List<H3Event> thinRandom(List<H3Event> xs, int seed, int gap) {
 
 /// Daftar event (CSV) untuk pembekuan: identitas timestamp + kategori/kovariat. TANPA outcome (tidak ada R/TP/SL/win/MFE/MAE).
 const h3EventsCsvHeader =
-    'id,code,fromMs,brkMs,touchMs,fromIdx,brkIdx,touchIdx,bull,kind,group,bodyAtr,bodyRatio,atrPrev,zoneAtr,preVol,sess,state,a1,sensor,s1Filter,inPool,thin80';
+    'id,code,fromMs,brkMs,touchMs,fromIdx,brkIdx,touchIdx,bull,kind,group,bodyAtr,bodyRatio,atrPrev,zoneAtr,preVol,sess,state,a1,sensor,s1Filter,inPool,thin80,partial';
 
 String eventsCsv(List<Candle> a, List<H3Event> inv) {
   final sb = StringBuffer('$h3EventsCsvHeader\n');
@@ -221,7 +226,7 @@ String eventsCsv(List<Candle> a, List<H3Event> inv) {
     final sess = h < 0 ? 'NA' : (h < 7 ? 'Asia' : (h < 13 ? 'Eropa' : (h < 21 ? 'AS' : 'Lain')));
     sb.writeln('${e.id},${e.code},${e.fromMs},${e.brkMs},$touchMs,${e.fromIdx},${e.brkIdx},${e.touchIdx},${e.bull ? 1 : 0},${e.kind},${h3Groups[e.md.group]},'
         '${e.md.bodyAtr},${e.md.bodyRatio},${e.md.atrPrev},${e.md.atrPrev > 0 ? (e.hi - e.lo) / e.md.atrPrev : 'NA'},${e.md.atrPrev > 0 && meanRange > 0 ? e.md.atrPrev / meanRange : 'NA'},'
-        '$sess,${e.state},${e.a1 ? 1 : 0},${e.sensor ? 1 : 0},${e.s1Filter ? 1 : 0},${e.inPool ? 1 : 0},${e.thin80 ? 1 : 0}');
+        '$sess,${e.state},${e.a1 ? 1 : 0},${e.sensor ? 1 : 0},${e.s1Filter ? 1 : 0},${e.inPool ? 1 : 0},${e.thin80 ? 1 : 0},${e.partial ?? ''}');
   }
   return sb.toString();
 }

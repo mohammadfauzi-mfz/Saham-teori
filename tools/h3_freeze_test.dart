@@ -8,6 +8,8 @@ import 'research/deriv_fetch.dart';
 import 'research/series_io.dart';
 import 'research/series_qa.dart';
 import 'research/pagination.dart';
+import 'research/series_prep.dart';
+import 'research/gaps.dart';
 import 'research/h3_events.dart';
 
 final _t0Ms = DateTime.utc(2026, 12, 14).millisecondsSinceEpoch;
@@ -22,6 +24,9 @@ const _scripts = [
   'tools/research/h3_count_report.dart',
   'tools/research/h3_outcome.dart',
   'tools/research/pagination.dart',
+  'tools/research/gaps.dart',
+  'tools/research/series_prep.dart',
+  'tools/research/deriv_client.dart',
   'tools/h3_count_test.dart',
   'tools/h3_freeze_test.dart',
   'tools/h3_outcome_test.dart',
@@ -44,10 +49,10 @@ void main() {
     final events = StringBuffer('$h3EventsCsvHeader\n');
     final problems = <String>[];
     for (final code in ['XAUUSD', 'BTCUSD']) {
-      final mr = await fetchCandlesValidated(derivSymbol(code), 900, gapPolicy: gapPolicyFor(code));
-      final rp = mr.report;
-      if (!rp.ok) problems.add('$code: validasi pagination gagal: ${rp.failures.take(10).join('; ')}');
-      final a = cutSeries(mr.candles, eMs: eMs, nowMs: nowMs, stepMs: _stepMs);
+      final ps = await prepareSeries(code, derivSymbol(code));
+      final rp = ps.merge.report;
+      if (!ps.ok) problems.add('$code: validasi pagination/gap/candle batas gagal: ${ps.failures.take(10).join('; ')}');
+      final a = cutSeries(ps.candles, eMs: eMs, nowMs: nowMs, stepMs: _stepMs);
       final q = seriesQuality(a, 900);
       if (!q.ok) problems.add('$code: kualitas data gagal (urutan tak naik ${q.nonMono}, OHLC rusak ${q.badOhlc})');
       if (!coversT0(a, _t0Ms, _stepMs)) problems.add('$code: riwayat tidak mencakup T0 + warm-up 600 candle');
@@ -62,6 +67,10 @@ void main() {
         'pagination': rp.summary(),
         'pagination_dikecualikan': [for (final x in rp.excluded) x.toString()],
         'pagination_beda_tepi': [for (final x in rp.edgeDiffs) '${x.epoch} tepi=${x.edge.show()} dipilih=${x.chosen.show()}'],
+        'gap_klasifikasi': [for (final v in ps.resolution.verdicts) v.show()],
+        'candle_batas': [for (final f in ps.boundaries) f.show()],
+        'candle_parsial_ms': ps.partialMs.toList()..sort(),
+        'toleransi_batas_detik': boundaryToleranceSec,
         'pagination_gap': [for (final g in rp.gaps) '${g.fromEpoch}->${g.toEpoch} slot=${g.slots} alasan=${g.reason ?? 'BELUM_TERJELASKAN'}'],
         'overlap': ov.summary(),
         'overlap_dikecualikan': [for (final e in ov.excluded.entries) '${e.key} ${e.value}'],
@@ -71,7 +80,7 @@ void main() {
       });
       if (problems.isNotEmpty) continue;
       files['${code}_15m.csv.gz'] = gzipText(candlesToCsv(a));
-      final inv = buildSample(code, a, t0Ms: _t0Ms);
+      final inv = buildSample(code, a, t0Ms: _t0Ms, partialMs: ps.partialMs);
       final csv = eventsCsv(a, inv).split('\n');
       for (final l in csv.skip(1)) {
         if (l.trim().isNotEmpty) events.writeln(l);

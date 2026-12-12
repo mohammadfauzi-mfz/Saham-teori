@@ -223,6 +223,9 @@ void main() {
         'tools/research/h3_events.dart',
         'tools/research/h3_count_report.dart',
         'tools/research/pagination.dart',
+        'tools/research/gaps.dart',
+        'tools/research/series_prep.dart',
+        'tools/research/deriv_client.dart',
       ]) {
         expect(re.hasMatch(File(f).readAsStringSync()), isFalse, reason: f);
       }

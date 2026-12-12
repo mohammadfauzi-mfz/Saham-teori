@@ -309,7 +309,7 @@ void main() {
   test('runner count/freeze memakai pagination tervalidasi, bukan fetch lama', () {
     for (final f in ['tools/h3_count_test.dart', 'tools/h3_freeze_test.dart']) {
       final s = File(f).readAsStringSync();
-      expect(s.contains('fetchCandlesValidated'), isTrue, reason: f);
+      expect(s.contains('prepareSeries'), isTrue, reason: f);
       expect(s.contains('fetchCandlePages'), isFalse, reason: f);
     }
   });
