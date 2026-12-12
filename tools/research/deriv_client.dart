@@ -10,10 +10,11 @@ class DerivClient {
   final pend = <int, Completer<Map>>{};
   var rid = 0;
   final int pauseMs;
-  DerivClient({this.pauseMs = 1000});
+  final String url;
+  DerivClient({this.pauseMs = 1000, this.url = derivClientUrl});
 
   Future<void> open() async {
-    ws = await WebSocket.connect(derivClientUrl).timeout(const Duration(seconds: 20));
+    ws = await WebSocket.connect(url).timeout(const Duration(seconds: 20));
     void failAll(Object e) {
       for (final c in pend.values) {
         if (!c.isCompleted) c.completeError(e);
