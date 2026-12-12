@@ -1,0 +1,51 @@
+name: H3 pengambilan final + freeze (hanya dipicu trigger-file; perlu persetujuan)
+# Hanya branch riset. Dipicu HANYA oleh push research/triggers/H3_FREEZE.trigger (isi: APPROVED_BY_USER=yes dan E=...).
+# contents: write hanya di sini, hanya untuk mengomit folder BARU research_data_h3/. Tanpa outcome.
+on:
+  push:
+    branches: [research/h2-inventory]
+    paths:
+      - 'research/triggers/H3_FREEZE.trigger'
+permissions:
+  contents: write
+concurrency:
+  group: h3-freeze
+  cancel-in-progress: false
+jobs:
+  freeze:
+    if: github.ref == 'refs/heads/research/h2-inventory'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Guard persetujuan
+        id: g
+        run: |
+          f=research/triggers/H3_FREEZE.trigger
+          if [ ! -f "$f" ]; then echo 'trigger-file tidak ada; lewati'; echo 'run=false' >> "$GITHUB_OUTPUT"; exit 0; fi
+          grep -qx 'APPROVED_BY_USER=yes' "$f" || { echo 'persetujuan tidak ada'; exit 1; }
+          e=$(grep '^E=' "$f" | head -1 | cut -d= -f2)
+          test -n "$e" || { echo 'E kosong'; exit 1; }
+          test ! -e research_data_h3 || { echo 'research_data_h3 sudah ada; tidak boleh menimpa'; exit 1; }
+          echo "run=true" >> "$GITHUB_OUTPUT"
+          echo "e=$e" >> "$GITHUB_OUTPUT"
+      - if: steps.g.outputs.run == 'true'
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - if: steps.g.outputs.run == 'true'
+        run: flutter pub get
+      - name: Ambil, verifikasi, bekukan (gagal = tidak ada yang dikomit)
+        if: steps.g.outputs.run == 'true'
+        env:
+          H3_E_UTC: ${{ steps.g.outputs.e }}
+        run: flutter test tools/h3_freeze_test.dart --reporter expanded
+      - name: Komit data beku (folder baru)
+        if: steps.g.outputs.run == 'true'
+        run: |
+          cd research_data_h3 && sha256sum -c SHA256SUMS && cd ..
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add research_data_h3
+          git commit -m 'H3: data beku final (research_data_h3/) - dibuat CI, tanpa outcome'
+          git push origin HEAD:research/h2-inventory
