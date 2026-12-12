@@ -1,0 +1,28 @@
+name: H3.3 uji kelayakan data Deriv (hanya trigger-file; perlu persetujuan)
+# Hanya branch riset. contents: read; tanpa artifact; tanpa event/outcome; tanpa simpan candle.
+on:
+  push:
+    branches: [research/h2-inventory]
+    paths:
+      - 'research/triggers/H3_FEAS.trigger'
+permissions:
+  contents: read
+concurrency:
+  group: h3-feas
+  cancel-in-progress: false
+jobs:
+  feas:
+    if: github.ref == 'refs/heads/research/h2-inventory'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Guard persetujuan
+        run: grep -qx 'APPROVED_BY_USER=yes' research/triggers/H3_FEAS.trigger
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings tools/h3_feas_test.dart
+      - name: Uji kelayakan
+        run: flutter test tools/h3_feas_test.dart --reporter expanded
