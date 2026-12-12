@@ -1,0 +1,28 @@
+name: H3.3.12 preflight API nyata fetchTicksComplete (hanya trigger-file; perlu persetujuan)
+# Hanya branch riset. contents: read; tanpa artifact; tanpa event/outcome; tanpa simpan data. hanya baca; sekitar 200 permintaan.
+on:
+  push:
+    branches: [research/h2-inventory]
+    paths:
+      - 'research/triggers/H3_LIVEPREFLIGHT.trigger'
+permissions:
+  contents: read
+concurrency:
+  group: h3-livepreflight
+  cancel-in-progress: false
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/research/h2-inventory'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Guard persetujuan
+        run: grep -qx 'APPROVED_BY_USER=yes' research/triggers/H3_LIVEPREFLIGHT.trigger
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - run: flutter analyze --no-fatal-infos --no-fatal-warnings tools/h3_livepreflight_test.dart
+      - name: Probe tick
+        run: flutter test tools/h3_livepreflight_test.dart --reporter expanded
