@@ -4,6 +4,7 @@ import 'deriv_client.dart';
 import 'pagination.dart';
 import 'gaps.dart';
 import 'coverage.dart';
+import 'tick_fetch.dart';
 
 class PreparedSeries {
   final List<Candle> candles; // seri kanonik apa adanya (candle parsial tidak diubah/dihapus)
@@ -50,11 +51,16 @@ Future<PreparedSeries> prepareSeries(String code, String sym, {int step = 900, i
     final fails = <String>[...effectiveFailures(m, res)];
     // candle batas: tick pada bucket masing-masing; galat/bukti kosong menggagalkan validasi (tidak ditelan)
     final bv = await verifyBoundaries(boundaryTargets(m.report.gaps), (bucket) async {
-      final j = await c.req({'ticks_history': sym, 'start': bucket, 'end': bucket + step - 1, 'count': 5000, 'style': 'ticks'});
-      final h = j['history'];
-      if (h is! Map || h['times'] is! List) return null;
-      return [for (final e in (h['times'] as List)) (e as num).toInt()];
-    }, step: step);
+      final r = await fetchTicksComplete((s, e, n) async {
+        final j = await c.req({'ticks_history': sym, 'start': s, 'end': e, 'count': n, 'style': 'ticks'});
+        final h = j['history'];
+        if (h is! Map || h['times'] is! List || h['prices'] is! List) return null;
+        return TickPage([for (final x in (h['times'] as List)) (x as num).toInt()], [for (final x in (h['prices'] as List)) (x as num).toDouble()]);
+      }, start: bucket, end: bucket + step - 1);
+      if (r.ok) return [for (final k in r.ticks) k.t];
+      if (r.empty) return <int>[];
+      throw TickFetchFailure(r.status, r.detail ?? '');
+    }, step: step, proven: true);
     fails.addAll(bv.failures);
     final findings = bv.findings;
     CoverageReport? cov;

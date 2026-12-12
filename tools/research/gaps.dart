@@ -167,6 +167,14 @@ class TickProbeOutcome {
   bool get technicalFailure => status == tickNetworkError || status == tickTimeout || status == tickApiLimit || status == tickIncomplete;
 }
 
+/// Dilempar oleh sumber tick yang sudah melakukan pagination/pemeriksaan cakupan (tick_fetch.dart) saat cakupan tidak terbukti atau permintaan gagal.
+class TickFetchFailure implements Exception {
+  final String status, detail;
+  const TickFetchFailure(this.status, this.detail);
+  @override
+  String toString() => '$status: $detail';
+}
+
 /// Klasifikasi galat permintaan menjadi status teknis eksplisit.
 String classifyRequestError(Object e) {
   final s = '$e'.toLowerCase();
@@ -176,15 +184,20 @@ String classifyRequestError(Object e) {
 }
 
 /// [fetch] mengembalikan epoch tick mentah dari `history.times`; null bila respons tidak memuat `history.times` (tidak lengkap); melempar bila permintaan gagal.
-Future<TickProbeOutcome> probeTicks(Future<List<int>?> Function() fetch, {required int bucket, int step = 900, int cap = 5000}) async {
+/// [serverLimit]: batas tick per respons server (teramati 2000, H3.3.11); respons sebanyak itu tanpa pagination TIDAK dianggap lengkap.
+/// [proven]=true hanya bila sumber sudah membuktikan cakupan (fetchTicksComplete); pemeriksaan batas jumlah dilewati.
+Future<TickProbeOutcome> probeTicks(Future<List<int>?> Function() fetch, {required int bucket, int step = 900, int cap = 5000, int serverLimit = 2000, bool proven = false}) async {
   List<int>? raw;
   try {
     raw = await fetch();
+  } on TickFetchFailure catch (f) {
+    return TickProbeOutcome(f.status, detail: f.detail);
   } catch (e) {
     return TickProbeOutcome(classifyRequestError(e), detail: '$e');
   }
   if (raw == null) return const TickProbeOutcome(tickIncomplete, detail: 'respons tanpa history.times');
-  if (raw.length >= cap) return TickProbeOutcome(tickIncomplete, count: raw.length, detail: 'jumlah tick mencapai batas permintaan $cap');
+  final lim = cap < serverLimit ? cap : serverLimit;
+  if (!proven && raw.length >= lim) return TickProbeOutcome(tickIncomplete, count: raw.length, detail: 'jumlah tick mencapai batas respons $lim tanpa pembuktian cakupan');
   final inB = [for (final t in raw) if (t >= bucket && t < bucket + step) t]..sort();
   if (inB.isEmpty) return TickProbeOutcome(tickEmpty, detail: 'tick_mentah=${raw.length} dalam_bucket=0');
   return TickProbeOutcome(tickOk, first: inB.first, last: inB.last, count: inB.length);
@@ -199,12 +212,12 @@ class BoundaryVerification {
 
 /// Memeriksa setiap candle batas. Aturan: ACCEPTED = dapat dipakai; PARTIAL = memblokir eligibility event; UNVERIFIED (bukti kosong) = gagal validasi;
 /// galat/timeout/batas API/respons tidak lengkap = gagal validasi dengan alasan teknis eksplisit. Tidak ada galat yang ditelan.
-Future<BoundaryVerification> verifyBoundaries(List<MapEntry<int, String>> targets, Future<List<int>?> Function(int bucket) tickSource, {int step = 900}) async {
+Future<BoundaryVerification> verifyBoundaries(List<MapEntry<int, String>> targets, Future<List<int>?> Function(int bucket) tickSource, {int step = 900, bool proven = false}) async {
   final fs = <BoundaryFinding>[];
   final fails = <String>[];
   for (final t in targets) {
     final bucket = t.key;
-    final o = await probeTicks(() => tickSource(bucket), bucket: bucket, step: step);
+    final o = await probeTicks(() => tickSource(bucket), bucket: bucket, step: step, proven: proven);
     if (o.status == tickOk) {
       final f = classifyBoundary(bucketStart: bucket, side: t.value, firstTick: o.first, lastTick: o.last, step: step);
       fs.add(BoundaryFinding(f.epoch, f.side, f.status, f.firstTick, f.lastTick, f.offsetSec, probe: o.status));
