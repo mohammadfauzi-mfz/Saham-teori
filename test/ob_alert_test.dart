@@ -10,6 +10,8 @@ import 'package:saham_teori/ob_strength.dart';
 import 'package:saham_teori/smc.dart';
 
 final _t0 = DateTime.utc(2026, 1, 5);
+// candle terakhir TF OB (idx 119) dibuka 05:45 UTC 6 Jan, close 06:00; entry mulai 06:00, candle tindak lanjut (idx 7) close 06:40
+final _entryClose = _t0.add(const Duration(minutes: 15 * 120 + 40));
 const _code = 'XAUUSD', _iv = '15m';
 
 Candle cd(int i, double o, double h, double l, double c) => Candle(_t0.add(Duration(minutes: 15 * i)), o, h, l, c, 0);
@@ -48,7 +50,7 @@ List<Candle> entryConfirmed() {
     [2664.4, 2667.6, 2664.2, 2667.4],
     [2667.4, 2668.4, 2666.6, 2668.0],
   ];
-  final t = fixture()[101].t.add(const Duration(hours: 1));
+  final t = fixture()[119].t.add(const Duration(minutes: 15)); // sesudah candle terakhir TF OB close; 8 candle 5m, close terakhir +40 menit
   return [for (var i = 0; i < r.length; i++) Candle(t.add(Duration(minutes: 5 * i)), r[i][0], r[i][1], r[i][2], r[i][3], 0)];
 }
 
@@ -82,7 +84,7 @@ void main() {
     z = zone();
     entry = [];
     entryBr = [];
-    now = DateTime.utc(2026, 3, 1).millisecondsSinceEpoch;
+    now = _entryClose.add(const Duration(minutes: 10)).millisecondsSinceEpoch; // 10 menit sesudah candle tindak lanjut close (06:50)
     ObAlert.prefs = defPrefs;
     ObAlert.sender = (id, t, b, h) async => sent.add(Sent(id, t, b, h));
     ObAlert.analyze = (c, i, dd) => smcOf(z, mainBreak());
@@ -345,6 +347,105 @@ void main() {
         expect(v, greaterThanOrEqualTo(1000000000));
         expect(v, lessThan(1900000000));
       }
+    });
+  });
+
+  group('S1: kesegaran dan validitas C (alur)', () {
+    Future<String> seedB() async {
+      final id = obId(_code, _iv, d, z)!;
+      SharedPreferences.setMockInitialValues({
+        ObAlert.stateKey: jsonEncode({id: {'s': 'B', 't': now, 'hi': true}})
+      });
+      return id;
+    }
+
+    int cCount() => sent.where((x) => x.title.contains('CONFIRMED')).length;
+
+    test('konfirmasi lebih dari 45 menit: C tidak dikirim, stage tetap B; tepat 45 menit: terkirim sekali, tanpa duplikat', () async {
+      final id = await seedB();
+      entry = entryConfirmed();
+      entryBr = [entryBreak()];
+      now = _entryClose.add(const Duration(minutes: 46)).millisecondsSinceEpoch;
+      await ObAlert.check(_code, _iv, d);
+      expect(sent, isEmpty);
+      expect((await ObAlert.stages())[id], 'B');
+      now = _entryClose.add(const Duration(minutes: 45)).millisecondsSinceEpoch;
+      await ObAlert.check(_code, _iv, d);
+      await ObAlert.check(_code, _iv, d);
+      await ObAlert.check(_code, _iv, d);
+      expect(cCount(), 1);
+      expect(sent.length, 1);
+      expect((await ObAlert.stages())[id], 'C');
+    });
+
+    test('OB gugur setelah follow-through (sebelum notifikasi): C dibatalkan', () async {
+      final id = await seedB();
+      entry = [...entryConfirmed(), Candle(entryConfirmed().last.t.add(const Duration(minutes: 5)), 2668.0, 2668.1, 2659.0, 2660.0, 0)];
+      entryBr = [entryBreak()];
+      await ObAlert.check(_code, _iv, d);
+      expect(sent, isEmpty);
+      expect((await ObAlert.stages())[id], 'B');
+    });
+
+    test('candle penembus yang belum close tidak membatalkan C', () async {
+      await seedB();
+      entry = [...entryConfirmed(), Candle(entryConfirmed().last.t.add(const Duration(minutes: 5)), 2668.0, 2668.1, 2659.0, 2660.0, 0)];
+      entryBr = [entryBreak()];
+      now = _entryClose.add(const Duration(minutes: 2)).millisecondsSinceEpoch; // candle idx 8 baru close +5 menit
+      await ObAlert.check(_code, _iv, d);
+      expect(cCount(), 1);
+    });
+
+    test('urutan A -> B -> C tetap, konfirmasi basi tidak melompati tahap', () async {
+      entry = entryConfirmed();
+      entryBr = [entryBreak()];
+      await ObAlert.check(_code, _iv, d);
+      await ObAlert.check(_code, _iv, d);
+      await ObAlert.check(_code, _iv, d);
+      await ObAlert.check(_code, _iv, d);
+      expect([for (final x in sent) x.title.contains('KUAT') ? 'A' : (x.title.contains('SETUP') ? 'B' : 'C')], ['A', 'B', 'C']);
+    });
+  });
+
+  group('S2: OB partial tidak melanjutkan B/C (alur)', () {
+    test('stage A + OB partial: tidak ada B', () async {
+      final id = obId(_code, _iv, d, z)!;
+      SharedPreferences.setMockInitialValues({
+        ObAlert.stateKey: jsonEncode({id: {'s': 'A', 't': now, 'hi': true}})
+      });
+      z.status = ZStatus.partial;
+      await ObAlert.check(_code, _iv, d);
+      await ObAlert.check(_code, _iv, d);
+      expect(sent, isEmpty);
+      expect((await ObAlert.stages())[id], 'A');
+    });
+
+    test('stage B + OB partial + konfirmasi valid dan segar: tidak ada C', () async {
+      final id = obId(_code, _iv, d, z)!;
+      SharedPreferences.setMockInitialValues({
+        ObAlert.stateKey: jsonEncode({id: {'s': 'B', 't': now, 'hi': true}})
+      });
+      z.status = ZStatus.partial;
+      entry = entryConfirmed();
+      entryBr = [entryBreak()];
+      await ObAlert.check(_code, _iv, d);
+      expect(sent, isEmpty);
+      expect((await ObAlert.stages())[id], 'B');
+    });
+
+    test('OB touched pada stage B tetap bisa C; OB fresh tetap A -> B -> C', () async {
+      final id = obId(_code, _iv, d, z)!;
+      SharedPreferences.setMockInitialValues({
+        ObAlert.stateKey: jsonEncode({id: {'s': 'B', 't': now, 'hi': true}})
+      });
+      z.status = ZStatus.touched;
+      z.firstTouchIdx = 119;
+      entry = entryConfirmed();
+      entryBr = [entryBreak()];
+      await ObAlert.check(_code, _iv, d);
+      expect(sent.length, 1);
+      expect(sent.first.title.contains('CONFIRMED'), isTrue);
+      expect((await ObAlert.stages())[id], 'C');
     });
   });
 
@@ -669,7 +770,7 @@ void main() {
     test('OB yang sudah disentuh tetapi sentuhan pertamanya di dalam jendela tetap dievaluasi', () async {
       await seedB();
       z.status = ZStatus.touched;
-      z.firstTouchIdx = 104; // akhir candle ini = awal jendela entry
+      z.firstTouchIdx = 119; // akhir candle ini = awal jendela entry
       ObAlert.entryFetch = (c, i) async => entryConfirmed();
       ObAlert.entryBreaks = (c, e) => [entryBreak()];
       await ObAlert.check(_code, _iv, d);

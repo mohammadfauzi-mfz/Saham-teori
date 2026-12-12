@@ -20,6 +20,7 @@ class ObConfig {
   static double gateTolAtr = 0.1; // toleransi G2 (DB) dan G3 dalam ATR
 
   // ENTRY CONFIRMED
+  static int confirmMaxAgeMinutes = 45; // konfirmasi (dari close candle tindak lanjut) lebih tua dari ini tidak dikirim sebagai C
   static int confirmMaxCandles = 24; // kedaluwarsa: candle TF entry sejak sentuhan zona
   static int momentumCandles = 3; // jumlah candle sesudah break yang dinilai untuk faktor momentum
 

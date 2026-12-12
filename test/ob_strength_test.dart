@@ -154,6 +154,32 @@ void main() {
     });
   });
 
+  group('S2: stillHigh selaras dengan kategori HIGH (hanya fresh/touched)', () {
+    test('partial: statusOk=false, bukan HIGH, dan stillHigh=false walau skor tinggi', () {
+      final s = scoreOb(bullFixture(), bullZone(st: ZStatus.partial), brk(), htf: ObHtf.with_);
+      expect(s.statusOk, isFalse);
+      expect(s.category, isNot('HIGH'));
+      expect(s.score, greaterThanOrEqualTo(ObConfig.highExit)); // skor memadai, yang menahan hanya status
+      expect(s.momentumOk, isTrue);
+      expect(stillHigh(s), isFalse);
+    });
+
+    test('fresh dan touched: statusOk=true dan tetap bisa HIGH/stillHigh', () {
+      for (final st in [ZStatus.fresh, ZStatus.touched]) {
+        final s = scoreOb(bullFixture(), bullZone(st: st), brk(), htf: ObHtf.with_);
+        expect(s.statusOk, isTrue, reason: st.name);
+        expect(stillHigh(s), isTrue, reason: st.name);
+      }
+      expect(scoreOb(bullFixture(), bullZone(), brk(), htf: ObHtf.with_).category, 'HIGH');
+    });
+
+    test('status tak aktif (invalidated/expired/filled): statusOk=false', () {
+      for (final st in [ZStatus.invalidated, ZStatus.expired, ZStatus.filled]) {
+        expect(scoreOb(bullFixture(), bullZone(st: st), brk(), htf: ObHtf.with_).statusOk, isFalse, reason: st.name);
+      }
+    });
+  });
+
   group('Fibonacci tidak menambah skor sebelum konvensi diverifikasi', () {
     ObFibInfo fib({bool fin = true, double ov = 1.0, ObFibResult r = ObFibResult.related}) =>
         ObFibInfo(r, null, true, true, true, true, ov, fin, 10, '');

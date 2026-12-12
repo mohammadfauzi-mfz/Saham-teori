@@ -30,8 +30,10 @@ class ObScore {
   final bool htfAgainst;
   /// Momentum tersedia DAN memenuhi minimum (ObConfig.momentumMinEarned). Syarat wajib HIGH.
   final bool momentumOk;
+  /// Status zona boleh mempertahankan/melanjutkan HIGH: hanya fresh atau touched (partial tidak).
+  final bool statusOk;
   final List<ObFactor> factors;
-  const ObScore(this.score, this.coverage, this.category, this.active, this.htfAgainst, this.momentumOk, this.factors);
+  const ObScore(this.score, this.coverage, this.category, this.active, this.htfAgainst, this.momentumOk, this.statusOk, this.factors);
   List<ObFactor> get supporting => [for (final f in factors) if (f.met) f];
   List<ObFactor> get unmet => [for (final f in factors) if (!f.met) f];
   String get label => 'OB STRENGTH SCORE ${score.round()}/100 ($category, data ${coverage.round()}%)';
@@ -161,21 +163,22 @@ ObScore scoreOb(List<Candle> d, SmcZone z, SmcBreak? b, {ObHtf htf = ObHtf.unava
   final against = htf == ObHtf.against;
   final mom = fs.firstWhere((f) => f.name == 'Momentum');
   final momOk = mom.counted && mom.earned >= ObConfig.momentumMinEarned;
+  final statusOk = z.status == ZStatus.fresh || z.status == ZStatus.touched;
   var cat = 'LOW';
   if (active) {
     // HIGH butuh momentum tersedia dan memadai; selain itu diturunkan ke MEDIUM (bila skor cukup)
-    if (score >= ObConfig.highMin && cov >= ObConfig.minCoverage && !against && momOk && (z.status == ZStatus.fresh || z.status == ZStatus.touched)) {
+    if (score >= ObConfig.highMin && cov >= ObConfig.minCoverage && !against && momOk && statusOk) {
       cat = 'HIGH';
     } else if (score >= ObConfig.mediumMin) {
       cat = 'MEDIUM';
     }
   }
-  return ObScore(score, cov, cat, active, against, momOk, fs);
+  return ObScore(score, cov, cat, active, against, momOk, statusOk, fs);
 }
 
 /// Hysteresis: OB yang sebelumnya HIGH tetap dianggap HIGH selama skor >= highExit dan syarat lain tetap terpenuhi.
 bool stillHigh(ObScore s) =>
-    s.active && !s.htfAgainst && s.momentumOk && s.coverage >= ObConfig.minCoverage && s.score >= ObConfig.highExit;
+    s.active && s.statusOk && !s.htfAgainst && s.momentumOk && s.coverage >= ObConfig.minCoverage && s.score >= ObConfig.highExit;
 
 ObFactor _momentum(List<Candle> d, SmcZone z, SmcBreak? b) {
   const nm = 'Momentum';

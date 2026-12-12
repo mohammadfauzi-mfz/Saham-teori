@@ -152,7 +152,8 @@ class ObAlert {
               since: d[z.brk].t.add(ivDur(iv)),
               obValid: z.status != ZStatus.invalidated && z.status != ZStatus.expired,
               candleDur: ivDur(lv),
-              now: DateTime.fromMillisecondsSinceEpoch(nowMs()));
+              now: DateTime.fromMillisecondsSinceEpoch(nowMs()),
+              maxAge: Duration(minutes: ObConfig.confirmMaxAgeMinutes));
         } catch (_) {
           cf = const ObConfirm(ObConfirmState.noData, 'galat evaluasi');
         }

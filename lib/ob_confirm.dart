@@ -9,7 +9,7 @@ import 'smc.dart';
 /// 3. satu candle tindak lanjut (close) yang seluruh badan+sumbunya bertahan di luar zona dan close-nya melewati level break.
 /// OB gugur (close menembus sisi jauh) membatalkan. Kedaluwarsa = ObConfig.confirmMaxCandles candle entry sejak sentuhan.
 /// Fungsi murni: tanpa jaringan, tidak mengubah data SMC.
-enum ObConfirmState { noData, waiting, touched, structure, failed, invalid, expired, confirmed }
+enum ObConfirmState { noData, waiting, touched, structure, failed, invalid, expired, stale, confirmed }
 
 class ObConfirm {
   final ObConfirmState state;
@@ -22,6 +22,9 @@ class ObConfirm {
 /// [entry] candle TF entry (urut waktu). [breaks] = allBreaks hasil analisis SMC pada [entry] (indeks pada [entry]).
 /// [since] = saat OB terbentuk (candle entry yang dibuka sebelum ini tidak dihitung). [obValid] = OB belum invalidated/expired di TF OB.
 /// Bila [candleDur] dan [now] diberikan, candle yang belum close (waktu buka + durasi > now) dibuang sebagai pengaman tambahan.
+/// [maxAge] (butuh [candleDur] dan [now]): konfirmasi lebih tua dari ini (dihitung dari WAKTU CLOSE candle tindak lanjut = buka + durasi)
+/// tidak dikirim (stale). Null = tanpa batas kesegaran. Dari semua kandidat MSS yang memenuhi syarat dipilih yang PALING BARU.
+/// OB harus tetap sah sampai candle entry close terakhir: close menembus sisi jauh di mana pun (juga sesudah tindak lanjut) = invalid.
 ObConfirm evalObConfirm(List<Candle> entry, List<SmcBreak> breaks,
     {required bool bull,
     required double zLo,
@@ -29,7 +32,8 @@ ObConfirm evalObConfirm(List<Candle> entry, List<SmcBreak> breaks,
     required DateTime since,
     bool obValid = true,
     Duration? candleDur,
-    DateTime? now}) {
+    DateTime? now,
+    Duration? maxAge}) {
   if (!obValid) return const ObConfirm(ObConfirmState.invalid, 'OB tidak sah');
   var n = entry.length;
   if (candleDur != null && now != null) {
@@ -82,6 +86,8 @@ ObConfirm evalObConfirm(List<Candle> entry, List<SmcBreak> breaks,
   }
 
   var res = ObConfirm(ObConfirmState.touched, 'zona tersentuh', touchIdx: touch);
+  SmcBreak? best; // kandidat valid paling baru (tindak lanjut bertahan, dalam batas kedaluwarsa)
+  var expiredSeen = false;
   for (final b in cand) {
     final f = b.to + 1; // candle tindak lanjut
     if (f >= n) {
@@ -96,11 +102,28 @@ ObConfirm evalObConfirm(List<Candle> entry, List<SmcBreak> breaks,
       continue;
     }
     if (f - touch > ObConfig.confirmMaxCandles) {
-      return ObConfirm(ObConfirmState.expired, 'konfirmasi melewati batas ${ObConfig.confirmMaxCandles} candle sejak sentuhan', touchIdx: touch, breakIdx: b.to);
+      expiredSeen = true;
+      continue;
     }
-    return ObConfirm(ObConfirmState.confirmed, 'MSS + tindak lanjut', touchIdx: touch, breakIdx: b.to, confirmIdx: f);
+    if (best == null || b.to > best.to) best = b;
   }
-  return res;
+  if (best == null) {
+    if (expiredSeen) {
+      return ObConfirm(ObConfirmState.expired, 'konfirmasi melewati batas ${ObConfig.confirmMaxCandles} candle sejak sentuhan', touchIdx: touch);
+    }
+    return res;
+  }
+  final f = best.to + 1;
+  // OB harus sah sampai candle close terakhir (juga sesudah tindak lanjut)
+  if (dead < n) return ObConfirm(ObConfirmState.invalid, 'OB gugur setelah konfirmasi', touchIdx: touch, breakIdx: best.to);
+  // kesegaran: umur dihitung dari WAKTU CLOSE candle tindak lanjut (buka + durasi), bukan waktu bukanya
+  if (maxAge != null && candleDur != null && now != null) {
+    final closeAt = entry[f].t.add(candleDur);
+    if (now.difference(closeAt) > maxAge) {
+      return ObConfirm(ObConfirmState.stale, 'konfirmasi lebih tua dari batas kesegaran', touchIdx: touch, breakIdx: best.to, confirmIdx: f);
+    }
+  }
+  return ObConfirm(ObConfirmState.confirmed, 'MSS + tindak lanjut', touchIdx: touch, breakIdx: best.to, confirmIdx: f);
 }
 
 /// Apakah jendela entry [e] (hasil pemotongan ke N candle terakhir) pasti memuat sentuhan pertama zona? Dengan begitu hasil
