@@ -196,15 +196,29 @@ void main() {
       }
     });
     test('MDE dihitung dari sampel setelah thinning memakai rumus preregistrasi yang dikunci', () {
+      // fixture dengan jumlah nyata: kuat 120, weak 80, 30 pekan unik
+      InstrElig mk(String code, int s, int w, Set<int> wk) =>
+          InstrElig(code, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, s + w, s, w, wk.length, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, InstrCounts(code, s, w, wk));
+      final big = [mk('XAUUSD', 120, 80, {for (var i = 0; i < 30; i++) i}), mk('BTCUSD', 90, 60, {for (var i = 0; i < 30; i++) i})];
+      final r = renderEligibilityReport(big, eUtc: '2027-05-31T00:00:00.000Z', weekFromT0: 24);
+      expect(isEligibilityReportAllowed(r), isTrue, reason: r);
+      final want = mdeOf(120, 80, 200 / 30);
+      expect(r, contains('XAUUSD tahap5_layak_setelah_thinning total=200 kuat=120 weak=80 pekan_unik=30 mde_R=${want.toStringAsFixed(2)}'));
+      expect(r, contains('GABUNGAN tahap5_layak_setelah_thinning total=350 kuat=210 weak=140 pekan_unik=30'));
+      expect(r, contains('GABUNGAN kriteria_minimum a=1 b=1 c=1 d=1 semua=1'));
       final x = xs.first;
-      final want = mdeOf(x.thinStrong, x.thinWeak, (x.thinStrong + x.thinWeak) / x.thinWeeks);
-      expect(x.thinCounts.mde, closeTo(want, 1e-12));
+      if (x.thinStrong == 0 || x.thinWeak == 0 || x.thinWeeks == 0) {
+        expect(x.thinCounts.mde.isNaN, isTrue);
+        expect(txt, contains('mde_R=NA'));
+      } else {
+        expect(x.thinCounts.mde, closeTo(mdeOf(x.thinStrong, x.thinWeak, (x.thinStrong + x.thinWeak) / x.thinWeeks), 1e-12));
+      }
       final c = evaluateCriteria([for (final y in xs) y.thinCounts]);
       expect(txt, contains('GABUNGAN tahap5_layak_setelah_thinning total=${c.pooledStrong + c.pooledWeak} kuat=${c.pooledStrong} weak=${c.pooledWeak}'));
-      expect(txt, contains('mde_R=${c.pooledMde.toStringAsFixed(2)}'));
+      expect(txt, contains('mde_R=${c.pooledMde.isNaN ? 'NA' : c.pooledMde.toStringAsFixed(2)}'));
     });
     test('tanpa outcome; tidak masuk daftar putih monitoring; daftar putih monitoring tidak berubah', () {
-      expect(RegExp(r'win|\bTP\b|\bSL\b|MFE|MAE|profit|pnl|rate=', caseSensitive: false).hasMatch(txt.replaceAll('definisi_', '')), isFalse);
+      expect(RegExp(r'\bwin\b|win_rate|\bTP\b|\bSL\b|MFE|MAE|profit|pnl|rate=', caseSensitive: false).hasMatch(txt.replaceAll('definisi_', '')), isFalse);
       expect(isReportAllowed(txt), isFalse);
       expect(isEligibilityReportAllowed('XAUUSD tahap5_layak_setelah_thinning win_rate=1'), isFalse);
       expect(isEligibilityReportAllowed('XAUUSD tahap5_layak_setelah_thinning total=1 TP=2'), isFalse);

@@ -56,7 +56,7 @@ const _defs = [
   'definisi_raw: semua event terdeteksi pada inventaris OB dengan break pada atau setelah T0 sebelum filter apa pun',
   'definisi_dikecualikan: event dengan candle PARTIAL_BOUNDARY_CANDLE pada jendela SMC (break-599..break+1) atau jendela touch (touch-14..touch+1)',
   'definisi_layak_sebelum_thinning: raw dikurangi dikecualikan lalu filter standar tersentuh bukan A1 tidak tersensor bukan S1 metadata valid',
-  'definisi_layak_setelah_thinning: sampel setelah penjarangan 80 yang menjadi dasar MDE dan kriteria minimum; tahap 4 dan 5 tidak dicampur',
+  'definisi_layak_setelah_thinning: sampel setelah penjarangan 80 yang menjadi dasar MDE dan kriteria minimum, tahap 4 dan 5 tidak dicampur',
 ];
 
 String renderEligibilityReport(List<InstrElig> xs, {required String eUtc, required int weekFromT0}) {
