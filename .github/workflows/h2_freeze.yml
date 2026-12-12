@@ -1,0 +1,58 @@
+name: H2.1.2 pembekuan data (riset, sekali jalan)
+# Hanya branch riset. Mengunduh data publik Deriv SATU KALI, menulis research_data/ + SHA256SUMS + manifest.json, lalu mengomitnya ke branch riset
+# (contents: write hanya di workflow ini). TANPA secrets selain GITHUB_TOKEN bawaan, tanpa APK/release/tag, tanpa outcome.
+on:
+  push:
+    branches: [research/h2-inventory]
+    paths:
+      - '.github/workflows/h2_freeze.yml'
+      - 'tools/h2_freeze_test.dart'
+permissions:
+  contents: write
+concurrency:
+  group: h2-freeze
+  cancel-in-progress: false
+jobs:
+  freeze:
+    if: github.ref == 'refs/heads/research/h2-inventory'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - name: Bekukan data Deriv (gagal = tidak ada yang dikomit)
+        run: |
+          test ! -e research_data/manifest.json || { echo 'research_data sudah beku; tidak diunduh ulang'; exit 1; }
+          flutter test tools/h2_freeze_test.dart --reporter expanded
+      - name: SHA-256 dan manifest
+        run: |
+          cd research_data
+          sha256sum *.csv.gz > SHA256SUMS
+          python3 - <<'PY'
+          import gzip, json, hashlib, glob
+          meta = json.load(open('freeze_meta.json'))
+          out = {'frozen_at_utc': meta['frozen_at_utc'], 'series': []}
+          for s in meta['series']:
+              raw = open(s['file'], 'rb').read()
+              txt = gzip.decompress(raw).decode()
+              rows = txt.strip().split('\n')[1:]
+              assert len(rows) == s['candles'], (s['file'], len(rows), s['candles'])
+              s2 = dict(s)
+              s2['sha256_gz'] = hashlib.sha256(raw).hexdigest()
+              s2['sha256_csv'] = hashlib.sha256(txt.encode()).hexdigest()
+              s2['bytes_gz'] = len(raw)
+              out['series'].append(s2)
+          json.dump(out, open('manifest.json', 'w'), indent=2)
+          print(json.dumps(out, indent=2))
+          PY
+          cat SHA256SUMS
+      - name: Komit data beku ke branch riset
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add research_data
+          git commit -m 'H2.1.2: data beku Deriv (research_data/, SHA256SUMS, manifest.json) - dibuat CI, tanpa outcome'
+          git push origin HEAD:research/h2-inventory
