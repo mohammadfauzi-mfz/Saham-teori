@@ -1,8 +1,13 @@
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:saham_teori/charts.dart';
 import 'package:saham_teori/data.dart';
+import 'package:saham_teori/indicators.dart';
 import 'package:saham_teori/ob_quality.dart';
+import 'package:saham_teori/ob_strength.dart' show obBreakOf;
 import 'package:saham_teori/smc.dart';
 
 String src(String f) => File('lib/$f').readAsStringSync();
@@ -408,5 +413,302 @@ void main() {
     expect(c.contains('final Map<SmcZone, String>? obRating;'), true);
     expect(c.contains("final lbl = z.kind == 'FVG' ? nm : '\$nm\${z.bull ? '+' : '−'}';"), true, reason: 'baris label lama utuh');
     expect(c.contains("_txtP(canvas, '\$lbl \${f0(z.lo)}–\${f0(z.hi)}', Offset(0, top(z) + 1), rightEdge: size.width - 2, color: zc(z));"), true, reason: 'jalur label lama utuh');
+  });
+
+  // ================= TAHAP 2B =================
+
+  test('16. AUDIT faktor tidak diketahui: rincian per faktor dan per penyebab (engine nyata, 12 seri sintetis)', () {
+    final perFactor = <String, int>{};
+    final perCause = <String, Map<UnkCause, int>>{};
+    var tot = 0, withUnk = 0, multi = 0, none = 0;
+    final unkHist = <int, int>{};
+    for (var seed = 1; seed <= 12; seed++) {
+      final d = walk(500, seed);
+      final sm = analyzeSmc(d, live: d.last.c);
+      if (sm == null) continue;
+      for (final z in sm.obs.where((z) => z.kind == 'OB')) {
+        final q = evaluateObQuality(sm, z, d.length);
+        tot++;
+        final u = q.factors.where((f) => f.state == QState.unknown).toList();
+        unkHist[u.length] = (unkHist[u.length] ?? 0) + 1;
+        if (u.isNotEmpty) withUnk++;
+        if (u.length > 1) multi++;
+        if (obBreakOf(sm, z) == null) none++;
+        for (final f in u) {
+          expect(f.cause != UnkCause.none, true, reason: '${f.name} tidak diketahui harus punya penyebab');
+          expect(f.note.isNotEmpty, true);
+          perFactor[f.name] = (perFactor[f.name] ?? 0) + 1;
+          final m = perCause.putIfAbsent(f.name, () => <UnkCause, int>{});
+          m[f.cause] = (m[f.cause] ?? 0) + 1;
+        }
+        for (final f in q.factors.where((f) => f.state != QState.unknown)) {
+          expect(f.cause, UnkCause.none);
+        }
+      }
+    }
+    expect(perFactor['Freshness'] ?? 0, 0, reason: 'freshness selalu dapat ditentukan dari status zona');
+    expect(perFactor.values.fold<int>(0, (a, v) => a + v), unkHist.entries.fold<int>(0, (a, e) => a + e.key * e.value));
+    final b = StringBuffer('OBQ-AUDIT-TIDAK-DIKETAHUI (12 seri sintetis) OB=$tot adaMinSatuTidakDiketahui=$withUnk lebihDariSatu=$multi breakTidakDitemukan=$none\n');
+    b.writeln('  histogram jumlah faktor tidak diketahui per OB: $unkHist');
+    for (final nm in ['Displacement', 'BOS/MSS', 'FVG', 'Liquidity sweep', 'Freshness']) {
+      b.writeln('  $nm: OB tidak diketahui=${perFactor[nm] ?? 0}  penyebab=${perCause[nm] ?? {}}');
+    }
+    // ignore: avoid_print
+    print(b.toString());
+  });
+
+  test('17. validasi rating: SEMUA kombinasi (bullish/bearish x break x FVG x sweep x freshness = 864) cocok dengan oracle independen', () {
+    // varian break: [nama, prevTrend, choch, body, pending, ada]
+    const bv = <List<Object>>[
+      ['none', 1, false, false, false, false],
+      ['bos-body', 1, false, true, false, true],
+      ['bos-weak', 1, false, false, false, true],
+      ['bos-pending', 1, false, false, true, true],
+      ['init-body', 0, false, true, false, true],
+      ['choch-body(MSS)', 1, true, true, false, true],
+      ['choch-weak', 1, true, false, false, true],
+      ['choch-pending', 1, true, false, true, true],
+    ];
+    QState dispOf(String n) => n == 'none' || n.endsWith('pending') ? QState.unknown : (n.endsWith('body') || n.contains('MSS') ? QState.yes : QState.no);
+    QState structOf(String n) {
+      if (n == 'none' || n == 'choch-pending') return QState.unknown;
+      if (n.startsWith('bos') || n.contains('MSS')) return QState.yes;
+      return QState.no; // init, choch-weak
+    }
+
+    const sts = <ZStatus>[ZStatus.fresh, ZStatus.touched, ZStatus.partial, ZStatus.filled, ZStatus.invalidated, ZStatus.expired];
+    var cnt = 0;
+    final ratings = <String, int>{};
+    for (final bull in [true, false]) {
+      for (final v in bv) {
+        for (final fm in ['yes', 'no', 'unk']) {
+          for (final sw in ['yes', 'no', 'unk']) {
+            for (final st in sts) {
+              final name = v[0] as String;
+              final z = mkOb(bull: bull, st: st);
+              final b = v[5] as bool ? mkB(bull: bull, prev: v[1] as int, choch: v[2] as bool, body: v[3] as bool, pending: v[4] as bool) : null;
+              final n = fm == 'unk' ? 101 : n0;
+              final ev = sw == 'yes' ? [mkE(92, high: !bull)] : (sw == 'unk' ? [mkE(92, high: !bull, conf: 103, kind: LiqKind.slow)] : <LiqEvent>[]);
+              final sm = mkSmc([z], breaks: b == null ? [] : [b], fvgs: fm == 'yes' ? [mkFvg(101, bull: bull)] : [], ev: ev);
+              final q = evaluateObQuality(sm, z, n);
+              final exp = <QState>[
+                dispOf(name),
+                structOf(name),
+                name == 'none' ? QState.unknown : (fm == 'yes' ? QState.yes : (fm == 'no' ? QState.no : QState.unknown)),
+                sw == 'yes' ? QState.yes : (sw == 'no' ? QState.no : QState.unknown),
+                st == ZStatus.fresh ? QState.yes : QState.no,
+              ];
+              final reason = '$name fvg=$fm sweep=$sw $st bull=$bull';
+              for (var i = 0; i < 5; i++) {
+                expect(q.factors[i].state, exp[i], reason: '${q.factors[i].name}: $reason');
+              }
+              const w = [2, 2, 1, 1, 1];
+              var mn = 0, mx = 0;
+              for (var i = 0; i < 5; i++) {
+                if (exp[i] == QState.yes) mn += w[i];
+                if (exp[i] != QState.no) mx += w[i];
+              }
+              expect(q.score, mn, reason: reason);
+              expect(q.maxScore, mx, reason: reason);
+              String rt(int x) => x >= 6 ? 'A' : (x >= 4 ? 'B' : 'C');
+              expect(q.rating, rt(mn), reason: reason);
+              expect(q.ratingMax, rt(mx), reason: reason);
+              expect(q.certain, rt(mn) == rt(mx), reason: reason);
+              expect(q.label, 'OB${bull ? '+' : '-'}${rt(mn)}${rt(mn) == rt(mx) ? '' : '?'}', reason: reason);
+              expect(q.freshness, st == ZStatus.fresh ? 'fresh' : (st == ZStatus.touched || st == ZStatus.partial ? 'tested' : 'mitigated'));
+              // tanda tidak diketahui tidak pernah memberi poin; rating pasti A hanya bila skor pasti >= 6
+              if (q.rating == 'A') expect(mn >= 6, true);
+              if (q.unknownCount == 0) expect(q.certain, true);
+              ratings[q.label] = (ratings[q.label] ?? 0) + 1;
+              cnt++;
+            }
+          }
+        }
+      }
+    }
+    expect(cnt, 864);
+    expect(ratings.keys.any((k) => k.endsWith('?')), true);
+    expect(ratings.keys.containsAll(['OB+A', 'OB+B', 'OB+C', 'OB-A', 'OB-B', 'OB-C']), true);
+    // ignore: avoid_print
+    print('OBQ-KOMBINASI 864 sesuai oracle; sebaran label: ${Map.fromEntries(ratings.entries.toList()..sort((a, b) => a.key.compareTo(b.key)))}');
+  });
+
+  test('18. MSS: displacement dan BOS/MSS sama-sama memberi poin dari satu break (diketahui, sesuai keputusan; bobot tidak berubah)', () {
+    final z = mkOb(st: ZStatus.touched);
+    final q = evaluateObQuality(mkSmc([z], breaks: [mkB(choch: true, body: true)]), z, n0);
+    expect(f0(q, 'Displacement').s, QState.yes);
+    expect(f0(q, 'BOS/MSS').s, QState.yes);
+    expect(q.factors[0].points + q.factors[1].points, 4);
+    expect(ObQParams.wDisp, 2);
+    expect(ObQParams.wStruct, 2);
+    expect(ObQParams.wFvg + ObQParams.wSweep + ObQParams.wFresh, 3);
+    expect(ObQParams.maxScore, 7);
+    expect(src('ob_quality_panel.dart').contains('MSS menurut definisi engine sudah mensyaratkan displacement'), true);
+  });
+
+  test('19. rating tidak bergantung urutan evaluasi atau cache', () {
+    final obs = [
+      mkOb(from: 95, brk: 100),
+      mkOb(from: 70, brk: 75, bull: false, st: ZStatus.touched),
+      mkOb(from: 40, brk: 45, st: ZStatus.expired),
+    ];
+    final br = [mkB(), mkB(to: 75, bull: false, body: false, pending: true), mkB(to: 45, choch: true, body: false)];
+    final sm = mkSmc(obs, breaks: br, fvgs: [mkFvg(101), mkFvg(76, bull: false)], ev: [mkE(92), mkE(66, high: true)]);
+    final direct = [for (final z in obs) evaluateObQuality(sm, z, n0).label + evaluateObQuality(sm, z, n0).scoreRangeText];
+    final rev = [for (final z in obs.reversed) evaluateObQuality(sm, z, n0).label + evaluateObQuality(sm, z, n0).scoreRangeText].reversed.toList();
+    expect(rev, direct, reason: 'urutan evaluasi');
+    final m1 = obQualityMap(sm, n0); // isi cache
+    obQualityMap(sm, n0 + 5); // n lain
+    final m2 = obQualityMap(sm, n0); // hitung ulang
+    for (final z in obs) {
+      expect(m1[z]!.label, m2[z]!.label);
+      expect(m1[z]!.scoreRangeText, m2[z]!.scoreRangeText);
+      expect(m1[z]!.label, evaluateObQuality(sm, z, n0).label, reason: 'cache == evaluasi langsung');
+    }
+    // instans Smc lain dengan data berbeda tidak mewarisi hasil cache
+    final obs2 = [mkOb(st: ZStatus.invalidated)];
+    final sm2 = mkSmc(obs2, breaks: [mkB()]);
+    expect(obQualityMap(sm2, n0)[obs2.first]!.freshness, 'mitigated');
+  });
+
+  test('20. REGRESI: fingerprint lengkap Smc (OB/FVG/IFVG, break BOS/MSS/CHoCH, setup BUY/SELL, entry/SL/TP) identik sebelum dan sesudah evaluasi', () {
+    String full(Smc s) {
+      final b = StringBuffer(fp(s));
+      b.writeln('T ${s.trend} ${s.trendMajor} ${s.price} ${s.atr} ${s.sweep} ${s.sweepBull} ${s.eq} ${s.rangeHi} ${s.rangeLo} ${s.pd} ${s.setupNote}');
+      final u = s.setup;
+      if (u != null) b.writeln('S ${u.buy} ${u.ref} ${u.lo} ${u.hi} ${u.entry} ${u.sl} ${u.tp1} ${u.tp2} ${u.rr} ${u.inZone} ${u.note} ${u.touches}');
+      for (final x in s.breaks) {
+        b.writeln('K ${x.typeName} ${x.label} ${x.from} ${x.to} ${x.confirmedAt}');
+      }
+      return b.toString();
+    }
+
+    for (var seed = 1; seed <= 12; seed++) {
+      final d = walk(500, seed);
+      final a = analyzeSmc(d, live: d.last.c);
+      final c = analyzeSmc(d, live: d.last.c);
+      if (a == null || c == null) continue;
+      final before = full(a);
+      expect(full(c), before, reason: 'engine deterministik (seed $seed)');
+      obQualityMap(a, d.length);
+      obRatingLetters(a, d.length);
+      for (final z in a.obs) {
+        if (z.kind == 'OB') evaluateObQuality(a, z, d.length);
+      }
+      expect(full(a), before, reason: 'evaluasi tidak boleh mengubah hasil engine (seed $seed)');
+    }
+  });
+
+  test('21. penjaga lingkup: hanya UI yang memakai ob_quality; notifikasi/alert/engine/Chart Mirror tidak', () {
+    final allowed = {'ob_quality.dart', 'ob_quality_panel.dart', 'analysis_page.dart', 'ob_panel.dart'};
+    for (final f in Directory('lib').listSync().whereType<File>().where((f) => f.path.endsWith('.dart'))) {
+      final name = f.uri.pathSegments.last;
+      final t = f.readAsStringSync();
+      if (t.contains('ob_quality') || t.contains('obRatingLetters') || t.contains('evaluateObQuality')) {
+        expect(allowed.contains(name), true, reason: '$name tidak boleh memakai OB Quality');
+      }
+    }
+    for (final f in ['ob_alert.dart', 'ob_strength.dart', 'notifier.dart', 'monitor.dart', 'decision.dart', 'smc.dart', 'autoscan.dart', 'chart_mirror.dart', 'chart_snapshot.dart', 'fxlive.dart']) {
+      expect(src(f).contains('ob_quality'), false, reason: f);
+    }
+  });
+
+  testWidgets('22. AUDIT VISUAL (render nyata PricePainter): label hanya berubah di area label; zona/candle tidak berubah; warna rating; zoom rapat memendekkan label', (tester) async {
+    await tester.runAsync(() async {
+      Smc? sm;
+      List<Candle>? d;
+      for (var seed = 1; seed <= 40 && sm == null; seed++) {
+        final dd = walk(500, seed);
+        final s = analyzeSmc(dd, live: dd.last.c);
+        if (s != null && s.obs.where((z) => z.kind == 'OB').length >= 2) {
+          sm = s;
+          d = dd;
+        }
+      }
+      expect(sm != null, true, reason: 'butuh data sintetis dengan >= 2 OB');
+      final data = d!, smc = sm!;
+      const w = 420, h = 300;
+      Future<List<int>> render(Map<SmcZone, String>? rating, int count, {int offset = 0}) async {
+        final rec = ui.PictureRecorder();
+        final c = Canvas(rec);
+        PricePainter(d: data, ind: Indicators(data), count: count, offset: offset, smc: smc, oSMC: true, obRating: rating).paint(c, const Size(420, 300));
+        final img = await rec.endRecording().toImage(w, h);
+        final bd = await img.toByteData(format: ui.ImageByteFormat.rawRgba);
+        return bd!.buffer.asUint8List().toList();
+      }
+
+      List<int> diffs(List<int> a, List<int> b) {
+        final out = <int>[];
+        for (var i = 0; i < a.length; i += 4) {
+          if (a[i] != b[i] || a[i + 1] != b[i + 1] || a[i + 2] != b[i + 2] || a[i + 3] != b[i + 3]) out.add(i ~/ 4);
+        }
+        return out;
+      }
+
+      bool near(List<int> px, int i, int r, int g, int bl, {int tol = 60}) {
+        final dr = px[i * 4] - r, dg = px[i * 4 + 1] - g, db = px[i * 4 + 2] - bl;
+        return dr * dr + dg * dg + db * db <= tol * tol;
+      }
+
+      final obs = [for (final z in smc.obs) if (z.kind == 'OB') z];
+      for (final count in [40, 120, 160, 400]) {
+        final base = await render(null, count);
+        for (final letter in ['A', 'B?', 'C']) {
+          final img = await render({for (final z in obs) z: letter}, count);
+          final df = diffs(base, img);
+          if (df.isEmpty) continue; // tidak ada OB terlihat pada zoom ini
+          // semua piksel berbeda berada di sisi kanan (label rata kanan) -> zona/candle sisi kiri identik
+          final left = df.where((i) => i % w < (w * 0.30).round()).length;
+          // label rata kanan; label lain (mis. BOS) boleh bergeser tipis bila bertabrakan, jadi sisi kiri hanya boleh sebagian kecil
+          expect(left <= df.length * 0.2, true, reason: 'count=$count letter=$letter kiri=$left dari ${df.length}');
+          expect(df.length < w * h * 0.04, true, reason: 'perubahan harus kecil (hanya label): ${df.length}');
+          // warna rating tampak pada piksel yang berubah
+          final want = letter == 'A' ? [0, 230, 118] : (letter == 'B?' ? [255, 179, 0] : [158, 158, 158]);
+          expect(df.any((i) => near(img, i, want[0], want[1], want[2])), true, reason: 'warna huruf $letter pada count=$count');
+        }
+      }
+      // zoom rapat (count>160): label tanpa rentang harga -> lebih sempit daripada zoom renggang
+      int span(List<int> a, List<int> b) {
+        final df = diffs(a, b);
+        if (df.isEmpty) return 0;
+        final xs = df.map((i) => i % w).where((x) => x >= (w * 0.30).round());
+        if (xs.isEmpty) return 0;
+        return xs.reduce(math.max) - xs.reduce(math.min);
+      }
+
+      final m = {for (final z in obs) z: 'A'};
+      final wide = span(await render(null, 120), await render(m, 120));
+      final compact = span(await render(null, 400), await render(m, 400));
+      if (wide > 0 && compact > 0) expect(compact < wide, true, reason: 'compact=$compact wide=$wide');
+      // tanpa rating: gambar identik dengan rating kosong (jalur label lama utuh, mis. Chart Mirror)
+      final a1 = await render(null, 120), a2 = await render(const <SmcZone, String>{}, 120);
+      expect(diffs(a1, a2), isEmpty);
+      // ignore: avoid_print
+      print('OBQ-VISUAL render nyata: lebarLabelRenggang=$wide px, lebarLabelRapat=$compact px, OB=${obs.length}');
+    });
+  });
+
+  test('23. kontras warna huruf rating terhadap latar label (WCAG) dan pembeda dari warna zona', () {
+    double lum(int c) {
+      double ch(int v) {
+        final x = v / 255;
+        return x <= 0.03928 ? x / 12.92 : math.pow((x + 0.055) / 1.055, 2.4).toDouble();
+      }
+
+      return 0.2126 * ch((c >> 16) & 255) + 0.7152 * ch((c >> 8) & 255) + 0.0722 * ch(c & 255);
+    }
+
+    double cr(int a, int b) {
+      final l1 = lum(a), l2 = lum(b);
+      return (math.max(l1, l2) + 0.05) / (math.min(l1, l2) + 0.05);
+    }
+
+    const bg = 0x0B1220;
+    final r = {'A': cr(0x00E676, bg), 'B': cr(0xFFB300, bg), 'C': cr(0x9E9E9E, bg), 'OB+': cr(0x1DE9B6, bg), 'OB-': cr(0xFF4081, bg)};
+    // ignore: avoid_print
+    print('OBQ-KONTRAS vs latar label: ${r.map((k, v) => MapEntry(k, v.toStringAsFixed(1)))}');
+    for (final e in r.entries) {
+      expect(e.value >= 4.5, true, reason: '${e.key} kontras ${e.value}');
+    }
   });
 }

@@ -11,6 +11,11 @@ import 'smc.dart';
 
 enum QState { yes, no, unknown }
 
+/// Penyebab status TIDAK DIKETAHUI (metadata diagnostik; tidak memengaruhi skor/rating).
+/// noData = data tidak tersedia; outsideLookback = di luar jendela/lookback engine; pending = belum terkonfirmasi (candle berikutnya belum ada);
+/// noBreak = break pembentuk OB tidak ditemukan; relation = hubungan antarobjek tidak dapat dipastikan.
+enum UnkCause { none, noData, outsideLookback, pending, noBreak, relation }
+
 /// Parameter awal (UNTUK PENGUJIAN, bukan aturan final). Dasar pemilihan:
 /// - sweepWindow = 10: sama dengan SmcParams.sweepConfirmN (jendela 10 candle yang sudah dipakai engine untuk hubungan sweep -> CHoCH/MSS);
 ///   dipakai simetris: sweep yang terjadi paling jauh 10 candle sebelum candle OB.
@@ -32,7 +37,8 @@ class ObQFactor {
   final int max;
   final QState state;
   final String note; // alasan (wajib terisi, terutama untuk TIDAK DIKETAHUI)
-  const ObQFactor(this.name, this.max, this.state, this.note);
+  final UnkCause cause; // hanya bermakna bila state == unknown
+  const ObQFactor(this.name, this.max, this.state, this.note, [this.cause = UnkCause.none]);
   int get points => state == QState.yes ? max : 0;
   String get stateText => state == QState.yes ? 'terpenuhi' : (state == QState.no ? 'tidak terpenuhi' : 'tidak diketahui');
 }
@@ -66,7 +72,7 @@ class ObQuality {
   String get scoreRangeText => unknownCount == 0 ? scoreText : '$score–$maxScore/${ObQParams.maxScore} ($ratingRangeText)';
 }
 
-ObQFactor _f(String n, int max, QState s, String note) => ObQFactor(n, max, s, note);
+ObQFactor _f(String n, int max, QState s, String note, [UnkCause c = UnkCause.none]) => ObQFactor(n, max, s, note, c);
 
 /// Evaluasi satu OB. [n] = jumlah candle yang dianalisis SMC (candle close); indeks zona/break/kejadian merujuk ke daftar itu.
 ObQuality evaluateObQuality(Smc sm, SmcZone z, int n, {int? sweepWindow, int? fvgBefore, int? fvgAfter}) {
@@ -76,26 +82,26 @@ ObQuality evaluateObQuality(Smc sm, SmcZone z, int n, {int? sweepWindow, int? fv
 
   // 1) Displacement (2): kekuatan break yang membentuk OB (metadata displacement engine).
   if (b == null) {
-    fs.add(_f('Displacement', ObQParams.wDisp, QState.unknown, 'break pembentuk OB tidak ditemukan di riwayat break'));
+    fs.add(_f('Displacement', ObQParams.wDisp, QState.unknown, 'break pembentuk OB tidak ditemukan di riwayat break', UnkCause.noBreak));
   } else if (b.displacement) {
     final body = b.dirOk && b.dispBodyAtr && b.dispRatio;
     fs.add(_f('Displacement', ObQParams.wDisp, QState.yes, body ? 'body break besar dan searah' : 'break candle meninggalkan FVG searah'));
   } else if (b.fvgPending) {
-    fs.add(_f('Displacement', ObQParams.wDisp, QState.unknown, 'menunggu candle sesudah break (kriteria FVG belum dapat dinilai)'));
+    fs.add(_f('Displacement', ObQParams.wDisp, QState.unknown, 'menunggu candle sesudah break (kriteria FVG belum dapat dinilai)', UnkCause.pending));
   } else {
     fs.add(_f('Displacement', ObQParams.wDisp, QState.no, 'body/ATR atau rasio body tidak memenuhi dan tidak ada FVG searah'));
   }
 
   // 2) BOS/MSS valid (2): jenis break pembentuk OB.
   if (b == null) {
-    fs.add(_f('BOS/MSS', ObQParams.wStruct, QState.unknown, 'break pembentuk OB tidak ditemukan'));
+    fs.add(_f('BOS/MSS', ObQParams.wStruct, QState.unknown, 'break pembentuk OB tidak ditemukan', UnkCause.noBreak));
   } else if (b.kind == BreakKind.bos) {
     fs.add(_f('BOS/MSS', ObQParams.wStruct, QState.yes, 'dibentuk oleh BOS'));
   } else if (b.kind == BreakKind.choch) {
     if (b.displacement) {
       fs.add(_f('BOS/MSS', ObQParams.wStruct, QState.yes, 'dibentuk oleh MSS (CHoCH dengan displacement)'));
     } else if (b.fvgPending) {
-      fs.add(_f('BOS/MSS', ObQParams.wStruct, QState.unknown, 'CHoCH: belum dapat dipastikan MSS, menunggu candle sesudah break'));
+      fs.add(_f('BOS/MSS', ObQParams.wStruct, QState.unknown, 'CHoCH: belum dapat dipastikan MSS, menunggu candle sesudah break', UnkCause.pending));
     } else {
       fs.add(_f('BOS/MSS', ObQParams.wStruct, QState.no, 'CHoCH tanpa displacement (bukan MSS)'));
     }
@@ -106,7 +112,7 @@ ObQuality evaluateObQuality(Smc sm, SmcZone z, int n, {int? sweepWindow, int? fv
   // 3) FVG terkait (1): objek FVG searah di sekitar candle break. FVG milik displacement TIDAK dihitung dua kali.
   //    Objek yang DITEMUKAN selalu terverifikasi; cakupan data hanya menentukan apakah KETIADAAN boleh disimpulkan "tidak ada".
   if (b == null) {
-    fs.add(_f('FVG', ObQParams.wFvg, QState.unknown, 'break pembentuk OB tidak ditemukan, hubungan FVG tidak dapat diverifikasi'));
+    fs.add(_f('FVG', ObQParams.wFvg, QState.unknown, 'break pembentuk OB tidak ditemukan, hubungan FVG tidak dapat diverifikasi', UnkCause.noBreak));
   } else {
     final viaFvgOnly = b.dispFvg && !(b.dirOk && b.dispBodyAtr && b.dispRatio);
     final seen = <SmcZone>{};
@@ -125,9 +131,9 @@ ObQuality evaluateObQuality(Smc sm, SmcZone z, int n, {int? sweepWindow, int? fv
       final g = cands.first;
       fs.add(_f('FVG', ObQParams.wFvg, QState.yes, 'FVG ${z.bull ? 'bullish' : 'bearish'} terkait di sekitar break (candle tengah #${g.from})'));
     } else if (b.to - fb < n - ObQParams.fvgScan) {
-      fs.add(_f('FVG', ObQParams.wFvg, QState.unknown, 'di luar jendela pemindaian FVG engine (${ObQParams.fvgScan} candle terakhir)'));
+      fs.add(_f('FVG', ObQParams.wFvg, QState.unknown, 'di luar jendela pemindaian FVG engine (${ObQParams.fvgScan} candle terakhir)', UnkCause.outsideLookback));
     } else if (b.to + fa > n - 1) {
-      fs.add(_f('FVG', ObQParams.wFvg, QState.unknown, 'candle sesudah break belum lengkap untuk menilai FVG'));
+      fs.add(_f('FVG', ObQParams.wFvg, QState.unknown, 'candle sesudah break belum lengkap untuk menilai FVG', UnkCause.pending));
     } else if (sharedExists) {
       fs.add(_f('FVG', ObQParams.wFvg, QState.no, 'satu-satunya FVG adalah FVG displacement yang sudah dihitung di Displacement (tidak dihitung dua kali)'));
     } else {
@@ -148,11 +154,11 @@ ObQuality evaluateObQuality(Smc sm, SmcZone z, int n, {int? sweepWindow, int? fv
       final e = ok.first;
       fs.add(_f('Liquidity sweep', ObQParams.wSweep, QState.yes, 'sweep ${e.high ? 'high' : 'low'} (${e.tag}) pada candle #${e.eventIdx}, terkonfirmasi sebelum break'));
     } else if (match.isNotEmpty) {
-      fs.add(_f('Liquidity sweep', ObQParams.wSweep, QState.unknown, 'sweep searah ada tetapi dikonfirmasi sesudah break OB; urutan tidak dapat dipastikan'));
+      fs.add(_f('Liquidity sweep', ObQParams.wSweep, QState.unknown, 'sweep searah ada tetapi dikonfirmasi sesudah break OB; urutan tidak dapat dipastikan', UnkCause.relation));
     } else if (lo < 0) {
-      fs.add(_f('Liquidity sweep', ObQParams.wSweep, QState.unknown, 'data awal tidak cukup untuk jendela sweep'));
+      fs.add(_f('Liquidity sweep', ObQParams.wSweep, QState.unknown, 'data awal tidak cukup untuk jendela sweep', UnkCause.noData));
     } else if (lo < n - SmcParams.sweepLookback) {
-      fs.add(_f('Liquidity sweep', ObQParams.wSweep, QState.unknown, 'OB di luar lookback kejadian sweep engine (${SmcParams.sweepLookback} candle terakhir); tidak berarti tidak ada sweep'));
+      fs.add(_f('Liquidity sweep', ObQParams.wSweep, QState.unknown, 'OB di luar lookback kejadian sweep engine (${SmcParams.sweepLookback} candle terakhir); tidak berarti tidak ada sweep', UnkCause.outsideLookback));
     } else {
       fs.add(_f('Liquidity sweep', ObQParams.wSweep, QState.no, 'tidak ada sweep searah dalam $sw candle sebelum OB hingga break'));
     }
