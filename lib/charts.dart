@@ -301,7 +301,8 @@ class PricePainter extends CustomPainter {
       for (final z in shown) {
         final nm = zoneName(z.kind, z.bull);
         final lbl = z.kind == 'FVG' ? nm : '$nm${z.bull ? '+' : '−'}';
-        final rq = z.kind == 'OB' ? obRating?[z] : null;
+        final rm = obRating;
+        final rq = (z.kind == 'OB' && rm != null) ? rm[z] : null;
         if (rq != null) {
           _txtRated(canvas, z.bull ? 'OB+' : 'OB-', rq, count > 160 ? '' : ' ${f0(z.lo)}–${f0(z.hi)}', Offset(0, top(z) + 1), size.width - 2, zc(z));
           continue;

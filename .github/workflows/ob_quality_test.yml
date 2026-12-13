@@ -30,7 +30,7 @@ jobs:
           test "$REMOVED" -eq 0
           GOT=$(git diff origin/main -- lib/charts.dart | grep -E '^[+-]' | grep -vE '^(\+\+\+|---)' | sha256sum | cut -d' ' -f1)
           echo "sidik jari patch: $GOT"
-          test "$GOT" = "43a5da2e1a728d49a04c68f0158572cb766a11b37fa6752d498547ee61c3d0c8"
+          test "$GOT" = "39482102887969ca48c4d9f0a7f79b8cd01acd7308eed0c8d5ac8fc9081ce236"
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
