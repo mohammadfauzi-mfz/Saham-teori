@@ -667,6 +667,35 @@ class _MirrorPainter extends CustomPainter {
 // Logika dipisah dari UI agar siklus buka -> tutup -> buka dapat diuji tanpa perangkat.
 // =====================================================================
 
+/// Pembagi pesan dari plugin. `FlutterOverlayWindow.overlayListener` adalah stream SINGLE-SUBSCRIPTION milik plugin
+/// (satu StreamController bersama): `.listen()` kedua kalinya, walau yang pertama sudah di-cancel, melempar
+/// "Bad state: Stream has already been listened to". Karena itu plugin hanya didengarkan SATU KALI selama proses hidup,
+/// lalu diteruskan lewat stream broadcast yang boleh didengarkan dan dibatalkan berkali-kali oleh setiap sesi.
+class OverlayBus {
+  OverlayBus(this._open);
+  final Stream<dynamic> Function() _open;
+  StreamController<dynamic>? _c;
+  StreamSubscription? _src;
+
+  /// Berapa kali sumber (plugin) benar-benar didengarkan; harus tetap paling banyak 1.
+  int sourceListens = 0;
+  bool get hasListeners => _c?.hasListener ?? false;
+
+  /// Pasang sumber lebih awal (mis. saat halaman dibuat). Pesan lama yang ditahan plugin sebelum ada pendengar
+  /// (mis. GONE dari sesi yang sudah lewat) terkuras sekarang dan dibuang, bukan dikirim ke sesi yang baru dibuka.
+  void prime() => stream;
+
+  Stream<dynamic> get stream {
+    var c = _c;
+    if (c == null) {
+      c = _c = StreamController<dynamic>.broadcast(sync: true);
+      sourceListens++;
+      _src = _open().listen(c.add, onError: c.addError);
+    }
+    return c.stream;
+  }
+}
+
 /// Pembungkus plugin jendela melayang (diganti tiruan pada tes).
 abstract class OverlayApi {
   Future<bool> isActive();
@@ -817,8 +846,9 @@ class ChartMirrorController {
         a().catchError((_) {});
       }
       return true;
-    } catch (e) {
-      lastError = '$e';
+    } catch (e, st) {
+      lastError = '$e\n$st';
+      debugPrint('Jendela melayang gagal: $e\n$st');
       overlayOn = false;
       _say('Jendela melayang gagal: $e');
       _changed();
@@ -869,8 +899,9 @@ class ChartMirrorController {
       final snap = snapshot();
       if (snap != null) await s.pushData(snap);
       _announceLater(s);
-    } catch (e) {
-      lastError = '$e';
+    } catch (e, st) {
+      lastError = '$e\n$st';
+      debugPrint('Chart Mirror gagal dibuka: $e\n$st'); // jejak tumpukan untuk debugging
       _say('Chart Mirror gagal dibuka: $e');
       await _stopMirror(tell: false);
     } finally {

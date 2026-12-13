@@ -193,6 +193,9 @@ String hms(DateTime t) =>
 
 /// Tampilan jendela melayang. Berjalan di isolate terpisah: mengambil & menganalisis data sendiri,
 /// jadi tetap hidup saat aplikasi utama di latar belakang. Konfigurasi dikirim aplikasi: "KODE|interval|detik".
+/// Satu-satunya pintu ke `FlutterOverlayWindow.overlayListener` (stream single-subscription) di engine ini.
+final overlayBus = OverlayBus(() => FlutterOverlayWindow.overlayListener);
+
 class FxOverlay extends StatefulWidget {
   const FxOverlay({super.key});
   @override
@@ -335,7 +338,7 @@ class _FxOverlayState extends State<FxOverlay> {
   void initState() {
     super.initState();
     OvOpts.load();
-    sub = FlutterOverlayWindow.overlayListener.listen(_onData);
+    sub = overlayBus.stream.listen(_onData); // sumber plugin hanya didengarkan sekali (lihat OverlayBus)
     cm.sendBack = (m) {
       Future.sync(() => FlutterOverlayWindow.shareData(m)).catchError((_) {});
     };

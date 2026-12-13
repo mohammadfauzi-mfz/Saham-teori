@@ -163,6 +163,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   @override
   void initState() {
     super.initState();
+    overlayBus.prime(); // dengarkan stream plugin sekali di engine utama (single-subscription), dibagikan via broadcast
     WidgetSync.pinned().then((v) {
       if (mounted) setState(() => wgPin = v);
     });
@@ -2778,5 +2779,5 @@ class _PluginOverlayApi implements OverlayApi {
   }
 
   @override
-  Stream<dynamic> get messages => FlutterOverlayWindow.overlayListener;
+  Stream<dynamic> get messages => overlayBus.stream; // bukan overlayListener langsung: single-subscription
 }

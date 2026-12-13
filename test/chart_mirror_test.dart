@@ -154,7 +154,9 @@ class FakeOverlay implements OverlayApi {
   Object? failShow, failShare;
   int showCalls = 0, closeCalls = 0, showWhileRunning = 0;
   Completer<void>? closeGate;
-  final inbound = StreamController<dynamic>.broadcast(sync: true);
+  /// Meniru stream plugin: SINGLE-subscription (listen kedua kali melempar walau yang pertama sudah dibatalkan).
+  final inbound = StreamController<dynamic>(sync: true);
+  late final bus = OverlayBus(() => inbound.stream);
   final sent = <String>[];
   @override
   Future<bool> isActive() async {
@@ -190,7 +192,7 @@ class FakeOverlay implements OverlayApi {
   }
 
   @override
-  Stream<dynamic> get messages => inbound.stream;
+  Stream<dynamic> get messages => bus.stream;
 
   /// Pengguna menekan X di jendela melayang.
   void overlayX({bool deliverGone = true}) {
@@ -213,6 +215,12 @@ ChartMirrorController mkCtl(FakeOverlay api, List<String> says, {bool fx = true}
 
 Future<void> settle([int ms = 15]) => Future<void>.delayed(Duration(milliseconds: ms));
 int hbCount(FakeOverlay a) => a.sent.where((m) => m.contains('"m":"H"')).length;
+
+/// Meniru kode lama: stream plugin (single-subscription) didengarkan langsung oleh setiap sesi.
+class _NaiveOverlay extends FakeOverlay {
+  @override
+  Stream<dynamic> get messages => inbound.stream;
+}
 
 void deliver(Pipe p, ChartMirrorReceiver rx, [int from = 0]) {
   for (var i = from; i < p.msgs.length; i++) {
@@ -869,7 +877,7 @@ void main() {
       expect(c.mirrorOn, true, reason: 'siklus $i');
       expect(c.overlayOn, true);
       expect(api.running, true, reason: 'jendela benar-benar terbuka (overlayOn == kondisi sebenarnya)');
-      expect(api.inbound.hasListener, true);
+      expect(api.bus.hasListeners, true);
       expect(api.showWhileRunning, 0, reason: 'tidak pernah show() pada layanan yang berjalan');
       sids.add(c.sync!.sid);
       await settle();
@@ -909,7 +917,7 @@ void main() {
       expect(c.overlayOn, false);
       expect(c.overlayOn, api.running);
       expect(c.sync, isNull);
-      expect(api.inbound.hasListener, false, reason: 'listener dibersihkan');
+      expect(api.bus.hasListeners, false, reason: 'listener dibersihkan');
       final hb = hbCount(api);
       await settle(70); // > 3 interval heartbeat
       expect(hbCount(api), hb, reason: 'heartbeat berhenti setelah tutup');
@@ -933,7 +941,7 @@ void main() {
     expect(c.busy, false);
     expect(c.overlayOn, false);
     expect(c.mirrorOn, false);
-    expect(api.inbound.hasListener, false);
+    expect(api.bus.hasListeners, false);
     expect(api.sent, isEmpty);
     api.failShow = null; // coba lagi tanpa restart aplikasi
     await c.toggleMirror();
@@ -1002,7 +1010,7 @@ void main() {
     await c.toggleMirror(); // tutup mirror (overlay tetap terbuka)
     expect(c.mirrorOn, false);
     expect(c.overlayOn, true);
-    expect(api.inbound.hasListener, false);
+    expect(api.bus.hasListeners, false);
     final hb0 = hbCount(api);
     await settle(70);
     expect(hbCount(api), hb0);
@@ -1018,7 +1026,7 @@ void main() {
     final total = api.sent.length;
     await settle(70);
     expect(api.sent.length, total, reason: 'setelah dispose tidak ada pengiriman');
-    expect(api.inbound.hasListener, false);
+    expect(api.bus.hasListeners, false);
   });
 
   test('29. isActive() melempar error: dianggap hidup, status tidak dibalik; X lalu buka ulang tetap berjalan', () async {
@@ -1065,7 +1073,7 @@ void main() {
     expect(c.mirrorOn, true);
     expect(c.overlayOn, true);
     expect(identical(c.sync, s2), true);
-    expect(api.inbound.hasListener, true);
+    expect(api.bus.hasListeners, true);
     // callback yang dipegang sesi lama tidak boleh menutup sesi baru
     s1.onGone?.call();
     s1.onClose?.call();
@@ -1086,7 +1094,7 @@ void main() {
     api.overlayX(); // GONE -> bersihkan
     await c.toggleMirror(); // sesi baru langsung
     expect(c.mirrorOn, true);
-    expect(api.inbound.hasListener, true);
+    expect(api.bus.hasListeners, true);
     final s2 = c.sync!;
     await settle(60);
     expect(identical(c.sync, s2), true, reason: 'retry/heartbeat sesi lama tidak mengganggu');
@@ -1139,6 +1147,111 @@ void main() {
     expect(c.overlayOn, false);
     expect(c.mirrorOn, false);
     c.dispose();
+  });
+
+  test('35. REPRODUKSI bug: memakai stream single-subscription plugin langsung per sesi -> sesi kedua gagal "Stream has already been listened to"', () async {
+    final api = _NaiveOverlay(); // messages = inbound.stream langsung, seperti kode lama
+    final says = <String>[];
+    final c = mkCtl(api, says);
+    await c.toggleMirror(); // sesi pertama baik
+    expect(c.mirrorOn, true);
+    await c.toggleMirror(); // tutup mirror (listener dibatalkan)
+    await c.toggleMirror(); // sesi kedua: listen() kedua pada stream yang sama
+    expect(c.mirrorOn, false);
+    expect(says.last, contains('Stream has already been listened to'));
+    expect(c.lastError, contains('#0'), reason: 'jejak tumpukan dicatat untuk debugging');
+    expect(c.busy, false);
+    c.dispose();
+  });
+
+  test('36. perbaikan: plugin didengarkan SEKALI, sesi berulang 10x tanpa "already been listened", FULL diterima setelah setiap buka ulang', () async {
+    final api = FakeOverlay();
+    final says = <String>[];
+    final c = mkCtl(api, says);
+    final rx = ChartMirrorReceiver();
+    var idx = 0;
+    for (var i = 0; i < 10; i++) {
+      await c.toggleMirror();
+      expect(c.mirrorOn, true, reason: 'siklus $i; pesan: $says');
+      await settle();
+      for (var k = idx; k < api.sent.length; k++) {
+        rx.handle(api.sent[k]);
+      }
+      idx = api.sent.length;
+      expect(rx.sid, c.sync!.sid);
+      expect(rx.snap, isNotNull, reason: 'FULL diterima setelah buka ulang (siklus $i)');
+      expect(rx.snap!.candles.length, 400);
+      if (i.isEven) {
+        await c.toggleOverlay(); // tombol halaman utama
+      } else {
+        api.overlayX(); // tombol X
+        rx.notifyGone();
+        await settle(30);
+      }
+      for (var k = idx; k < api.sent.length; k++) {
+        rx.handle(api.sent[k]);
+      }
+      idx = api.sent.length;
+      expect(c.mirrorOn, false);
+      expect(c.overlayOn, false);
+      expect(api.bus.hasListeners, false, reason: 'tidak ada pendengar tersisa');
+    }
+    expect(api.bus.sourceListens, 1, reason: 'sumber single-subscription hanya didengarkan sekali');
+    expect(says.where((m) => m.contains('already been listened')), isEmpty);
+    expect(says, isEmpty);
+    c.dispose();
+  });
+
+  test('37. OverlayBus: banyak pendengar bergantian dan bersamaan, sumber hanya sekali, galat diteruskan', () async {
+    final src = StreamController<dynamic>(sync: true); // single-subscription
+    final bus = OverlayBus(() => src.stream);
+    final a = <dynamic>[], b = <dynamic>[], errs = <Object>[];
+    final s1 = bus.stream.listen(a.add);
+    final s2 = bus.stream.listen(b.add, onError: errs.add);
+    src.add(1);
+    await s1.cancel();
+    src.add(2);
+    await s2.cancel();
+    final s3 = bus.stream.listen(a.add); // pendengar baru setelah semua dibatalkan
+    src.add(3);
+    src.addError(StateError('x'));
+    await Future<void>.delayed(Duration.zero);
+    await s3.cancel();
+    expect(a, [1, 3]);
+    expect(b, [1, 2]);
+    expect(bus.sourceListens, 1);
+    expect(() => src.stream.listen((_) {}), throwsStateError, reason: 'sumber asli memang single-subscription');
+    expect(bus.hasListeners, false);
+  });
+
+  test('38. pesan lama yang ditahan plugin sebelum ada pendengar (GONE basi) dibuang oleh prime(), tidak mematikan sesi baru', () async {
+    final api = FakeOverlay();
+    api.inbound.add('${cmBackPrefix}{"m":"GONE"}'); // ditahan plugin (belum ada pendengar)
+    api.bus.prime(); // halaman Analisis dibuat
+    await settle(2);
+    final c = mkCtl(api, []);
+    await c.toggleMirror();
+    await settle(10);
+    expect(c.mirrorOn, true);
+    expect(c.overlayOn, true);
+    c.dispose();
+  });
+
+  test('39. jalur plugin: overlayListener hanya disentuh satu kali di seluruh kode (OverlayBus); engine floating lama tetap memakai handler lamanya', () {
+    var n = 0;
+    for (final f in Directory('lib').listSync().whereType<File>().where((f) => f.path.endsWith('.dart'))) {
+      for (final line in f.readAsLinesSync()) {
+        final t = line.trimLeft();
+        if (t.startsWith('//')) continue;
+        n += 'FlutterOverlayWindow.overlayListener'.allMatches(line.split('//').first).length;
+      }
+    }
+    expect(n, 1, reason: 'semua pendengar lewat overlayBus');
+    final f = src('fxlive.dart');
+    expect(f.contains('sub = overlayBus.stream.listen(_onData);'), true);
+    expect(f.contains('void _onData(dynamic e)'), true);
+    expect(f.contains('sub?.cancel();'), true);
+    expect(src('analysis_page.dart').contains('overlayBus.stream'), true);
   });
 
   test('payload: ukuran FULL/DELTA/VIEW dan kompatibilitas codec platform (shareData)', () async {
