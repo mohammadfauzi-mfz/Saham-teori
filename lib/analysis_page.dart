@@ -1,6 +1,8 @@
 import 'rsidiv.dart';
 import 'keylevel.dart';
 import 'ob_panel.dart';
+import 'ob_quality.dart';
+import 'ob_quality_panel.dart';
 import 'chart_mirror.dart';
 import 'chart_snapshot.dart';
 import 'dart:async';
@@ -261,6 +263,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         reco = recommend(ndc, ic, s);
         recoS = recommendShort(ndc, ic, s);
         smc = ns;
+        obBindN(ns, ndc.length);
         sr = srLevels(ic);
         lastUp = DateTime.now();
         autoErr = null;
@@ -504,6 +507,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         reco = recommend(dc, ic, s);
         recoS = isFx ? recommendShort(dc, ic, s) : null;
         smc = analyzeSmc(dc, idx: !isFx, live: d.last.c);
+        obBindN(smc, dc.length);
         smcAlt = null;
         evalAlt = null;
         hold
@@ -1647,7 +1651,8 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                 style: st),
           Text('Order Block bullish: ${zl(near(s.obs, true))}', style: st),
           Text('Order Block bearish: ${zl(near(s.obs, false))}', style: st),
-          ObPanel(code: code, iv: interval, smc: s, d: closedOnly(data, interval, code)),
+          ObPanel(code: code, iv: interval, smc: s, d: closedOnly(data, interval, code), quality: obQualityMap(s, closedOnly(data, interval, code).length)),
+          ObQualityList(smc: s, n: closedOnly(data, interval, code).length),
           Text('BISI (FVG bullish): ${zl(near(s.fvgs.where((z) => z.kind == 'FVG').toList(), true))}', style: st),
           Text('SIBI (FVG bearish): ${zl(near(s.fvgs.where((z) => z.kind == 'FVG').toList(), false))}', style: st),
           if (s.fvgs.any((z) => z.kind == 'IFVG'))
@@ -2229,6 +2234,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   oMoon: oMoon,
                   sr: sr,
                   shadow: _confShadow(),
+                  obRating: (smc != null && oSMC) ? obRatingLetters(smc!, closedOnly(data, interval, code).length) : null,
                   cross: cross),
             ),
           ),

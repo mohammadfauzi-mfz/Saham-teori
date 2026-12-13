@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'data.dart';
 import 'ob_alert.dart';
 import 'ob_fib.dart';
+import 'ob_quality.dart';
 import 'ob_strength.dart';
 import 'smc.dart';
 
@@ -11,7 +12,8 @@ class ObPanel extends StatefulWidget {
   final String code, iv;
   final Smc smc;
   final List<Candle> d; // candle close
-  const ObPanel({super.key, required this.code, required this.iv, required this.smc, required this.d});
+  final Map<SmcZone, ObQuality>? quality; // OB Quality Rating (0-7) per zona; metrik BERBEDA dari OB Strength (0-100)
+  const ObPanel({super.key, required this.code, required this.iv, required this.smc, required this.d, this.quality});
 
   static String fpOf(ObPanel w) => '${w.code}|${w.iv}|${obFingerprint(w.d)}';
 
@@ -130,6 +132,9 @@ class _ObPanelState extends State<ObPanel> {
       const SizedBox(height: 4),
       Text('${r.z.bull ? 'Bullish' : 'Bearish'} ${_f(r.z.lo)}–${_f(r.z.hi)} • $badge', style: TextStyle(fontSize: 13, color: col, fontWeight: FontWeight.bold)),
       Text(r.sc.label, style: const TextStyle(fontSize: 12)),
+      if (widget.quality?[r.z] != null)
+        Text('OB Quality ${widget.quality![r.z]!.label} • ${widget.quality![r.z]!.scoreRangeText} • ${widget.quality![r.z]!.freshness} (metrik berbeda dari Strength 0–100; rincian faktor di panel OB Quality)',
+            style: const TextStyle(fontSize: 11, color: Colors.lightGreenAccent)),
       Text('Terpenuhi: ${r.sc.supporting.map((x) => x.name).join(', ')}${r.sc.unmet.isEmpty ? '' : ' • Belum/tidak tersedia: ${r.sc.unmet.map((x) => x.name).join(', ')}'}',
           style: const TextStyle(fontSize: 11, color: Colors.grey)),
       Text(fibLine, style: const TextStyle(fontSize: 11, color: Colors.purpleAccent)),

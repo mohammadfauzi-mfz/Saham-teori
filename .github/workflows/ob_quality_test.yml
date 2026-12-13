@@ -1,0 +1,53 @@
+name: Uji OB Quality Rating (tanpa build)
+# Pemicu: push HANYA ke branch feature/ob-quality-rating dan manual. Tidak ada build aplikasi, rilis, atau rahasia.
+on:
+  push:
+    branches:
+      - feature/ob-quality-rating
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  uji:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Pastikan file mesin terlindungi tidak berubah dibanding main
+        run: |
+          git fetch origin main
+          # SEMUA file terlindungi (kecuali charts.dart) harus identik dengan main.
+          git diff --stat origin/main -- lib/smc.dart lib/mtf.dart lib/decision.dart lib/notifier.dart lib/monitor.dart lib/keylevel.dart lib/ob_strength.dart lib/ob_confirm.dart lib/ob_alert.dart lib/ob_fib.dart lib/autoscan.dart lib/deriv.dart lib/chart_mirror.dart lib/chart_snapshot.dart lib/fxlive.dart lib/updater.dart pubspec.yaml
+          git diff --quiet origin/main -- lib/smc.dart lib/mtf.dart lib/decision.dart lib/notifier.dart lib/monitor.dart lib/keylevel.dart lib/ob_strength.dart lib/ob_confirm.dart lib/ob_alert.dart lib/ob_fib.dart lib/autoscan.dart lib/deriv.dart lib/chart_mirror.dart lib/chart_snapshot.dart lib/fxlive.dart lib/updater.dart pubspec.yaml
+      - name: charts.dart - HANYA perubahan label OB yang disetujui (tanpa baris dihapus + sidik jari patch)
+        run: |
+          # Pengecualian SEMPIT: charts.dart boleh berbeda dari main hanya oleh patch label rating yang disetujui.
+          # (1) tidak ada satu pun baris lama yang dihapus/diubah; (2) seluruh baris tambahan identik dengan patch yang disetujui.
+          # Perubahan lain apa pun pada charts.dart membuat langkah ini gagal sampai disetujui ulang.
+          REMOVED=$(git diff origin/main -- lib/charts.dart | grep -E '^-' | grep -vE '^---' | wc -l)
+          echo "baris dihapus/diubah: $REMOVED"
+          test "$REMOVED" -eq 0
+          GOT=$(git diff origin/main -- lib/charts.dart | grep -E '^[+-]' | grep -vE '^(\+\+\+|---)' | sha256sum | cut -d' ' -f1)
+          echo "sidik jari patch: $GOT"
+          test "$GOT" = "43a5da2e1a728d49a04c68f0158572cb766a11b37fa6752d498547ee61c3d0c8"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Persiapan proyek (hanya untuk resolusi paket)
+        run: |
+          flutter create --platforms=android --project-name saham_teori --org com.fauzi tmp_app
+          cp -r tmp_app/android android
+          rm -rf tmp_app
+          flutter pub get
+      - name: flutter analyze (error = gagal)
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Uji OB Quality Rating
+        if: ${{ !cancelled() }}
+        run: flutter test --reporter expanded test/ob_quality_test.dart
+      - name: Uji Chart Mirror (tidak boleh berubah)
+        if: ${{ !cancelled() }}
+        run: flutter test --reporter expanded test/chart_mirror_test.dart
+      - name: Uji lengkap untuk regresi (flutter test)
+        if: ${{ !cancelled() }}
+        run: flutter test --reporter expanded

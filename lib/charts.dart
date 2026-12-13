@@ -42,6 +42,33 @@ void _txtP(Canvas c, String s, Offset o, {double? rightEdge, Color color = Color
   }
 }
 
+/// Label OB berating: awalan arah (warna zona) + huruf rating (A hijau, B oranye, C abu-abu) + rentang harga (dihilangkan saat zoom rapat).
+/// Penempatan/penghindaran tabrakan sama dengan _txtP; hanya teks label yang berbeda.
+void _txtRated(Canvas c, String pre, String rating, String tail, Offset o, double rightEdge, Color zone) {
+  final rl = rating.substring(0, 1); // 'B?' = rating sementara (belum pasti)
+  final rc = rl == 'A' ? const Color(0xFF00E676) : (rl == 'B' ? const Color(0xFFFFB300) : const Color(0xFF9E9E9E));
+  final tp = TextPainter(
+      text: TextSpan(style: TextStyle(color: zone, fontSize: 10), children: [
+        TextSpan(text: pre),
+        TextSpan(text: rating, style: TextStyle(color: rc, fontWeight: FontWeight.bold)),
+        TextSpan(text: tail),
+      ]),
+      textDirection: TextDirection.ltr)
+    ..layout();
+  var y = o.dy;
+  final dx = rightEdge - tp.width;
+  for (var i = 0; i < 6; i++) {
+    final r = Rect.fromLTWH(dx, y, tp.width, tp.height).inflate(0.5);
+    if (!_placed.any((p) => p.overlaps(r))) {
+      _placed.add(r);
+      c.drawRRect(RRect.fromRectAndRadius(r.inflate(1.5), const Radius.circular(3)), Paint()..color = const Color(0xCC0B1220));
+      tp.paint(c, Offset(dx, y));
+      return;
+    }
+    y += tp.height + 1;
+  }
+}
+
 void _line(Canvas canvas, List<double> s, int st, int end, double Function(int) x,
     double Function(double) y, Color color) {
   final path = Path();
@@ -99,6 +126,8 @@ class PricePainter extends CustomPainter {
   final bool oSMC, oFib, oMoon;
   final FibPlan? fibPlan;
   final ShadowView? shadow; // Phase 1.7: lapisan observasi Confluence (null = nonaktif, tanpa biaya)
+  /// OB Quality Rating (A/B/C) per zona OB, hanya untuk TEKS label. null = label lama tanpa huruf (mis. Chart Mirror).
+  final Map<SmcZone, String>? obRating;
   PricePainter(
       {required this.d,
       required this.ind,
@@ -117,6 +146,7 @@ class PricePainter extends CustomPainter {
       this.oFib = false,
       this.oMoon = false,
       this.fibPlan,
+      this.obRating,
       this.shadow,
       this.cross});
 
@@ -271,6 +301,11 @@ class PricePainter extends CustomPainter {
       for (final z in shown) {
         final nm = zoneName(z.kind, z.bull);
         final lbl = z.kind == 'FVG' ? nm : '$nm${z.bull ? '+' : '−'}';
+        final rq = z.kind == 'OB' ? obRating?[z] : null;
+        if (rq != null) {
+          _txtRated(canvas, z.bull ? 'OB+' : 'OB-', rq, count > 160 ? '' : ' ${f0(z.lo)}–${f0(z.hi)}', Offset(0, top(z) + 1), size.width - 2, zc(z));
+          continue;
+        }
         _txtP(canvas, '$lbl ${f0(z.lo)}–${f0(z.hi)}', Offset(0, top(z) + 1), rightEdge: size.width - 2, color: zc(z));
       }
       for (final b in sm.breaks) {
