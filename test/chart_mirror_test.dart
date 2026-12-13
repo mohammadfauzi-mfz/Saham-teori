@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
@@ -145,6 +146,73 @@ class Pipe {
   final rx = ChartMirrorReceiver(sendBack: back.add, clock: clock, resyncGap: Duration.zero);
   return (tx: tx, rx: rx, pipe: pipe, back: back);
 }
+
+
+/// Tiruan plugin jendela melayang. Meniru perilaku penting plugin: show() pada layanan yang SUDAH berjalan menutup jendela (bukan membukanya).
+class FakeOverlay implements OverlayApi {
+  bool running = false, permit = true, failActive = false;
+  Object? failShow, failShare;
+  int showCalls = 0, closeCalls = 0, showWhileRunning = 0;
+  Completer<void>? closeGate;
+  final inbound = StreamController<dynamic>.broadcast(sync: true);
+  final sent = <String>[];
+  @override
+  Future<bool> isActive() async {
+    if (failActive) throw StateError('isActive gagal');
+    return running;
+  }
+
+  @override
+  Future<bool> permitted() async => permit;
+  @override
+  Future<void> show() async {
+    if (failShow != null) throw failShow!;
+    showCalls++;
+    if (running) {
+      showWhileRunning++;
+      running = false;
+    } else {
+      running = true;
+    }
+  }
+
+  @override
+  Future<void> close() async {
+    closeCalls++;
+    if (closeGate != null) await closeGate!.future;
+    running = false;
+  }
+
+  @override
+  Future<void> share(String m) async {
+    if (failShare != null) throw failShare!;
+    sent.add(m);
+  }
+
+  @override
+  Stream<dynamic> get messages => inbound.stream;
+
+  /// Pengguna menekan X di jendela melayang.
+  void overlayX({bool deliverGone = true}) {
+    running = false;
+    if (deliverGone) inbound.add('${cmBackPrefix}{"m":"GONE"}');
+  }
+}
+
+ChartMirrorController mkCtl(FakeOverlay api, List<String> says, {bool fx = true}) => ChartMirrorController(
+    api: api,
+    snapshot: () => snapOf(walk(400, 3)),
+    info: () => {'act': true, 'auto': false, 'sec': 10},
+    canMirror: () => fx,
+    say: says.add,
+    checkGap: const Duration(milliseconds: 1),
+    pollGap: const Duration(milliseconds: 1),
+    heartbeatEvery: const Duration(milliseconds: 20),
+    retryDelays: const [1, 1, 1],
+    viewMinGap: Duration.zero);
+
+Future<void> settle([int ms = 15]) => Future<void>.delayed(Duration(milliseconds: ms));
+int hbCount(FakeOverlay a) => a.sent.where((m) => m.contains('"m":"H"')).length;
 
 void deliver(Pipe p, ChartMirrorReceiver rx, [int from = 0]) {
   for (var i = from; i < p.msgs.length; i++) {
@@ -786,6 +854,291 @@ void main() {
     await r3.tx.pushData(snapOf(d0));
     r3.tx.pushView(view(count: 50));
     expect(r3.pipe.msgs.length, n);
+  });
+
+  test('24. siklus buka-tutup-buka 10x (tombol utama / X terkirim / X pesan hilang): status selalu benar, sesi baru, tanpa sisa', () async {
+    final api = FakeOverlay();
+    final says = <String>[];
+    final c = mkCtl(api, says);
+    final rx = ChartMirrorReceiver(); // overlay yang mesinnya bisa tetap hidup antar siklus
+    var idx = 0;
+    final sids = <int>[];
+    for (var i = 0; i < 10; i++) {
+      await c.toggleMirror();
+      expect(c.busy, false, reason: 'siklus $i: flag proses harus kembali false');
+      expect(c.mirrorOn, true, reason: 'siklus $i');
+      expect(c.overlayOn, true);
+      expect(api.running, true, reason: 'jendela benar-benar terbuka (overlayOn == kondisi sebenarnya)');
+      expect(api.inbound.hasListener, true);
+      expect(api.showWhileRunning, 0, reason: 'tidak pernah show() pada layanan yang berjalan');
+      sids.add(c.sync!.sid);
+      await settle();
+      for (var k = idx; k < api.sent.length; k++) {
+        rx.handle(api.sent[k]);
+      }
+      idx = api.sent.length;
+      expect(rx.active, true, reason: 'overlay menampilkan grafik pada siklus $i');
+      expect(rx.sid, c.sync!.sid, reason: 'overlay memakai sesi baru, bukan sesi lama');
+      expect(rx.snap, isNotNull);
+      switch (i % 3) {
+        case 0: // tombol "Tutup indikator melayang" di halaman utama
+          await c.toggleOverlay();
+          break;
+        case 1: // tombol X di jendela, pesan GONE sampai
+          api.overlayX();
+          rx.notifyGone();
+          await settle(1);
+          break;
+        case 2: // tombol X di jendela, pesan GONE hilang
+          api.overlayX(deliverGone: false);
+          rx.notifyGone();
+          await settle(1);
+          break;
+      }
+      for (var k = idx; k < api.sent.length; k++) {
+        rx.handle(api.sent[k]);
+      }
+      idx = api.sent.length;
+      if (i % 3 == 2) {
+        expect(c.overlayOn, true, reason: 'GONE hilang: status usang sampai diperiksa');
+        // tombol ditekan: status disegarkan dari kondisi sebenarnya, tanpa membuka jendela hantu
+        await c.toggleMirror();
+        expect(says.last, contains('sudah tertutup'));
+      }
+      expect(c.mirrorOn, false, reason: 'siklus $i setelah tutup');
+      expect(c.overlayOn, false);
+      expect(c.overlayOn, api.running);
+      expect(c.sync, isNull);
+      expect(api.inbound.hasListener, false, reason: 'listener dibersihkan');
+      final hb = hbCount(api);
+      await settle(70); // > 3 interval heartbeat
+      expect(hbCount(api), hb, reason: 'heartbeat berhenti setelah tutup');
+      expect(c.busy, false);
+    }
+    expect(api.showCalls, 10);
+    expect(c.sessionsStarted, 10);
+    for (var i = 1; i < sids.length; i++) {
+      expect(sids[i], greaterThan(sids[i - 1]), reason: 'ID sesi tidak pernah dipakai ulang');
+    }
+    c.dispose();
+  });
+
+  test('25. galat saat membuka: pesan alasan ditampilkan, flag proses kembali, tombol tidak macet, bisa dicoba lagi', () async {
+    final api = FakeOverlay()..failShow = StateError('boom');
+    final says = <String>[];
+    final c = mkCtl(api, says);
+    await c.toggleMirror();
+    expect(says.single, contains('boom'));
+    expect(c.lastError, contains('boom'));
+    expect(c.busy, false);
+    expect(c.overlayOn, false);
+    expect(c.mirrorOn, false);
+    expect(api.inbound.hasListener, false);
+    expect(api.sent, isEmpty);
+    api.failShow = null; // coba lagi tanpa restart aplikasi
+    await c.toggleMirror();
+    expect(c.mirrorOn, true);
+    expect(c.overlayOn, true);
+    expect(api.running, true);
+    // izin ditolak
+    await c.toggleOverlay();
+    api.permit = false;
+    final n = api.showCalls;
+    await c.toggleMirror();
+    expect(says.last, contains('Izin'));
+    expect(api.showCalls, n);
+    expect(c.busy, false);
+    // galat saat mengirim tidak menjatuhkan tombol
+    api.permit = true;
+    api.failShare = StateError('kanal putus');
+    await c.toggleMirror();
+    expect(c.busy, false);
+    await settle(50);
+    expect(c.busy, false);
+    c.dispose();
+  });
+
+  test('26. buka ulang saat proses tutup belum selesai: diminta menunggu, lalu berhasil setelah selesai', () async {
+    final api = FakeOverlay();
+    final says = <String>[];
+    final c = mkCtl(api, says);
+    await c.toggleMirror();
+    api.closeGate = Completer<void>();
+    final closing = c.toggleOverlay(); // tutup tertahan
+    await settle(5);
+    expect(c.mirrorOn, false, reason: 'mirror sudah dihentikan lebih dulu');
+    await c.toggleMirror(); // ditolak, tidak membuat overlay ganda
+    expect(says.last, contains('Sedang memproses'));
+    expect(api.showCalls, 1);
+    api.closeGate!.complete();
+    await closing;
+    expect(c.overlayOn, false);
+    expect(api.running, false);
+    expect(c.busy, false);
+    api.closeGate = null;
+    await c.toggleMirror();
+    expect(c.mirrorOn, true);
+    expect(api.running, true);
+    expect(api.showCalls, 2);
+    expect(api.showWhileRunning, 0);
+    c.dispose();
+  });
+
+  test('27. layanan lama masih berjalan padahal status tertutup: ditutup dulu, bukan show() yang justru menutup jendela', () async {
+    final api = FakeOverlay()..running = true;
+    final c = mkCtl(api, []);
+    await c.toggleMirror();
+    expect(api.closeCalls, greaterThanOrEqualTo(1));
+    expect(api.showWhileRunning, 0);
+    expect(api.running, true);
+    expect(c.mirrorOn, true);
+    c.dispose();
+  });
+
+  test('28. tidak ada listener/timer ganda: dua sesi berurutan, hanya satu listener dan heartbeat berjalan; dispose menghentikan semua', () async {
+    final api = FakeOverlay();
+    final c = mkCtl(api, []);
+    await c.toggleMirror();
+    await c.toggleMirror(); // tutup mirror (overlay tetap terbuka)
+    expect(c.mirrorOn, false);
+    expect(c.overlayOn, true);
+    expect(api.inbound.hasListener, false);
+    final hb0 = hbCount(api);
+    await settle(70);
+    expect(hbCount(api), hb0);
+    await c.toggleMirror(); // buka lagi tanpa show() ulang
+    expect(api.showCalls, 1);
+    expect(c.sessionsStarted, 2);
+    final a = hbCount(api);
+    await settle(110);
+    final b = hbCount(api);
+    expect(b - a, lessThanOrEqualTo(7), reason: 'satu heartbeat 20 ms: sekitar 5 dalam 110 ms (dua timer akan ~10)');
+    expect(b - a, greaterThanOrEqualTo(2));
+    c.dispose();
+    final total = api.sent.length;
+    await settle(70);
+    expect(api.sent.length, total, reason: 'setelah dispose tidak ada pengiriman');
+    expect(api.inbound.hasListener, false);
+  });
+
+  test('29. isActive() melempar error: dianggap hidup, status tidak dibalik; X lalu buka ulang tetap berjalan', () async {
+    final api = FakeOverlay();
+    final c = mkCtl(api, []);
+    await c.toggleMirror();
+    api.failActive = true;
+    await settle(70);
+    expect(c.mirrorOn, true);
+    expect(c.overlayOn, true);
+    api.failActive = false;
+    api.overlayX();
+    await settle(2);
+    expect(c.overlayOn, false);
+    expect(c.mirrorOn, false);
+    await c.toggleMirror();
+    expect(c.mirrorOn, true);
+    c.dispose();
+  });
+
+  test('30. instrumen non-forex: ditolak dengan pesan, tidak membuka jendela', () async {
+    final api = FakeOverlay();
+    final says = <String>[];
+    final c = mkCtl(api, says, fx: false);
+    await c.toggleMirror();
+    expect(says.single, contains('forex'));
+    expect(api.showCalls, 0);
+    expect(c.busy, false);
+  });
+
+  test('31. GONE/CLOSE dari sesi lama tidak mematikan sesi baru; callback sesi lama tidak berefek', () async {
+    final api = FakeOverlay();
+    final c = mkCtl(api, []);
+    await c.toggleMirror();
+    final s1 = c.sync!;
+    final sid1 = s1.sid;
+    await c.toggleMirror(); // tutup mirror, jendela tetap terbuka
+    await c.toggleMirror(); // sesi baru
+    final s2 = c.sync!;
+    expect(s2.sid, greaterThan(sid1));
+    // pesan terlambat milik sesi lama
+    api.inbound.add('${cmBackPrefix}{"m":"GONE","sid":$sid1}');
+    api.inbound.add('${cmBackPrefix}{"m":"CLOSE","sid":$sid1}');
+    expect(c.mirrorOn, true);
+    expect(c.overlayOn, true);
+    expect(identical(c.sync, s2), true);
+    expect(api.inbound.hasListener, true);
+    // callback yang dipegang sesi lama tidak boleh menutup sesi baru
+    s1.onGone?.call();
+    s1.onClose?.call();
+    expect(c.mirrorOn, true);
+    expect(c.overlayOn, true);
+    expect(identical(c.sync, s2), true);
+    // GONE milik sesi aktif tetap bekerja
+    api.inbound.add('${cmBackPrefix}{"m":"GONE","sid":${s2.sid}}');
+    expect(c.mirrorOn, false);
+    expect(c.overlayOn, false);
+    c.dispose();
+  });
+
+  test('32. pembersihan sesi lama tidak menghapus listener sesi baru', () async {
+    final api = FakeOverlay();
+    final c = mkCtl(api, []);
+    await c.toggleMirror();
+    api.overlayX(); // GONE -> bersihkan
+    await c.toggleMirror(); // sesi baru langsung
+    expect(c.mirrorOn, true);
+    expect(api.inbound.hasListener, true);
+    final s2 = c.sync!;
+    await settle(60);
+    expect(identical(c.sync, s2), true, reason: 'retry/heartbeat sesi lama tidak mengganggu');
+    expect(api.showCalls, 2);
+    expect(api.showWhileRunning, 0);
+    // pesan balik untuk sesi baru masih diproses
+    api.inbound.add('${cmBackPrefix}{"m":"RESYNC","sid":${s2.sid}}');
+    final before = api.sent.length;
+    await settle(5);
+    expect(api.sent.length, greaterThan(before), reason: 'RESYNC dijawab FULL oleh sesi baru');
+    c.dispose();
+  });
+
+  test('33. isActive() selalu gagal: status tidak terkunci, tombol tetap membuka ulang jendela', () async {
+    final api = FakeOverlay();
+    final c = mkCtl(api, []);
+    await c.toggleMirror();
+    api.failActive = true;
+    api.overlayX(deliverGone: false); // jendela tertutup, tidak ada pesan, isActive tidak bisa dipercaya
+    await c.toggleMirror(); // menghentikan mirror (status usang)
+    expect(c.mirrorOn, false);
+    await c.toggleMirror(); // harus membuka lagi walau isActive gagal
+    expect(c.mirrorOn, true);
+    expect(api.running, true, reason: 'jendela benar-benar terbuka lagi');
+    expect(api.showWhileRunning, 0);
+    expect(c.busy, false);
+    c.dispose();
+  });
+
+  test('34. refresh dari luar (aplikasi aktif kembali) tidak mengganggu proses buka/tutup yang sedang berjalan', () async {
+    final api = FakeOverlay();
+    final c = mkCtl(api, []);
+    await c.toggleMirror();
+    api.closeGate = Completer<void>();
+    final closing = c.toggleOverlay();
+    await settle(5);
+    api.running = false;
+    await c.refresh();
+    expect(c.overlayOn, true, reason: 'refresh diabaikan saat proses berjalan');
+    api.closeGate!.complete();
+    await closing;
+    expect(c.overlayOn, false);
+    expect(c.busy, false);
+    // saat idle, refresh menyegarkan status usang
+    api.closeGate = null;
+    await c.toggleMirror();
+    api.overlayX(deliverGone: false);
+    expect(c.overlayOn, true);
+    await c.refresh();
+    expect(c.overlayOn, false);
+    expect(c.mirrorOn, false);
+    c.dispose();
   });
 
   test('payload: ukuran FULL/DELTA/VIEW dan kompatibilitas codec platform (shareData)', () async {

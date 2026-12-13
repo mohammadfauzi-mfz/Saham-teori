@@ -577,7 +577,10 @@ class _FxOverlayState extends State<FxOverlay> {
     }
     // Chart Mirror aktif: tampilkan grafik hasil sinkron (mesin indikator lama di atas tetap berjalan di belakang layar).
     if (cm.active) {
-      return ChartMirrorView(rx: cm, onResize: _resize, onMinimize: () => _resize(-step), onClose: () => FlutterOverlayWindow.closeOverlay());
+      return ChartMirrorView(rx: cm, onResize: _resize, onMinimize: () => _resize(-step), onClose: () async {
+        await Future.delayed(const Duration(milliseconds: 150)); // beri waktu pesan GONE terkirim ke halaman Analisis
+        FlutterOverlayWindow.closeOverlay();
+      });
     }
     final o = OvOpts.cur;
     if (s != null) {
@@ -794,8 +797,9 @@ class _FxOverlayState extends State<FxOverlay> {
                               padding: EdgeInsets.symmetric(horizontal: 4),
                               child: Icon(Icons.add_circle_outline, size: 20, color: Colors.white70))),
                       InkWell(
-                          onTap: () {
+                          onTap: () async {
                             cm.notifyGone(); // beri tahu halaman Analisis (Chart Mirror) bahwa jendela ditutup
+                            await Future.delayed(const Duration(milliseconds: 150));
                             FlutterOverlayWindow.closeOverlay();
                           },
                           child: const Icon(Icons.close, size: 20, color: Colors.white70)),

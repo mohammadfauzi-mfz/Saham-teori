@@ -186,18 +186,23 @@ class ChartMirrorSync {
     if (!raw.startsWith(cmBackPrefix)) return;
     try {
       final m = jsonDecode(raw.substring(cmBackPrefix.length)) as Map<String, dynamic>;
+      // GONE/CLOSE dari overlay milik sesi LAIN (sesi lama yang terlambat) tidak boleh mematikan sesi ini.
+      final from = m['sid'];
+      final foreign = from != null && from != sid;
       switch (m['m']) {
         case 'HELLO':
         case 'RESYNC':
           announce();
           break;
         case 'GONE':
+          if (foreign) break;
           active = false;
           _viewTimer?.cancel();
           _pendingView = null;
           onGone?.call();
           break;
         case 'CLOSE':
+          if (foreign) break;
           active = false;
           _viewTimer?.cancel();
           _pendingView = null;
@@ -429,7 +434,7 @@ class ChartMirrorReceiver extends ChangeNotifier {
 
   void _back(String t) {
     try {
-      sendBack?.call(cmBackPrefix + jsonEncode({'m': t}));
+      sendBack?.call(cmBackPrefix + jsonEncode({'m': t, 'sid': sid}));
     } catch (_) {}
   }
 
@@ -438,8 +443,19 @@ class ChartMirrorReceiver extends ChangeNotifier {
 
   /// Overlay akan ditutup dari tombolnya: beri tahu main agar menghentikan Chart Mirror dan menandai overlay tidak aktif.
   void notifyGone() {
-    active = false;
     _back('GONE');
+    // jendela ditutup: buang seluruh status sesi supaya pembukaan berikutnya mulai bersih (tanpa data/sesi lama)
+    active = false;
+    _userClosed = false;
+    snap = null;
+    sid = null;
+    lastSeq = -1;
+    dataSeq = -1;
+    lastMsgAt = null;
+    hbLu = null;
+    hbErr = false;
+    hbActive = true;
+    _retired.clear();
     notifyListeners();
   }
 
@@ -643,4 +659,269 @@ class _MirrorPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant CustomPainter oldDelegate) => true;
+}
+
+// =====================================================================
+// SIKLUS HIDUP JENDELA MELAYANG + CHART MIRROR (halaman Analisis)
+// Satu-satunya pemilik status overlayOn / mirrorOn, sesi pengirim, listener, dan heartbeat.
+// Logika dipisah dari UI agar siklus buka -> tutup -> buka dapat diuji tanpa perangkat.
+// =====================================================================
+
+/// Pembungkus plugin jendela melayang (diganti tiruan pada tes).
+abstract class OverlayApi {
+  Future<bool> isActive();
+
+  /// Izin tampil di atas aplikasi lain (meminta bila belum ada). False = ditolak.
+  Future<bool> permitted();
+  Future<void> show();
+  Future<void> close();
+  Future<void> share(String message);
+
+  /// Pesan dari overlay ke main.
+  Stream<dynamic> get messages;
+}
+
+class ChartMirrorController {
+  ChartMirrorController({
+    required this.api,
+    required this.snapshot,
+    required this.info,
+    required this.canMirror,
+    this.onChange,
+    this.say,
+    this.afterShow,
+    this.beforeMirror,
+    this.checkGap = const Duration(milliseconds: 150),
+    this.pollGap = const Duration(milliseconds: 100),
+    this.heartbeatEvery = const Duration(seconds: 5),
+    this.retryDelays = const [800, 1000, 1700],
+    this.viewMinGap = const Duration(milliseconds: 80),
+  });
+
+  final OverlayApi api;
+  final ChartSnapshot? Function() snapshot;
+  final Map<String, dynamic> Function() info;
+  final bool Function() canMirror;
+  final VoidCallback? onChange;
+  final void Function(String)? say;
+  final Future<void> Function()? afterShow, beforeMirror;
+  final Duration checkGap, pollGap, heartbeatEvery, viewMinGap;
+  final List<int> retryDelays;
+
+  bool overlayOn = false;
+  bool mirrorOn = false;
+  bool busy = false;
+  String? lastError;
+  ChartMirrorSync? sync;
+  StreamSubscription? _sub;
+  int sessionsStarted = 0;
+  bool _disposed = false;
+
+  void _changed() {
+    if (!_disposed) onChange?.call();
+  }
+
+  void _say(String m) {
+    if (!_disposed) say?.call(m);
+  }
+
+  bool _unknown = false; // isActive() gagal: kondisi jendela tidak diketahui
+
+  Future<bool> _activeNow() async {
+    try {
+      final a = await api.isActive();
+      _unknown = false;
+      return a;
+    } catch (_) {
+      _unknown = true;
+      return true; // gagal memeriksa bukan bukti jendela tertutup
+    }
+  }
+
+  /// Selaraskan overlayOn dengan kondisi sebenarnya. Dianggap tertutup hanya bila dua pemeriksaan berturut-turut menyatakan tidak aktif.
+  Future<void> reconcile() async {
+    if (!overlayOn || _disposed) return;
+    if (await _activeNow()) return;
+    await Future<void>.delayed(checkGap);
+    if (!overlayOn || _disposed || await _activeNow()) return;
+    overlayOn = false;
+    await _stopMirror(tell: false);
+    _changed();
+  }
+
+  /// Untuk pemicu dari luar (aplikasi aktif kembali): tidak mengganggu proses buka/tutup yang sedang berjalan.
+  Future<void> refresh() async {
+    if (busy) return;
+    await reconcile();
+  }
+
+  // ---------------- tombol "Indikator melayang" ----------------
+  Future<void> toggleOverlay() async {
+    if (busy) {
+      _say('Sedang memproses jendela melayang, coba lagi sebentar');
+      return;
+    }
+    busy = true;
+    try {
+      final was = overlayOn;
+      await reconcile();
+      if (was && !overlayOn) {
+        _say('Jendela melayang sudah tertutup. Tekan lagi untuk membukanya.');
+        return;
+      }
+      if (overlayOn) {
+        await _close();
+      } else {
+        await _open();
+      }
+    } finally {
+      busy = false;
+      _changed();
+    }
+  }
+
+  Future<void> _close() async {
+    await _stopMirror(tell: true);
+    try {
+      await api.close();
+    } catch (e) {
+      lastError = '$e';
+      _say('Gagal menutup jendela melayang: $e');
+    }
+    overlayOn = false;
+    _changed();
+  }
+
+  Future<bool> _open() async {
+    try {
+      if (!await api.permitted()) {
+        _say('Izin "Tampil di atas aplikasi lain" diperlukan');
+        return false;
+      }
+      // Layanan lama yang masih berjalan: show() pada layanan yang berjalan bisa MENUTUP jendela (bukan membukanya).
+      if (await _activeNow() || _unknown) {
+        try {
+          await api.close();
+        } catch (_) {}
+        for (var i = 0; i < 15 && await _activeNow() && !_unknown; i++) {
+          await Future<void>.delayed(pollGap);
+        }
+      }
+      await api.show();
+      overlayOn = true;
+      lastError = null;
+      _changed();
+      final a = afterShow;
+      if (a != null) {
+        // sinkron protokol lama (800/1000/1700 ms) berjalan di latar; tidak menahan tombol
+        a().catchError((_) {});
+      }
+      return true;
+    } catch (e) {
+      lastError = '$e';
+      overlayOn = false;
+      _say('Jendela melayang gagal: $e');
+      _changed();
+      return false;
+    }
+  }
+
+  // ---------------- tombol "Tampilkan grafik di indikator melayang" ----------------
+  Future<void> toggleMirror() async {
+    if (busy) {
+      _say('Sedang memproses jendela melayang, coba lagi sebentar');
+      return;
+    }
+    busy = true;
+    try {
+      final was = mirrorOn;
+      await reconcile(); // status bisa usang bila jendela ditutup tanpa pesan (GONE hilang)
+      if (was && !mirrorOn) {
+        _say('Jendela melayang sudah tertutup. Tekan lagi untuk membukanya.');
+        return;
+      }
+      if (mirrorOn) {
+        await _stopMirror(tell: true);
+        return;
+      }
+      if (!canMirror()) {
+        _say('Grafik melayang hanya untuk instrumen forex/emas (seperti indikator melayang)');
+        return;
+      }
+      // kondisi jendela tidak diketahui (isActive gagal): buka ulang dengan menutup dulu, agar tidak terkunci pada status usang
+      if ((!overlayOn || _unknown) && !await _open()) return;
+      if (_disposed) return;
+      final b = beforeMirror;
+      if (b != null) await b();
+      final s = ChartMirrorSync(api.share, viewMinGap: viewMinGap); // sid baru, tidak pernah memakai ulang sid lama
+      sessionsStarted++;
+      sync = s;
+      mirrorOn = true;
+      // callback terikat pada sesi ini: kejadian dari sesi lama tidak boleh menutup sesi yang lebih baru
+      s.onClose = () {
+        if (sync == s) _stopMirror(tell: false);
+      };
+      s.onGone = () => _onGone(s);
+      _sub = api.messages.listen((e) => s.onBack(e.toString()), onError: (_) {});
+      s.startHeartbeat(info, every: heartbeatEvery, isAlive: api.isActive, onGone: () => _onGone(s));
+      _changed();
+      await s.setMode(true);
+      final snap = snapshot();
+      if (snap != null) await s.pushData(snap);
+      _announceLater(s);
+    } catch (e) {
+      lastError = '$e';
+      _say('Chart Mirror gagal dibuka: $e');
+      await _stopMirror(tell: false);
+    } finally {
+      busy = false;
+      _changed();
+    }
+  }
+
+  void _announceLater(ChartMirrorSync s) {
+    () async {
+      for (final ms in retryDelays) {
+        await Future<void>.delayed(Duration(milliseconds: ms));
+        if (_disposed || sync != s) return;
+        await s.announce();
+      }
+    }()
+        .catchError((_) {});
+  }
+
+  /// Overlay ditutup dari tombolnya / sistem: hentikan Chart Mirror dan selaraskan status.
+  void _onGone(ChartMirrorSync from) {
+    if (sync != from) return; // sesi sudah diganti: abaikan
+    overlayOn = false;
+    _stopMirror(tell: false);
+  }
+
+  Future<void> _stopMirror({bool tell = true}) async {
+    final s = sync;
+    final sub = _sub;
+    sync = null;
+    _sub = null;
+    final was = mirrorOn;
+    mirrorOn = false;
+    sub?.cancel();
+    if (s != null) {
+      if (tell) {
+        try {
+          await s.setMode(false).timeout(const Duration(seconds: 1));
+        } catch (_) {}
+      }
+      s.dispose();
+    }
+    if (was || s != null) _changed();
+  }
+
+  void dispose() {
+    _disposed = true;
+    _sub?.cancel();
+    _sub = null;
+    sync?.dispose();
+    sync = null;
+    mirrorOn = false;
+  }
 }
