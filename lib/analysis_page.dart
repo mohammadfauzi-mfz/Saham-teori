@@ -1,6 +1,8 @@
 import 'rsidiv.dart';
 import 'keylevel.dart';
 import 'ob_panel.dart';
+import 'chart_mirror.dart';
+import 'chart_snapshot.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show FontFeature;
@@ -98,6 +100,11 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   bool inWatch = false;
   Timer? _timer;
   bool autoOn = false, refreshing = false, overlayOn = false;
+  // Chart Mirror: grafik Analisis disalin ke jendela melayang (hanya data hasil Analisis yang dikirim; tanpa analisis ulang)
+  ChartMirrorSync? _cm;
+  StreamSubscription? _cmSub;
+  bool chartMirror = false, _cmBusy = false;
+  String _cmSig = '';
   int autoSec = 10;
   DateTime? lastUp;
   String? autoErr;
@@ -170,6 +177,8 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    _cm?.dispose();
+    _cmSub?.cancel();
     super.dispose();
   }
 
@@ -177,6 +186,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   void didChangeAppLifecycleState(AppLifecycleState s) {
     if (s == AppLifecycleState.resumed) {
       _restartTimer();
+      _cm?.announce(); // kembali aktif: kirim ulang FULL agar grafik melayang pulih ke LIVE
       if (autoOn && fx) refreshQuiet();
     } else {
       _timer?.cancel();
@@ -241,6 +251,127 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       if (mounted) setState(() => autoErr = 'Gagal refresh (koneksi/limit data)');
     } finally {
       refreshing = false;
+    }
+  }
+
+  // ---------------- Chart Mirror ----------------
+  ChartView _cmView() => ChartView(
+      count: count,
+      off: off,
+      cross: cross,
+      oMA: oMA,
+      oBB: oBB,
+      oSR: oSR,
+      oSMC: oSMC,
+      oFib: oFib,
+      oMoon: oMoon,
+      klasik: klasik,
+      maSel: Set<int>.of(maSel),
+      zoneLabel: (fx && short) ? 'Zona jual' : 'Zona beli');
+
+  ChartSnapshot? _cmBuild() {
+    if (data.length < 30) return null;
+    return ChartSnapshot(
+        code: loadedCode,
+        interval: interval,
+        priceDec: priceDec,
+        dataAt: DateTime.now().millisecondsSinceEpoch,
+        candles: data,
+        extras: ChartExtras(
+            reco: cur,
+            smc: smc,
+            fib: (oFib && smc != null) ? fibPlanOf(closedOnly(data, interval, code), smc) : null,
+            sr: sr),
+        view: _cmView());
+  }
+
+  /// Dipanggil dari chartArea (setiap grafik digambar ulang): kirim DATA bila data/analisis berganti, selain itu VIEW bila tampilan berubah.
+  void _cmTick() {
+    final s = _cm;
+    if (s == null || !chartMirror || data.length < 30) return;
+    final l = data.last;
+    final sig = '$loadedCode|$interval|${identityHashCode(data)}|${data.length}|${l.c}|${l.h}|${l.l}|${identityHashCode(smc)}|${identityHashCode(cur)}|$oFib|$oSMC';
+    if (sig != _cmSig) {
+      _cmSig = sig;
+      final snap = _cmBuild();
+      if (snap != null) s.pushData(snap);
+    } else {
+      s.pushView(_cmView());
+    }
+  }
+
+  /// Overlay sudah tertutup (tombol di overlay / sistem): hentikan Chart Mirror dan selaraskan status tombol.
+  /// Hanya sisi Chart Mirror dan penanda overlayOn yang disentuh; mesin indikator lama tidak diubah.
+  void _cmOverlayGone() {
+    _cmStop(tellOverlay: false);
+    if (mounted && overlayOn) setState(() => overlayOn = false);
+  }
+
+  Future<void> _cmStop({bool tellOverlay = true}) async {
+    final s = _cm;
+    _cm = null;
+    _cmSub?.cancel();
+    _cmSub = null;
+    if (mounted) setState(() => chartMirror = false);
+    if (s != null) {
+      if (tellOverlay) await s.setMode(false);
+      s.dispose();
+    }
+  }
+
+  Future<void> toggleChartMirror() async {
+    if (_cmBusy) return;
+    _cmBusy = true;
+    try {
+      await _toggleChartMirror();
+    } finally {
+      _cmBusy = false;
+    }
+  }
+
+  Future<void> _toggleChartMirror() async {
+    final msg = ScaffoldMessenger.of(context);
+    if (chartMirror) {
+      await _cmStop();
+      return;
+    }
+    if (!fx) {
+      msg.showSnackBar(const SnackBar(content: Text('Grafik melayang hanya untuk instrumen forex/emas (seperti indikator melayang)')));
+      return;
+    }
+    if (!overlayOn) await toggleOverlay();
+    if (!overlayOn || !mounted) return;
+    if (Settings.ovStep < 3) {
+      setState(() => Settings.ovStep = 3);
+      await Settings.save();
+      try {
+        await FlutterOverlayWindow.resizeOverlay(ovWidths[3], ovH(ovWidths[3]), true);
+      } catch (_) {}
+      _syncOverlay();
+    }
+    final s = ChartMirrorSync((m) => FlutterOverlayWindow.shareData(m));
+    s.onClose = () => _cmStop(tellOverlay: false);
+    s.onGone = _cmOverlayGone;
+    _cm = s;
+    _cmSub = FlutterOverlayWindow.overlayListener.listen((e) => s.onBack(e.toString()));
+    s.startHeartbeat(
+        () => {
+              'act': WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+              'auto': autoOn && fx,
+              'sec': autoSec,
+              'lu': lastUp?.millisecondsSinceEpoch,
+              'err': autoErr != null,
+            },
+        isAlive: () async => await FlutterOverlayWindow.isActive(),
+        onGone: _cmOverlayGone);
+    setState(() => chartMirror = true);
+    _cmSig = '';
+    await s.setMode(true);
+    _cmTick();
+    for (final ms in [800, 1000, 1700]) {
+      await Future.delayed(Duration(milliseconds: ms));
+      if (!mounted || _cm != s) return;
+      await s.announce();
     }
   }
 
@@ -318,6 +449,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     final msg = ScaffoldMessenger.of(context);
     try {
       if (overlayOn) {
+        if (chartMirror) await _cmStop();
         await FlutterOverlayWindow.closeOverlay();
         if (mounted) setState(() => overlayOn = false);
         return;
@@ -2082,6 +2214,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   }
 
   Widget chartArea(Indicators i) {
+    _cmTick();
     final n = data.length;
     final r = _range(n);
     final idx = (cross ?? (r[1] - 1)).clamp(0, n - 1).toInt();
@@ -2354,6 +2487,10 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
             onPressed: toggleOverlay,
             icon: Icon(overlayOn ? Icons.picture_in_picture : Icons.picture_in_picture_alt_outlined, size: 18),
             label: Text(overlayOn ? 'Tutup indikator melayang' : 'Indikator melayang')),
+        OutlinedButton.icon(
+            onPressed: toggleChartMirror,
+            icon: Icon(chartMirror ? Icons.speed : Icons.show_chart, size: 18),
+            label: Text(chartMirror ? 'Kembali ke tampilan indikator' : 'Tampilkan grafik di indikator melayang')),
         OutlinedButton.icon(
             onPressed: openOvOpts,
             icon: const Icon(Icons.tune, size: 18),

@@ -1,4 +1,5 @@
 import 'notiflog.dart';
+import 'chart_mirror.dart';
 import 'dart:async';
 import 'package:app_launcher/app_launcher.dart';
 import 'package:flutter/material.dart';
@@ -214,6 +215,9 @@ class _FxOverlayState extends State<FxOverlay> {
   int prevStep = 3; // ukuran sebelum diubah ke Titik (dipakai saat bulatan diketuk)
   String lastMainStep = '';
   StreamSubscription? sub;
+  // Chart Mirror (hanya penerima/penggambar; tidak menjalankan analisis dan tidak mengambil data)
+  final cm = ChartMirrorReceiver();
+  bool _cmWas = false;
   SetupEval? ev;
   DateTime? evAt;
   bool evBusy = false;
@@ -332,6 +336,22 @@ class _FxOverlayState extends State<FxOverlay> {
     super.initState();
     OvOpts.load();
     sub = FlutterOverlayWindow.overlayListener.listen(_onData);
+    cm.sendBack = (m) {
+      Future.sync(() => FlutterOverlayWindow.shareData(m)).catchError((_) {});
+    };
+    cm.addListener(() {
+      if (cm.active != _cmWas && mounted) {
+        _cmWas = cm.active;
+        lastW = 0;
+        lastH = 0;
+        setState(() {});
+      }
+    });
+    for (final ms in [300, 1500, 3500]) {
+      Future.delayed(Duration(milliseconds: ms), () {
+        if (mounted && cm.snap == null) cm.hello();
+      });
+    }
     // muat pengaturan (termasuk selaras harga broker) sebelum pengambilan data pertama
     Settings.load().catchError((_) {}).whenComplete(() {
       if (mounted) _restart();
@@ -342,11 +362,17 @@ class _FxOverlayState extends State<FxOverlay> {
   void dispose() {
     sub?.cancel();
     timer?.cancel();
+    cm.dispose();
     super.dispose();
   }
 
   void _onData(dynamic e) {
-    final p = e.toString().split('|');
+    final raw = e.toString();
+    if (raw.startsWith(cmPrefix)) {
+      cm.handle(raw);
+      return;
+    }
+    final p = raw.split('|');
     if (p.length < 3) return;
     if (p.length > 4) {
       OvOpts.cur
@@ -548,6 +574,10 @@ class _FxOverlayState extends State<FxOverlay> {
           ),
         ),
       );
+    }
+    // Chart Mirror aktif: tampilkan grafik hasil sinkron (mesin indikator lama di atas tetap berjalan di belakang layar).
+    if (cm.active) {
+      return ChartMirrorView(rx: cm, onResize: _resize, onMinimize: () => _resize(-step), onClose: () => FlutterOverlayWindow.closeOverlay());
     }
     final o = OvOpts.cur;
     if (s != null) {
@@ -764,7 +794,10 @@ class _FxOverlayState extends State<FxOverlay> {
                               padding: EdgeInsets.symmetric(horizontal: 4),
                               child: Icon(Icons.add_circle_outline, size: 20, color: Colors.white70))),
                       InkWell(
-                          onTap: () => FlutterOverlayWindow.closeOverlay(),
+                          onTap: () {
+                            cm.notifyGone(); // beri tahu halaman Analisis (Chart Mirror) bahwa jendela ditutup
+                            FlutterOverlayWindow.closeOverlay();
+                          },
                           child: const Icon(Icons.close, size: 20, color: Colors.white70)),
                     ]),
                     Row(crossAxisAlignment: CrossAxisAlignment.end, children: [

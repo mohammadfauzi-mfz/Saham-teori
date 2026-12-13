@@ -1,0 +1,39 @@
+name: Uji Chart Mirror (tanpa build)
+# Pemicu: push HANYA ke branch feature/chart-mirror dan manual (workflow_dispatch).
+# Tidak ada langkah pembangunan aplikasi, tidak ada rilis, tidak ada rahasia.
+on:
+  push:
+    branches:
+      - feature/chart-mirror
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  uji:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Pastikan file mesin terlindungi tidak berubah dibanding main
+        run: |
+          git fetch origin main
+          git diff --stat origin/main -- lib/smc.dart lib/mtf.dart lib/decision.dart lib/notifier.dart lib/monitor.dart lib/keylevel.dart lib/ob_strength.dart lib/ob_confirm.dart lib/ob_alert.dart lib/ob_fib.dart lib/autoscan.dart lib/deriv.dart lib/charts.dart
+          git diff --quiet origin/main -- lib/smc.dart lib/mtf.dart lib/decision.dart lib/notifier.dart lib/monitor.dart lib/keylevel.dart lib/ob_strength.dart lib/ob_confirm.dart lib/ob_alert.dart lib/ob_fib.dart lib/autoscan.dart lib/deriv.dart lib/charts.dart
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Persiapan proyek (sama dengan analyze.yml; hanya untuk resolusi paket)
+        run: |
+          flutter create --platforms=android --project-name saham_teori --org com.fauzi tmp_app
+          cp -r tmp_app/android android
+          rm -rf tmp_app
+          flutter pub get
+      - name: flutter analyze (error = gagal)
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Uji Chart Mirror (termasuk ukuran payload)
+        if: ${{ !cancelled() }}
+        run: flutter test --reporter expanded test/chart_mirror_test.dart
+      - name: Uji lengkap untuk regresi (flutter test)
+        if: ${{ !cancelled() }}
+        run: flutter test --reporter expanded
