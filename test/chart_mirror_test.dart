@@ -1212,13 +1212,15 @@ void main() {
     await s1.cancel();
     src.add(2);
     await s2.cancel();
-    final s3 = bus.stream.listen(a.add); // pendengar baru setelah semua dibatalkan
+    final errs3 = <Object>[];
+    final s3 = bus.stream.listen(a.add, onError: errs3.add); // pendengar baru setelah semua dibatalkan
     src.add(3);
     src.addError(StateError('x'));
     await Future<void>.delayed(Duration.zero);
     await s3.cancel();
     expect(a, [1, 3]);
     expect(b, [1, 2]);
+    expect(errs3.length, 1, reason: 'galat sumber diteruskan ke pendengar');
     expect(bus.sourceListens, 1);
     expect(() => src.stream.listen((_) {}), throwsStateError, reason: 'sumber asli memang single-subscription');
     expect(bus.hasListeners, false);
