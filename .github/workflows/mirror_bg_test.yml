@@ -1,0 +1,46 @@
+name: Uji Fix Chart Mirror Background (tanpa build)
+# Pemicu: push HANYA ke branch fix/mirror-background dan manual. Tanpa build aplikasi, rilis, atau rahasia.
+on:
+  push:
+    branches:
+      - fix/mirror-background
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  uji:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Berkas terlindungi (mesin, protokol Chart Mirror, notifikasi, floating lama, OB Quality, signing, updater) harus identik dengan main
+        run: |
+          git fetch origin main
+          git diff --stat origin/main -- lib/smc.dart lib/mtf.dart lib/decision.dart lib/notifier.dart lib/monitor.dart lib/keylevel.dart lib/ob_strength.dart lib/ob_confirm.dart lib/ob_alert.dart lib/ob_fib.dart lib/autoscan.dart lib/deriv.dart lib/chart_mirror.dart lib/chart_snapshot.dart lib/charts.dart lib/fxlive.dart lib/main.dart lib/ob_quality.dart lib/ob_quality_panel.dart lib/ob_panel.dart lib/updater.dart pubspec.yaml tools/patch_android.py .github/workflows/build.yml
+          git diff --quiet origin/main -- lib/smc.dart lib/mtf.dart lib/decision.dart lib/notifier.dart lib/monitor.dart lib/keylevel.dart lib/ob_strength.dart lib/ob_confirm.dart lib/ob_alert.dart lib/ob_fib.dart lib/autoscan.dart lib/deriv.dart lib/chart_mirror.dart lib/chart_snapshot.dart lib/charts.dart lib/fxlive.dart lib/main.dart lib/ob_quality.dart lib/ob_quality_panel.dart lib/ob_panel.dart lib/updater.dart pubspec.yaml tools/patch_android.py .github/workflows/build.yml
+      - name: Ringkasan berkas yang berubah dibanding main
+        run: git diff --stat origin/main
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Persiapan proyek (hanya untuk resolusi paket)
+        run: |
+          flutter create --platforms=android --project-name saham_teori --org com.fauzi tmp_app
+          cp -r tmp_app/android android
+          rm -rf tmp_app
+          flutter pub get
+      - name: flutter analyze (error = gagal)
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Uji fix Chart Mirror background
+        if: ${{ !cancelled() }}
+        run: flutter test --reporter expanded test/mirror_bg_test.dart
+      - name: Uji Chart Mirror (tidak boleh berubah)
+        if: ${{ !cancelled() }}
+        run: flutter test --reporter expanded test/chart_mirror_test.dart
+      - name: Uji OB Quality Rating
+        if: ${{ !cancelled() }}
+        run: flutter test --reporter expanded test/ob_quality_test.dart
+      - name: Uji lengkap untuk regresi (flutter test)
+        if: ${{ !cancelled() }}
+        run: flutter test --reporter expanded

@@ -4,6 +4,7 @@ import 'ob_panel.dart';
 import 'ob_quality.dart';
 import 'ob_quality_panel.dart';
 import 'chart_mirror.dart';
+import 'mirror_bg.dart';
 import 'chart_snapshot.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -109,7 +110,15 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     api: _PluginOverlayApi(),
     snapshot: _cmBuild,
     info: () => {
-      'act': WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+      // act = sumber data benar-benar masih memperbarui (bukan sekadar heartbeat berjalan)
+      'act': mirrorSourceActive(
+          autoOn: autoOn,
+          fx: fx,
+          resumed: _resumed,
+          timerOn: _timer != null,
+          luMs: lastUp?.millisecondsSinceEpoch,
+          nowMs: DateTime.now().millisecondsSinceEpoch,
+          sec: autoSec),
       'auto': autoOn && fx,
       'sec': autoSec,
       'lu': lastUp?.millisecondsSinceEpoch,
@@ -117,7 +126,9 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     },
     canMirror: () => fx,
     onChange: () {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      _applyTimer(); // Chart Mirror dibuka/ditutup: timer ikut menyesuaikan (mis. ditutup saat di background -> berhenti)
+      setState(() {});
     },
     say: (m) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
@@ -208,13 +219,29 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   @override
   void didChangeAppLifecycleState(AppLifecycleState s) {
     if (s == AppLifecycleState.resumed) {
-      _restartTimer();
+      _applyTimer(); // tidak membuat timer baru bila sudah ada (tanpa timer ganda)
       _cmc.sync?.announce(); // kembali aktif: kirim ulang FULL agar grafik melayang pulih ke LIVE
       _cmc.refresh(); // selaraskan status overlay bila ditutup selagi aplikasi di background
       if (autoOn && fx) refreshQuiet();
     } else {
+      _applyTimer(); // tetap hidup bila Chart Mirror terbuka; selain itu berhenti seperti semula
+    }
+  }
+
+  bool get _resumed {
+    final st = WidgetsBinding.instance.lifecycleState;
+    return st == null || st == AppLifecycleState.resumed; // null = belum ada status platform (awal proses): anggap foreground
+  }
+
+  bool get _wantTimer => keepRefreshTimer(autoOn: autoOn, fx: fx, resumed: _resumed, mirrorOn: _cmc.mirrorOn);
+
+  /// Satu-satunya tempat timer dibuat/dihentikan secara otomatis: idempoten (tidak pernah menggandakan timer).
+  void _applyTimer() {
+    if (!_wantTimer) {
       _timer?.cancel();
       _timer = null;
+    } else {
+      _timer ??= Timer.periodic(Duration(seconds: autoSec), (_) => refreshQuiet());
     }
   }
 
@@ -227,7 +254,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   void _restartTimer() {
     _timer?.cancel();
     _timer = null;
-    if (autoOn && fx) _timer = Timer.periodic(Duration(seconds: autoSec), (_) => refreshQuiet());
+    _applyTimer();
   }
 
   /// Refresh diam-diam (tanpa spinner), posisi geser/zoom grafik dipertahankan. Khusus forex.
@@ -268,6 +295,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         lastUp = DateTime.now();
         autoErr = null;
       });
+      _cmTick(); // kirim ke grafik melayang dari jalur refresh (build tidak berjalan di background)
       _zoneReco(c, iv, true, Fund());
       _ctx();
       runEval(); // murah: data timeframe lain di-cache 60 detik
@@ -475,6 +503,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         recoS = r2;
         zoneOk = true;
       });
+      _cmTick(); // rekomendasi zona berubah: dikirim juga saat di background
     } catch (_) {
       if (mounted && zoneIvFor(iv) != null) setState(() => zoneOk = false);
     }
