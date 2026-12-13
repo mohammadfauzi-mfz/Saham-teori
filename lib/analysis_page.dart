@@ -1,6 +1,8 @@
 import 'rsidiv.dart';
 import 'keylevel.dart';
 import 'ob_panel.dart';
+import 'chart_mirror.dart';
+import 'chart_snapshot.dart';
 import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show FontFeature;
@@ -97,7 +99,33 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   bool pVol = true, pRSI = true, pMACD = true, pStoch = false, pADX = false, pAO = false;
   bool inWatch = false;
   Timer? _timer;
-  bool autoOn = false, refreshing = false, overlayOn = false;
+  bool autoOn = false, refreshing = false;
+  // Chart Mirror: grafik Analisis disalin ke jendela melayang (hanya data hasil Analisis yang dikirim; tanpa analisis ulang)
+  String _cmSig = '';
+  // Pemilik tunggal status jendela melayang (overlayOn), sesi Chart Mirror, listener, dan heartbeat.
+  late final ChartMirrorController _cmc = ChartMirrorController(
+    api: _PluginOverlayApi(),
+    snapshot: _cmBuild,
+    info: () => {
+      'act': WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed,
+      'auto': autoOn && fx,
+      'sec': autoSec,
+      'lu': lastUp?.millisecondsSinceEpoch,
+      'err': autoErr != null,
+    },
+    canMirror: () => fx,
+    onChange: () {
+      if (mounted) setState(() {});
+    },
+    say: (m) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+    },
+    afterShow: _syncOverlayRetries,
+    beforeMirror: _cmPrepare,
+  );
+  bool get overlayOn => _cmc.overlayOn;
+  set overlayOn(bool v) => _cmc.overlayOn = v;
+  bool get chartMirror => _cmc.mirrorOn;
   int autoSec = 10;
   DateTime? lastUp;
   String? autoErr;
@@ -135,6 +163,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   @override
   void initState() {
     super.initState();
+    overlayBus.prime(); // dengarkan stream plugin sekali di engine utama (single-subscription), dibagikan via broadcast
     WidgetSync.pinned().then((v) {
       if (mounted) setState(() => wgPin = v);
     });
@@ -170,6 +199,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    _cmc.dispose();
     super.dispose();
   }
 
@@ -177,6 +207,8 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   void didChangeAppLifecycleState(AppLifecycleState s) {
     if (s == AppLifecycleState.resumed) {
       _restartTimer();
+      _cmc.sync?.announce(); // kembali aktif: kirim ulang FULL agar grafik melayang pulih ke LIVE
+      _cmc.refresh(); // selaraskan status overlay bila ditutup selagi aplikasi di background
       if (autoOn && fx) refreshQuiet();
     } else {
       _timer?.cancel();
@@ -243,6 +275,74 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       refreshing = false;
     }
   }
+
+  // ---------------- Chart Mirror ----------------
+  ChartView _cmView() => ChartView(
+      count: count,
+      off: off,
+      cross: cross,
+      oMA: oMA,
+      oBB: oBB,
+      oSR: oSR,
+      oSMC: oSMC,
+      oFib: oFib,
+      oMoon: oMoon,
+      klasik: klasik,
+      maSel: Set<int>.of(maSel),
+      zoneLabel: (fx && short) ? 'Zona jual' : 'Zona beli');
+
+  ChartSnapshot? _cmBuild() {
+    if (data.length < 30) return null;
+    return ChartSnapshot(
+        code: loadedCode,
+        interval: interval,
+        priceDec: priceDec,
+        dataAt: DateTime.now().millisecondsSinceEpoch,
+        candles: data,
+        extras: ChartExtras(
+            reco: cur,
+            smc: smc,
+            fib: (oFib && smc != null) ? fibPlanOf(closedOnly(data, interval, code), smc) : null,
+            sr: sr),
+        view: _cmView());
+  }
+
+  /// Dipanggil dari chartArea (setiap grafik digambar ulang): kirim DATA bila data/analisis berganti, selain itu VIEW bila tampilan berubah.
+  void _cmTick() {
+    final s = _cmc.sync;
+    if (s == null || !_cmc.mirrorOn || data.length < 30) return;
+    final l = data.last;
+    final sig = '$loadedCode|$interval|${identityHashCode(data)}|${data.length}|${l.c}|${l.h}|${l.l}|${identityHashCode(smc)}|${identityHashCode(cur)}|$oFib|$oSMC';
+    if (sig != _cmSig) {
+      _cmSig = sig;
+      final snap = _cmBuild();
+      if (snap != null) s.pushData(snap);
+    } else {
+      s.pushView(_cmView());
+    }
+  }
+
+  /// Ukuran jendela minimal untuk grafik (hanya bila pengguna memilih ukuran sangat kecil).
+  Future<void> _cmPrepare() async {
+    if (Settings.ovStep < 3) {
+      if (mounted) setState(() => Settings.ovStep = 3);
+      await Settings.save();
+      try {
+        await FlutterOverlayWindow.resizeOverlay(ovWidths[3], ovH(ovWidths[3]), true);
+      } catch (_) {}
+      _syncOverlay();
+    }
+  }
+
+  Future<void> _syncOverlayRetries() async {
+    for (final ms in [800, 1000, 1700]) {
+      await Future.delayed(Duration(milliseconds: ms));
+      if (!mounted || !overlayOn) return;
+      await _syncOverlay();
+    }
+  }
+
+  Future<void> toggleChartMirror() => _cmc.toggleMirror();
 
   Future<void> _syncOverlay() async {
     if (!overlayOn || !fx) return;
@@ -314,36 +414,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                 )));
   }
 
-  Future<void> toggleOverlay() async {
-    final msg = ScaffoldMessenger.of(context);
-    try {
-      if (overlayOn) {
-        await FlutterOverlayWindow.closeOverlay();
-        if (mounted) setState(() => overlayOn = false);
-        return;
-      }
-      var ok = await FlutterOverlayWindow.isPermissionGranted();
-      if (!ok) ok = (await FlutterOverlayWindow.requestPermission()) ?? false;
-      if (!ok) {
-        msg.showSnackBar(const SnackBar(content: Text('Izin "Tampil di atas aplikasi lain" diperlukan')));
-        return;
-      }
-      await FlutterOverlayWindow.showOverlay(
-          enableDrag: true,
-          overlayTitle: 'Saham Teori',
-          overlayContent: 'Indikator forex aktif',
-          alignment: OverlayAlignment.topRight,
-          height: ovH(ovWidths[Settings.ovStep]),
-          width: ovWidths[Settings.ovStep]);
-      if (mounted) setState(() => overlayOn = true);
-      for (final ms in [800, 1000, 1700]) {
-        await Future.delayed(Duration(milliseconds: ms));
-        await _syncOverlay();
-      }
-    } catch (e) {
-      msg.showSnackBar(SnackBar(content: Text('Jendela melayang gagal: $e')));
-    }
-  }
+  Future<void> toggleOverlay() => _cmc.toggleOverlay();
 
   String get code => ctl.text.trim().toUpperCase().replaceAll('.JK', '');
 
@@ -2082,6 +2153,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   }
 
   Widget chartArea(Indicators i) {
+    _cmTick();
     final n = data.length;
     final r = _range(n);
     final idx = (cross ?? (r[1] - 1)).clamp(0, n - 1).toInt();
@@ -2354,6 +2426,10 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
             onPressed: toggleOverlay,
             icon: Icon(overlayOn ? Icons.picture_in_picture : Icons.picture_in_picture_alt_outlined, size: 18),
             label: Text(overlayOn ? 'Tutup indikator melayang' : 'Indikator melayang')),
+        OutlinedButton.icon(
+            onPressed: toggleChartMirror,
+            icon: Icon(chartMirror ? Icons.speed : Icons.show_chart, size: 18),
+            label: Text(chartMirror ? 'Kembali ke tampilan indikator' : 'Tampilkan grafik di indikator melayang')),
         OutlinedButton.icon(
             onPressed: openOvOpts,
             icon: const Icon(Icons.tune, size: 18),
@@ -2669,4 +2745,39 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       ),
     );
   }
+}
+
+/// Penghubung ke plugin flutter_overlay_window (parameter jendela sama seperti sebelumnya).
+class _PluginOverlayApi implements OverlayApi {
+  @override
+  Future<bool> isActive() async => await FlutterOverlayWindow.isActive();
+
+  @override
+  Future<bool> permitted() async {
+    var ok = await FlutterOverlayWindow.isPermissionGranted();
+    if (!ok) ok = (await FlutterOverlayWindow.requestPermission()) ?? false;
+    return ok;
+  }
+
+  @override
+  Future<void> show() => FlutterOverlayWindow.showOverlay(
+      enableDrag: true,
+      overlayTitle: 'Saham Teori',
+      overlayContent: 'Indikator forex aktif',
+      alignment: OverlayAlignment.topRight,
+      height: ovH(ovWidths[Settings.ovStep]),
+      width: ovWidths[Settings.ovStep]);
+
+  @override
+  Future<void> close() async {
+    await FlutterOverlayWindow.closeOverlay();
+  }
+
+  @override
+  Future<void> share(String message) async {
+    await FlutterOverlayWindow.shareData(message);
+  }
+
+  @override
+  Stream<dynamic> get messages => overlayBus.stream; // bukan overlayListener langsung: single-subscription
 }
