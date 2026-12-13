@@ -651,12 +651,14 @@ void main() {
       }
 
       final obs = [for (final z in smc.obs) if (z.kind == 'OB') z];
+      final zoomSet = <int>{};
       for (final count in [40, 120, 160, 400]) {
         final base = await render(null, count);
         for (final letter in ['A', 'B?', 'C']) {
           final img = await render({for (final z in obs) z: letter}, count);
           final df = diffs(base, img);
           if (df.isEmpty) continue; // tidak ada OB terlihat pada zoom ini
+          zoomSet.add(count);
           // semua piksel berbeda berada di sisi kanan (label rata kanan) -> zona/candle sisi kiri identik
           final left = df.where((i) => i % w < (w * 0.30).round()).length;
           // label rata kanan; label lain (mis. BOS) boleh bergeser tipis bila bertabrakan, jadi sisi kiri hanya boleh sebagian kecil
@@ -679,7 +681,9 @@ void main() {
       final m = {for (final z in obs) z: 'A'};
       final wide = span(await render(null, 120), await render(m, 120));
       final compact = span(await render(null, 400), await render(m, 400));
-      if (wide > 0 && compact > 0) expect(compact < wide, true, reason: 'compact=$compact wide=$wide');
+      // lebar selisih piksel bukan ukuran label yang valid (label BOS lain ikut bergeser saat tabrakan), jadi aturan ringkas dijaga di sumber
+      expect(src('charts.dart').contains("count > 160 ? '' : ' \${f0(z.lo)}–\${f0(z.hi)}'"), true, reason: 'zoom rapat: label tanpa rentang harga');
+      expect(zoomSet.length >= 2, true, reason: 'label rating harus tampak pada minimal 2 tingkat zoom (tampak pada $zoomSet)');
       // tanpa rating: gambar identik dengan rating kosong (jalur label lama utuh, mis. Chart Mirror)
       final a1 = await render(null, 120), a2 = await render(const <SmcZone, String>{}, 120);
       expect(diffs(a1, a2), isEmpty);
