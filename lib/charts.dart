@@ -42,11 +42,11 @@ void _txtP(Canvas c, String s, Offset o, {double? rightEdge, Color color = Color
   }
 }
 
-/// Label OB berating: awalan arah (warna zona) + huruf rating (A hijau, B oranye, C abu-abu) + rentang harga (dihilangkan saat zoom rapat).
+/// Label OB berating: awalan arah (warna zona) + huruf rating (A lime-emas, B oranye, C abu-abu) + rentang harga (dihilangkan saat zoom rapat).
 /// Penempatan/penghindaran tabrakan sama dengan _txtP; hanya teks label yang berbeda.
 void _txtRated(Canvas c, String pre, String rating, String tail, Offset o, double rightEdge, Color zone) {
   final rl = rating.substring(0, 1); // 'B?' = rating sementara (belum pasti)
-  final rc = rl == 'A' ? const Color(0xFF00E676) : (rl == 'B' ? const Color(0xFFFFB300) : const Color(0xFF9E9E9E));
+  final rc = rl == 'A' ? const Color(0xFFEEFF41) : (rl == 'B' ? const Color(0xFFFFB300) : const Color(0xFF9E9E9E));
   final tp = TextPainter(
       text: TextSpan(style: TextStyle(color: zone, fontSize: 10), children: [
         TextSpan(text: pre),

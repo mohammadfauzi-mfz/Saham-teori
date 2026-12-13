@@ -9,7 +9,7 @@ class ObQualityList extends StatelessWidget {
   final int n; // jumlah candle yang dianalisis SMC (candle close)
   const ObQualityList({super.key, required this.smc, required this.n});
 
-  static Color colorOf(String r) => r == 'A' ? const Color(0xFF00E676) : (r == 'B' ? const Color(0xFFFFB300) : const Color(0xFF9E9E9E));
+  static Color colorOf(String r) => r == 'A' ? const Color(0xFFEEFF41) : (r == 'B' ? const Color(0xFFFFB300) : const Color(0xFF9E9E9E));
 
   static String _f(double v) => v.toStringAsFixed(v.abs() >= 100 ? 2 : 4);
 

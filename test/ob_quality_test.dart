@@ -665,7 +665,7 @@ void main() {
           expect(left <= df.length * 0.2, true, reason: 'count=$count letter=$letter kiri=$left dari ${df.length}');
           expect(df.length < w * h * 0.04, true, reason: 'perubahan harus kecil (hanya label): ${df.length}');
           // warna rating tampak pada piksel yang berubah
-          final want = letter == 'A' ? [0, 230, 118] : (letter == 'B?' ? [255, 179, 0] : [158, 158, 158]);
+          final want = letter == 'A' ? [238, 255, 65] : (letter == 'B?' ? [255, 179, 0] : [158, 158, 158]);
           expect(df.any((i) => near(img, i, want[0], want[1], want[2])), true, reason: 'warna huruf $letter pada count=$count');
         }
       }
@@ -708,11 +708,16 @@ void main() {
     }
 
     const bg = 0x0B1220;
-    final r = {'A': cr(0x00E676, bg), 'B': cr(0xFFB300, bg), 'C': cr(0x9E9E9E, bg), 'OB+': cr(0x1DE9B6, bg), 'OB-': cr(0xFF4081, bg)};
+    final r = {'A': cr(0xEEFF41, bg), 'B': cr(0xFFB300, bg), 'C': cr(0x9E9E9E, bg), 'OB+': cr(0x1DE9B6, bg), 'OB-': cr(0xFF4081, bg)};
     // ignore: avoid_print
     print('OBQ-KONTRAS vs latar label: ${r.map((k, v) => MapEntry(k, v.toStringAsFixed(1)))}');
     for (final e in r.entries) {
       expect(e.value >= 4.5, true, reason: '${e.key} kontras ${e.value}');
     }
+    // huruf A harus jelas berbeda dari awalan bullish (teal) dan dari B (oranye)
+    double dist(int a, int b) => math.sqrt(math.pow(((a >> 16) & 255) - ((b >> 16) & 255), 2) + math.pow(((a >> 8) & 255) - ((b >> 8) & 255), 2) + math.pow((a & 255) - (b & 255), 2));
+    expect(dist(0xEEFF41, 0x1DE9B6) >= 150, true, reason: 'A vs OB+');
+    expect(dist(0xEEFF41, 0xFFB300) >= 90, true, reason: 'A vs B');
+    expect(dist(0xEEFF41, 0xFF4081) >= 150, true, reason: 'A vs OB-');
   });
 }
