@@ -528,7 +528,7 @@ void main() {
     }
     expect(cnt, 864);
     expect(ratings.keys.any((k) => k.endsWith('?')), true);
-    expect(ratings.keys.containsAll(['OB+A', 'OB+B', 'OB+C', 'OB-A', 'OB-B', 'OB-C']), true);
+    expect(ratings.keys.toSet().containsAll(['OB+A', 'OB+B', 'OB+C', 'OB-A', 'OB-B', 'OB-C']), true);
     // ignore: avoid_print
     print('OBQ-KOMBINASI 864 sesuai oracle; sebaran label: ${Map.fromEntries(ratings.entries.toList()..sort((a, b) => a.key.compareTo(b.key)))}');
   });
