@@ -5,6 +5,7 @@ import 'ob_quality.dart';
 import 'ob_quality_panel.dart';
 import 'chart_mirror.dart';
 import 'mirror_bg.dart';
+import 'chart_viewport.dart';
 import 'chart_snapshot.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -72,8 +73,13 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   double chartW = 300;
   final Map<int, Offset> _ptrs = {};
   double _pinchDist = 0;
-  int _pinchBase = 120;
   bool pinching = false;
+  // Navigasi grafik (hanya tampilan): viewport vertikal, mode Navigasi Bebas, dan keadaan awal gestur cubit.
+  double vZoom = 1.0, vPan = 0.0;
+  bool navFree = false;
+  Offset _pinchP0 = Offset.zero, _pinchP1 = Offset.zero;
+  int _pinchCount0 = 120;
+  double _pinchOff0 = 0, _pinchZoom0 = 1.0, _pinchPan0 = 0.0;
   bool klasik = false; // mode Klasik: hanya MA5/MA20, Bollinger, ADX(+DI/−DI), RSI
   Set<int> maSel = {5, 10, 20, 50, 200}; // periode MA yang ditampilkan (disimpan di 'ui_ma')
   bool oConf = false; // Phase 1.7: lapisan observasi Confluence (default OFF)
@@ -283,7 +289,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       flipNote = hold.note;
       final added = nd.length - data.length;
       setState(() {
-        if (off > 0 && added > 0) off += added; // tetap di candle yang sama saat melihat riwayat
+        off = ChartViewport.afterData(off, added); // tetap di candle yang sama saat melihat riwayat
         data = nd;
         ind = i;
         sigs = s;
@@ -556,6 +562,8 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         count = math.min(120, d.length);
         off = -(count * 0.15);
         cross = null;
+        vZoom = 1.0; // skala harga kembali otomatis untuk instrumen/timeframe baru
+        vPan = 0.0;
         inWatch = w.contains(code);
         lastUp = DateTime.now();
         autoErr = null;
@@ -2148,11 +2156,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         ],
       );
 
-  double _clampOff(double v) {
-    final lo = -count * 0.5; // boleh digeser melewati candle terakhir (ruang kosong kanan)
-    final hi = math.max(lo, (data.length - count).toDouble());
-    return v.clamp(lo, hi).toDouble();
-  }
+  double _clampOff(double v) => ChartViewport.clampOff(v, count, data.length); // boleh melewati candle terakhir (ruang kosong kanan)
 
   void _setCount(int c) {
     count = c.clamp(20, data.length).toInt();
@@ -2166,7 +2170,12 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     if (_ptrs.length == 2) {
       final p = _ptrs.values.toList();
       _pinchDist = (p[0] - p[1]).distance;
-      _pinchBase = count;
+      _pinchP0 = p[0];
+      _pinchP1 = p[1];
+      _pinchCount0 = count;
+      _pinchOff0 = off;
+      _pinchZoom0 = vZoom;
+      _pinchPan0 = vPan;
       setState(() => pinching = true);
     }
   }
@@ -2177,8 +2186,68 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     if (_ptrs.length == 2 && _pinchDist > 10) {
       final p = _ptrs.values.toList();
       final dist = (p[0] - p[1]).distance;
-      if (dist > 10) setState(() => _setCount((_pinchBase * _pinchDist / dist).round()));
+      if (dist > 10) {
+        // cubit: horizontal = jumlah candle, vertikal = rentang harga; titik fokus = tengah kedua jari
+        final dx0 = (_pinchP0.dx - _pinchP1.dx).abs(), dy0 = (_pinchP0.dy - _pinchP1.dy).abs();
+        final dx = (p[0].dx - p[1].dx).abs(), dy = (p[0].dy - p[1].dy).abs();
+        final mid0 = (_pinchP0 + _pinchP1) / 2, mid1 = (p[0] + p[1]) / 2;
+        final h = ChartViewport.pinchH(
+            count0: _pinchCount0,
+            off0: _pinchOff0,
+            n: data.length,
+            width: chartW,
+            fx0: mid0.dx,
+            fx1: mid1.dx,
+            factor: (dx0 >= 40 && dx >= 8) ? dx0 / dx : _pinchDist / dist);
+        final v = (dy0 >= 40 && dy >= 8)
+            ? ChartViewport.pinchV(zoom0: _pinchZoom0, pan0: _pinchPan0, height: chartH, fy0: mid0.dy, fy1: mid1.dy, factor: dy / dy0)
+            : null;
+        setState(() {
+          count = h.count;
+          off = h.off;
+          if (v != null) {
+            vZoom = v.zoom;
+            vPan = v.pan;
+          }
+        });
+      }
     }
+  }
+
+  void _crossAtX(double dx) {
+    final k = ChartViewport.crossIndex(dx, chartW, count, off, data.length);
+    if (k != cross) setState(() => cross = k);
+  }
+
+  void _goLatest() => setState(() => off = _clampOff(ChartViewport.defaultOff(count)));
+
+  void _resetView() => setState(() {
+        count = ChartViewport.defaultCount(data.length);
+        off = ChartViewport.defaultOff(count);
+        vZoom = 1.0;
+        vPan = 0.0;
+        cross = null;
+      });
+
+  Widget _navBar() {
+    final auto = ChartViewport.isAuto(off, vZoom, vPan);
+    final col = auto ? Colors.greenAccent : Colors.amberAccent;
+    return Row(children: [
+      Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+          decoration: BoxDecoration(border: Border.all(color: col), borderRadius: BorderRadius.circular(10)),
+          child: Text(auto ? 'AUTO' : 'BEBAS', style: TextStyle(fontSize: 10, color: col, fontWeight: FontWeight.w700))),
+      const SizedBox(width: 4),
+      IconButton(
+          visualDensity: VisualDensity.compact,
+          tooltip: 'Navigasi bebas (geser 2 arah)',
+          onPressed: () => setState(() => navFree = !navFree),
+          icon: Icon(Icons.open_with, color: navFree ? Colors.amberAccent : null)),
+      if (navFree) const Text('Navigasi bebas', style: TextStyle(fontSize: 10, color: Colors.amberAccent)),
+      const Spacer(),
+      IconButton(visualDensity: VisualDensity.compact, tooltip: 'Ke candle terbaru', onPressed: _goLatest, icon: const Icon(Icons.last_page)),
+      IconButton(visualDensity: VisualDensity.compact, tooltip: 'Reset tampilan', onPressed: _resetView, icon: const Icon(Icons.restart_alt)),
+    ]);
   }
 
   void _ptrUp(PointerEvent e) {
@@ -2218,8 +2287,9 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
             onPressed: () => zoom(0.7),
             icon: const Icon(Icons.zoom_in)),
       ]),
-      Text('Geser kiri/kanan • cubit 2 jari untuk zoom • ketuk candle untuk crosshair${oMA ? ' • ${[for (final e in const {5: 'MA5 cyan', 10: 'MA10 pink', 20: 'MA20 kuning', 50: 'MA50 biru', 200: 'MA200 oranye'}.entries) if (maSel.contains(e.key)) e.value].join(', ')}' : ''}',
+      Text('Geser kiri/kanan • cubit 2 jari untuk zoom • ketuk atau tahan candle untuk crosshair • seret sisi kanan untuk skala harga${oMA ? ' • ${[for (final e in const {5: 'MA5 cyan', 10: 'MA10 pink', 20: 'MA20 kuning', 50: 'MA50 biru', 200: 'MA200 oranye'}.entries) if (maSel.contains(e.key)) e.value].join(', ')}' : ''}',
           style: TextStyle(fontSize: 10, color: Colors.white38)),
+      _navBar(),
       if (_confShadow() != null) _confPanel(_confShadow()!),
       LayoutBuilder(builder: (ctx, cons) {
         chartW = cons.maxWidth;
@@ -2228,12 +2298,26 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
           onPointerMove: _ptrMove,
           onPointerUp: _ptrUp,
           onPointerCancel: _ptrUp,
-          child: GestureDetector(
-          onHorizontalDragUpdate: (d) {
-            if (pinching) return;
-            final cw = chartW / count;
-            setState(() => off = _clampOff(off + d.delta.dx / cw));
-          },
+          child: Stack(children: [
+          GestureDetector(
+          onHorizontalDragUpdate: navFree
+              ? null
+              : (d) {
+                  if (pinching) return;
+                  setState(() => off = ChartViewport.panH(off, d.delta.dx, chartW, count, data.length));
+                },
+          // Navigasi Bebas: satu jari menggeser dua arah (gulir halaman tidak ikut karena grafik memenangkan gestur di area ini)
+          onPanUpdate: navFree
+              ? (d) {
+                  if (pinching) return;
+                  setState(() {
+                    off = ChartViewport.panH(off, d.delta.dx, chartW, count, data.length);
+                    vPan = ChartViewport.panV(vPan, vZoom, d.delta.dy, chartH);
+                  });
+                }
+              : null,
+          onLongPressStart: (d) => _crossAtX(d.localPosition.dx),
+          onLongPressMoveUpdate: (d) => _crossAtX(d.localPosition.dx),
           onTapUp: (d) {
             final rr = _range(n);
             final cw = chartW / count;
@@ -2264,10 +2348,32 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   sr: sr,
                   shadow: _confShadow(),
                   obRating: (smc != null && oSMC) ? obRatingLetters(smc!, closedOnly(data, interval, code).length) : null,
+                  vZoom: vZoom,
+                  vPan: vPan,
                   cross: cross),
             ),
           ),
-        ));
+          ),
+          Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: CrossTagPainter(data, count, off, cross)))),
+          // skala harga: seret naik/turun di sisi kanan untuk memperbesar/memperkecil; ketuk dua kali untuk otomatis
+          Positioned(
+              right: 0,
+              top: 0,
+              bottom: 0,
+              width: 44,
+              child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onVerticalDragUpdate: (d) {
+                    if (pinching) return;
+                    setState(() => vZoom = ChartViewport.scaleDrag(vZoom, d.delta.dy, chartH));
+                  },
+                  onDoubleTap: () => setState(() {
+                        vZoom = 1.0;
+                        vPan = 0.0;
+                      }),
+                  child: const Align(alignment: Alignment.centerRight, child: Icon(Icons.unfold_more, size: 14, color: Colors.white24)))),
+        ]),
+        );
       }),
       if (pVol && !fx) panel('Volume', 60, VolPainter(data, count, offset)),
       if (pRSI)
