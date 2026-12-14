@@ -1,0 +1,98 @@
+name: Uji Chart Navigation (tanpa build)
+# Pemicu: push ke ci/chart-nav (cabang CI sementara, dihapus setelah selesai) dan manual. Tanpa build aplikasi, rilis, atau rahasia.
+on:
+  push:
+    branches:
+      - ci/chart-nav
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  uji:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Berkas terlindungi (mesin, protokol CM1, snapshot, floating lama, notifikasi, indikator, signing, updater) identik dengan main
+        run: |
+          git fetch origin main
+          git diff --stat origin/main -- lib/smc.dart lib/mtf.dart lib/decision.dart lib/notifier.dart lib/monitor.dart lib/keylevel.dart lib/ob_strength.dart lib/ob_confirm.dart lib/ob_alert.dart lib/ob_fib.dart lib/autoscan.dart lib/deriv.dart lib/chart_mirror.dart lib/chart_snapshot.dart lib/fxlive.dart lib/main.dart lib/mirror_bg.dart lib/ob_quality.dart lib/ob_quality_panel.dart lib/ob_panel.dart lib/indicators.dart lib/updater.dart pubspec.yaml tools/patch_android.py .github/workflows/build.yml
+          git diff --quiet origin/main -- lib/smc.dart lib/mtf.dart lib/decision.dart lib/notifier.dart lib/monitor.dart lib/keylevel.dart lib/ob_strength.dart lib/ob_confirm.dart lib/ob_alert.dart lib/ob_fib.dart lib/autoscan.dart lib/deriv.dart lib/chart_mirror.dart lib/chart_snapshot.dart lib/fxlive.dart lib/main.dart lib/mirror_bg.dart lib/ob_quality.dart lib/ob_quality_panel.dart lib/ob_panel.dart lib/indicators.dart lib/updater.dart pubspec.yaml tools/patch_android.py .github/workflows/build.yml
+      - name: charts.dart - HANYA penambahan vZoom/vPan (tanpa baris dihapus + sidik jari patch)
+        run: |
+          REMOVED=$(git diff origin/main -- lib/charts.dart | grep -E '^-' | grep -vE '^---' | wc -l)
+          echo "baris dihapus/diubah: $REMOVED"
+          test "$REMOVED" -eq 0
+          GOT=$(git diff origin/main -- lib/charts.dart | grep -E '^[+-]' | grep -vE '^(\+\+\+|---)' | sha256sum | cut -d' ' -f1)
+          echo "sidik jari patch: $GOT"
+          test "$GOT" = "7b5e6fad498d800fcee7d98579f89abd9640c7bb3d8993c1d1cc51bb7ee3fc4a"
+      - name: Ringkasan berkas yang berubah dibanding main
+        run: git diff --stat origin/main
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Persiapan proyek (hanya untuk resolusi paket)
+        run: |
+          flutter create --platforms=android --project-name saham_teori --org com.fauzi tmp_app
+          cp -r tmp_app/android android
+          rm -rf tmp_app
+          flutter pub get
+      - name: flutter analyze (error = gagal)
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Uji Chart Navigation
+        if: ${{ !cancelled() }}
+        run: flutter test --reporter expanded test/chart_viewport_test.dart
+      - name: Uji Chart Mirror (tidak boleh berubah)
+        if: ${{ !cancelled() }}
+        run: flutter test --reporter expanded test/chart_mirror_test.dart
+      - name: Uji mirror background
+        if: ${{ !cancelled() }}
+        run: flutter test --reporter expanded test/mirror_bg_test.dart
+      - name: Uji OB Quality Rating
+        if: ${{ !cancelled() }}
+        run: flutter test --reporter expanded test/ob_quality_test.dart
+      - name: Uji lengkap untuk regresi (flutter test)
+        if: ${{ !cancelled() }}
+        run: flutter test --reporter expanded
+      - name: Identitas piksel PricePainter default vs PRODUKSI (charts.dart dari main, dibuat sementara, tidak di-commit)
+        if: ${{ !cancelled() }}
+        run: |
+          git show origin/main:lib/charts.dart | sed -E "s#^import '([a-z_]+)\.dart'#import 'package:saham_teori/\1.dart'#" > test/zz_prod_charts.dart
+          cat > test/zz_prod_identity_test.dart <<'EOF'
+          import 'package:flutter/material.dart';
+          import 'package:flutter_test/flutter_test.dart';
+          import 'package:saham_teori/charts.dart' as cur;
+          import 'package:saham_teori/indicators.dart';
+          import 'zz_prod_charts.dart' as prod;
+          import 'chart_mirror_test.dart' show walk, snapOf;
+
+          const sz = Size(400, 460);
+          String rec(CustomPainter p) {
+            final c = TestRecordingCanvas();
+            p.paint(c, sz);
+            return c.invocations.map((r) => '${r.invocation.memberName}:${r.invocation.positionalArguments}').join('\n');
+          }
+
+          void main() {
+            for (final cfg in [
+              (smc: true, cross: null as int?, count: 120, off: 0, fib: false),
+              (smc: true, cross: 350 as int?, count: 80, off: 5, fib: false),
+              (smc: false, cross: null as int?, count: 200, off: -10, fib: true),
+              (smc: true, cross: null as int?, count: 40, off: 60, fib: true),
+            ]) {
+              test('identik dengan produksi: $cfg', () {
+                final d = walk(400, 3);
+                final s = snapOf(d).extras;
+                final ind = Indicators(d);
+                final a = prod.PricePainter(d: d, ind: ind, count: cfg.count, offset: cfg.off, reco: s.reco, smc: cfg.smc ? s.smc : null, oSMC: cfg.smc, sr: s.sr, oFib: cfg.fib, fibPlan: cfg.fib ? s.fib : null, cross: cfg.cross);
+                final b = cur.PricePainter(d: d, ind: ind, count: cfg.count, offset: cfg.off, reco: s.reco, smc: cfg.smc ? s.smc : null, oSMC: cfg.smc, sr: s.sr, oFib: cfg.fib, fibPlan: cfg.fib ? s.fib : null, cross: cfg.cross);
+                final ra = rec(a), rb = rec(b);
+                expect(ra.length, greaterThan(1000));
+                expect(rb, ra);
+              });
+            }
+          }
+          EOF
+          flutter test --reporter expanded test/zz_prod_identity_test.dart
+          rm -f test/zz_prod_charts.dart test/zz_prod_identity_test.dart
