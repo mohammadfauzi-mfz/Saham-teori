@@ -128,6 +128,8 @@ class PricePainter extends CustomPainter {
   final ShadowView? shadow; // Phase 1.7: lapisan observasi Confluence (null = nonaktif, tanpa biaya)
   /// OB Quality Rating (A/B/C) per zona OB, hanya untuk TEKS label. null = label lama tanpa huruf (mis. Chart Mirror).
   final Map<SmcZone, String>? obRating;
+  /// Navigasi grafik (hanya tampilan): zoom/geser skala harga vertikal. Default (1, 0) = skala otomatis persis seperti sebelumnya.
+  final double vZoom, vPan;
   PricePainter(
       {required this.d,
       required this.ind,
@@ -148,6 +150,8 @@ class PricePainter extends CustomPainter {
       this.fibPlan,
       this.obRating,
       this.shadow,
+      this.vZoom = 1.0,
+      this.vPan = 0.0,
       this.cross});
 
   @override
@@ -177,6 +181,13 @@ class PricePainter extends CustomPainter {
     final pad = (mx - mn) * 0.03;
     mn -= pad;
     mx += pad;
+    if (vZoom != 1.0 || vPan != 0.0) {
+      final rr = mx - mn;
+      final cc = (mn + mx) / 2 + vPan * rr;
+      final hh = rr / 2 / vZoom;
+      mn = cc - hh;
+      mx = cc + hh;
+    }
     _placed.clear();
     _zoneRects.clear();
     final cw = size.width / cnt;
