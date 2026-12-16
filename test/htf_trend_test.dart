@@ -265,7 +265,7 @@ void main() {
 
   test('12. mesin murni: hanya bergantung pada data.dart + dart:math; tidak menyentuh SMC/keputusan/notifikasi', () {
     final src = File('lib/htf_trend.dart').readAsStringSync();
-    final imports = RegExp(r"^import '([^']+)';", multiLine: true).allMatches(src).map((m) => m.group(1)!).toList();
+    final imports = RegExp(r"^import '([^']+)'", multiLine: true).allMatches(src).map((m) => m.group(1)!).toList();
     expect(imports, ['dart:math', 'data.dart']);
     for (final f in ['smc', 'decision', 'notifier', 'monitor', 'mtf', 'confluence', 'ob_strength', 'ob_quality']) {
       expect(src.contains("'$f.dart'"), false, reason: f);
