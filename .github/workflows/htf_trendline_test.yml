@@ -34,6 +34,10 @@ jobs:
           git diff --numstat f5c5560 HEAD -- lib/charts.dart
           test "$(git diff --numstat f5c5560 HEAD -- lib/charts.dart | awk '{print $2}')" = "0"
           git diff --quiet 50237d9 HEAD -- lib/charts.dart lib/htf_trend.dart
+      - name: Perbaikan cadence hanya menyentuh htf_feed.dart (berkas HTF/chart/halaman lain identik dengan b203d68)
+        run: |
+          git diff --stat b203d68 HEAD -- lib
+          git diff --quiet b203d68 HEAD -- lib/htf_trend.dart lib/htf_bias.dart lib/htf_confluence.dart lib/htf_insight.dart lib/htf_trend_paint.dart lib/charts.dart lib/analysis_page.dart lib/chart_toolbar.dart
       - name: Ringkasan berkas yang berubah dibanding main
         run: git diff --stat origin/main
       - uses: subosito/flutter-action@v2
@@ -59,6 +63,9 @@ jobs:
       - name: Uji HTF Trend Line overlay (koordinat, pan/zoom, feed, preferensi)
         if: ${{ !cancelled() }}
         run: flutter test --reporter expanded test/htf_overlay_test.dart
+      - name: Uji jadwal fetch HTF (cadence)
+        if: ${{ !cancelled() }}
+        run: flutter test --reporter expanded test/htf_cadence_test.dart
       - name: Uji HTF Trend Line engine
         if: ${{ !cancelled() }}
         run: flutter test --reporter expanded test/htf_trend_test.dart

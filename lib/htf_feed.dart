@@ -53,7 +53,20 @@ class HtfFeed {
   final DateTime Function() now;
   final Duration retryGap;
   final HtfStructFetch? structFetch;
-  HtfFeed(this.fetch, {DateTime Function()? now, this.retryGap = const Duration(seconds: 60), this.structFetch}) : now = now ?? DateTime.now;
+  /// Jeda panjang bila fetch berhasil tetapi data tidak berubah (mis. pasar tutup): H4/H1 15 menit, M15 5 menit.
+  /// Berlaku setelah [quietAfter] fetch beruntun tanpa perubahan (toleransi keterlambatan server saat pasar aktif).
+  final Duration Function(String tf) quietGap;
+  final int quietAfter;
+  HtfFeed(this.fetch,
+      {DateTime Function()? now,
+      this.retryGap = const Duration(seconds: 60),
+      this.structFetch,
+      Duration Function(String tf)? quietGap,
+      this.quietAfter = 2})
+      : now = now ?? DateTime.now,
+        quietGap = quietGap ?? defaultQuietGap;
+
+  static Duration defaultQuietGap(String tf) => tf == '15m' ? const Duration(minutes: 5) : const Duration(minutes: 15);
 
   /// Naik setiap kali data/struktur/status tertahan berubah (kunci memo tampilan; bukan pemicu fetch).
   int version = 0;
@@ -66,6 +79,8 @@ class HtfFeed {
   final Map<String, List<TrendLine>> _lines = {};
   final Map<String, bool> _stale = {};
   final Map<String, DateTime> _tried = {};
+  final Map<String, DateTime> _quiet = {}; // tidak fetch sebelum waktu ini (data tidak berubah)
+  final Map<String, int> _same = {}; // fetch beruntun berhasil tanpa perubahan
   final Set<String> _busy = {};
   int fetchCount = 0;
 
@@ -94,11 +109,15 @@ class HtfFeed {
     _struct.clear();
     version++;
     _tried.clear();
+    _quiet.clear();
+    _same.clear();
     _busy.clear();
   }
 
   /// true bila data TF perlu diambil: belum ada, atau candle HTF berikutnya sudah close. Kegagalan dibatasi [retryGap].
   bool due(String tf) {
+    final q = _quiet[tf];
+    if (q != null && now().isBefore(q)) return false;
     final t = _tried[tf];
     if (t != null && now().difference(t) < retryGap) return false;
     final c = _c[tf];
@@ -123,6 +142,8 @@ class HtfFeed {
           _c[tf] = d;
           _lines[tf] = buildTrendLines(d, tf);
           changed = true;
+          _same[tf] = 0;
+          _quiet.remove(tf); // data berubah: kembali ke jadwal normal
           final sf = structFetch;
           if (sf != null) {
             try {
@@ -130,6 +151,11 @@ class HtfFeed {
               if (code == forCode && v != null) _struct[tf] = v;
             } catch (_) {} // struktur gagal: pertahankan nilai terakhir (atau tidak tersedia)
           }
+        }
+        else {
+          final n = (_same[tf] ?? 0) + 1;
+          _same[tf] = n;
+          if (n >= quietAfter) _quiet[tf] = now().add(quietGap(tf));
         }
         if (_stale[tf] == true) changed = true;
         _stale[tf] = false;
