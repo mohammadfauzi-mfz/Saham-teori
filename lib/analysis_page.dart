@@ -7,6 +7,9 @@ import 'chart_mirror.dart';
 import 'mirror_bg.dart';
 import 'chart_viewport.dart';
 import 'chart_toolbar.dart';
+import 'htf_feed.dart';
+import 'htf_trend.dart';
+import 'htf_trend_paint.dart';
 import 'chart_snapshot.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -78,6 +81,38 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   // Navigasi grafik (hanya tampilan): viewport vertikal, mode Navigasi Bebas, dan keadaan awal gestur cubit.
   double vZoom = 1.0, vPan = 0.0;
   bool navFree = false;
+  // HTF Trend Line (alat bantu visual; tidak masuk skor/sinyal). Default OFF = grafik identik dengan sebelumnya.
+  bool tlH4 = false, tlH1 = false, tlM15 = false;
+  late final HtfFeed _htf = HtfFeed((c, tf) async => closedOnly(await fetchCandles(c, range: rangeFor(tf), interval: tf), tf, c));
+
+  List<String> _htfTfs() => [
+        for (final tf in htfTfsFor(interval))
+          if ((tf == '4h' && tlH4) || (tf == '60m' && tlH1) || (tf == '15m' && tlM15)) tf
+      ];
+
+  void _saveTl() => HtfPrefs.save(tlH4, tlH1, tlM15);
+
+  /// Selaraskan data HTF: tanpa timer sendiri; dipanggil dari jalur refresh yang sudah ada. Lewati saat aplikasi di background.
+  void _htfTick() {
+    final ls = WidgetsBinding.instance.lifecycleState;
+    if (ls != null && ls != AppLifecycleState.resumed) return;
+    final tfs = _htfTfs();
+    if (tfs.isEmpty || loadedCode.isEmpty || data.isEmpty) return;
+    final c = loadedCode;
+    _htf.sync(c, tfs).then((ch) {
+      if (ch && mounted && c == loadedCode) setState(() {});
+    });
+  }
+
+  PriceOverlay? _tlOverlay() {
+    final tfs = _htfTfs();
+    if (tfs.isEmpty || _htf.code != loadedCode) return null;
+    final lines = _htf.linesFor(tfs);
+    final stale = _htf.anyStale(tfs);
+    if (lines.isEmpty && !stale) return null;
+    final d = data, iv = interval;
+    return (canvas, size, x, y, st, end) => paintTrendLines(canvas, size, lines: lines, d: d, iv: iv, st: st, end: end, x: x, y: y, stale: stale);
+  }
   Offset _pinchP0 = Offset.zero, _pinchP1 = Offset.zero;
   int _pinchCount0 = 120;
   double _pinchOff0 = 0, _pinchZoom0 = 1.0, _pinchPan0 = 0.0;
@@ -194,6 +229,16 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         setState(() => maSel = m);
       }
     });
+    HtfPrefs.load().then((v) {
+      if (mounted && (v.h4 || v.h1 || v.m15)) {
+        setState(() {
+          tlH4 = v.h4;
+          tlH1 = v.h1;
+          tlM15 = v.m15;
+        });
+        _htfTick();
+      }
+    });
     SharedPreferences.getInstance().then((p) {
       final v = p.getDouble('ui_charth');
       if (v != null && mounted) setState(() => chartH = v.clamp(300, 760).toDouble());
@@ -230,6 +275,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       _cmc.sync?.announce(); // kembali aktif: kirim ulang FULL agar grafik melayang pulih ke LIVE
       _cmc.refresh(); // selaraskan status overlay bila ditutup selagi aplikasi di background
       if (autoOn && fx) refreshQuiet();
+      _htfTick(); // kembali aktif: perbarui hanya bila candle HTF baru sudah close
     } else {
       _applyTimer(); // tetap hidup bila Chart Mirror terbuka; selain itu berhenti seperti semula
     }
@@ -305,6 +351,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       _cmTick(); // kirim ke grafik melayang dari jalur refresh (build tidak berjalan di background)
       _zoneReco(c, iv, true, Fund());
       _ctx();
+      _htfTick();
       runEval(); // murah: data timeframe lain di-cache 60 detik
       syncPos();
     } catch (_) {
@@ -571,6 +618,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       });
       _zoneReco(code, interval, isFx, f);
       _ctx();
+      _htfTick();
       _loadBfly(code, interval, dc, d);
     } catch (e) {
       setState(() => err = 'Gagal memuat: $e');
@@ -2341,6 +2389,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   obRating: (smc != null && oSMC) ? obRatingLetters(smc!, closedOnly(data, interval, code).length) : null,
                   vZoom: vZoom,
                   vPan: vPan,
+                  overlay: _tlOverlay(),
                   cross: cross),
             ),
           ),
@@ -2846,6 +2895,27 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   ToolbarGroup('SMC', [
                     fc('SMC', oSMC, (v) => oSMC = v),
                   ]),
+                  if (htfTfsFor(interval).isNotEmpty)
+                    ToolbarGroup('Trend Line HTF', [
+                      if (htfTfsFor(interval).contains('4h'))
+                        fc('H4', tlH4, (v) {
+                          tlH4 = v;
+                          _saveTl();
+                          _htfTick();
+                        }),
+                      if (htfTfsFor(interval).contains('60m'))
+                        fc('H1', tlH1, (v) {
+                          tlH1 = v;
+                          _saveTl();
+                          _htfTick();
+                        }),
+                      if (htfTfsFor(interval).contains('15m'))
+                        fc('M15', tlM15, (v) {
+                          tlM15 = v;
+                          _saveTl();
+                          _htfTick();
+                        }),
+                    ]),
                   ToolbarGroup('Tambahan', [
                     fc('S/R', oSR, (v) => oSR = v),
                     fc('Fib', oFib, (v) => oFib = v),

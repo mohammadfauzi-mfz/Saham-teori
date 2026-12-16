@@ -17,8 +17,16 @@ jobs:
       - name: Berkas terlindungi (mesin, protokol CM1, snapshot, data, floating lama, notifikasi, indikator, signing, updater) identik dengan main
         run: |
           git fetch origin main
-          git diff --stat origin/main -- lib/smc.dart lib/mtf.dart lib/decision.dart lib/notifier.dart lib/monitor.dart lib/keylevel.dart lib/ob_strength.dart lib/ob_confirm.dart lib/ob_alert.dart lib/ob_fib.dart lib/autoscan.dart lib/deriv.dart lib/chart_mirror.dart lib/chart_snapshot.dart lib/charts.dart lib/chart_viewport.dart lib/mirror_bg.dart lib/fxlive.dart lib/main.dart lib/ob_quality.dart lib/ob_quality_panel.dart lib/ob_panel.dart lib/indicators.dart lib/data.dart lib/updater.dart pubspec.yaml tools/patch_android.py .github/workflows/build.yml
-          git diff --quiet origin/main -- lib/smc.dart lib/mtf.dart lib/decision.dart lib/notifier.dart lib/monitor.dart lib/keylevel.dart lib/ob_strength.dart lib/ob_confirm.dart lib/ob_alert.dart lib/ob_fib.dart lib/autoscan.dart lib/deriv.dart lib/chart_mirror.dart lib/chart_snapshot.dart lib/charts.dart lib/chart_viewport.dart lib/mirror_bg.dart lib/fxlive.dart lib/main.dart lib/ob_quality.dart lib/ob_quality_panel.dart lib/ob_panel.dart lib/indicators.dart lib/data.dart lib/updater.dart pubspec.yaml tools/patch_android.py .github/workflows/build.yml
+          git diff --stat origin/main -- lib/smc.dart lib/mtf.dart lib/decision.dart lib/notifier.dart lib/monitor.dart lib/keylevel.dart lib/ob_strength.dart lib/ob_confirm.dart lib/ob_alert.dart lib/ob_fib.dart lib/autoscan.dart lib/deriv.dart lib/chart_mirror.dart lib/chart_snapshot.dart lib/chart_viewport.dart lib/mirror_bg.dart lib/fxlive.dart lib/main.dart lib/ob_quality.dart lib/ob_quality_panel.dart lib/ob_panel.dart lib/indicators.dart lib/data.dart lib/updater.dart pubspec.yaml tools/patch_android.py .github/workflows/build.yml
+          git diff --quiet origin/main -- lib/smc.dart lib/mtf.dart lib/decision.dart lib/notifier.dart lib/monitor.dart lib/keylevel.dart lib/ob_strength.dart lib/ob_confirm.dart lib/ob_alert.dart lib/ob_fib.dart lib/autoscan.dart lib/deriv.dart lib/chart_mirror.dart lib/chart_snapshot.dart lib/chart_viewport.dart lib/mirror_bg.dart lib/fxlive.dart lib/main.dart lib/ob_quality.dart lib/ob_quality_panel.dart lib/ob_panel.dart lib/indicators.dart lib/data.dart lib/updater.dart pubspec.yaml tools/patch_android.py .github/workflows/build.yml
+      - name: charts.dart hanya BERTAMBAH (hook overlay), nol baris dihapus atau diubah
+        run: |
+          git diff --numstat origin/main -- lib/charts.dart
+          DEL=$(git diff --numstat origin/main -- lib/charts.dart | awk '{print $2}')
+          ADD=$(git diff --numstat origin/main -- lib/charts.dart | awk '{print $1}')
+          echo "tambah=$ADD hapus=$DEL"
+          test "$DEL" = "0"
+          test "$ADD" -le 10
       - name: Ringkasan berkas yang berubah dibanding main
         run: git diff --stat origin/main
       - uses: subosito/flutter-action@v2
@@ -32,6 +40,9 @@ jobs:
           flutter pub get
       - name: flutter analyze (error = gagal)
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Uji HTF Trend Line overlay (koordinat, pan/zoom, feed, preferensi)
+        if: ${{ !cancelled() }}
+        run: flutter test --reporter expanded test/htf_overlay_test.dart
       - name: Uji HTF Trend Line engine
         if: ${{ !cancelled() }}
         run: flutter test --reporter expanded test/htf_trend_test.dart
@@ -53,3 +64,46 @@ jobs:
       - name: Uji lengkap untuk regresi (flutter test)
         if: ${{ !cancelled() }}
         run: flutter test --reporter expanded
+      - name: Identitas piksel PricePainter (overlay OFF / hook kosong) vs PRODUKSI (charts.dart dari main, sementara, tidak di-commit)
+        if: ${{ !cancelled() }}
+        run: |
+          git show origin/main:lib/charts.dart | sed -E "s#^import '([a-z_]+)\.dart'#import 'package:saham_teori/\1.dart'#" > test/zz_prod_charts.dart
+          cat > test/zz_prod_identity_test.dart <<'EOF'
+          import 'package:flutter/material.dart';
+          import 'package:flutter_test/flutter_test.dart';
+          import 'package:saham_teori/charts.dart' as cur;
+          import 'package:saham_teori/indicators.dart';
+          import 'zz_prod_charts.dart' as prod;
+          import 'chart_mirror_test.dart' show walk, snapOf;
+
+          const sz = Size(400, 460);
+          String rec(CustomPainter p) {
+            final c = TestRecordingCanvas();
+            p.paint(c, sz);
+            return c.invocations.map((r) => '${r.invocation.memberName}:${r.invocation.positionalArguments}').join('\n');
+          }
+
+          void main() {
+            for (final cfg in [
+              (smc: true, cross: null as int?, count: 120, off: 0, fib: false, vz: 1.0, vp: 0.0),
+              (smc: true, cross: 350 as int?, count: 80, off: 5, fib: false, vz: 2.0, vp: 0.2),
+              (smc: false, cross: null as int?, count: 200, off: -10, fib: true, vz: 1.0, vp: 0.0),
+              (smc: true, cross: null as int?, count: 40, off: 60, fib: true, vz: 1.5, vp: -0.3),
+            ]) {
+              test('identik dengan produksi: $cfg', () {
+                final d = walk(400, 3);
+                final s = snapOf(d).extras;
+                final ind = Indicators(d);
+                final a = prod.PricePainter(d: d, ind: ind, count: cfg.count, offset: cfg.off, reco: s.reco, smc: cfg.smc ? s.smc : null, oSMC: cfg.smc, sr: s.sr, oFib: cfg.fib, fibPlan: cfg.fib ? s.fib : null, cross: cfg.cross, vZoom: cfg.vz, vPan: cfg.vp);
+                final b = cur.PricePainter(d: d, ind: ind, count: cfg.count, offset: cfg.off, reco: s.reco, smc: cfg.smc ? s.smc : null, oSMC: cfg.smc, sr: s.sr, oFib: cfg.fib, fibPlan: cfg.fib ? s.fib : null, cross: cfg.cross, vZoom: cfg.vz, vPan: cfg.vp);
+                final b2 = cur.PricePainter(d: d, ind: ind, count: cfg.count, offset: cfg.off, reco: s.reco, smc: cfg.smc ? s.smc : null, oSMC: cfg.smc, sr: s.sr, oFib: cfg.fib, fibPlan: cfg.fib ? s.fib : null, cross: cfg.cross, vZoom: cfg.vz, vPan: cfg.vp, overlay: (c, z, x, y, st, e) {});
+                final ra = rec(a), rb = rec(b), rb2 = rec(b2);
+                expect(ra.length, greaterThan(1000));
+                expect(rb, ra);
+                expect(rb2, ra);
+              });
+            }
+          }
+          EOF
+          flutter test --reporter expanded test/zz_prod_identity_test.dart
+          rm -f test/zz_prod_charts.dart test/zz_prod_identity_test.dart
