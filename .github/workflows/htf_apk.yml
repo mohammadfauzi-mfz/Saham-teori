@@ -1,7 +1,7 @@
 name: APK Uji HTF-TrendLine (artifact saja)
-# APK PENGUJIAN, bukan produksi: application ID com.fauzi.saham_teori.htftest, nama "Saham Teori HTF Test", tanda tangan debug otomatis
+# APK PENGUJIAN, bukan produksi: application ID com.fauzi.saham_teori.htftest2, nama "Saham Teori HTF Test 2", tanda tangan debug otomatis
 # (kunci produksi tidak dipakai/dibaca), nomor build sangat besar agar pemeriksaan update ke rilis produksi tidak menawarkan apa pun.
-# Kode aplikasi dikunci pada commit ebee1552995bb0c8701e6847ac45878bb01399d3 (sudah lulus CI penuh). Tidak ada Release, tidak ada push ke main.
+# Kode aplikasi dikunci pada commit 50237d9a7b0bcc9182ce25ed585c3b465e45551a (sudah lulus CI penuh). Tidak ada Release, tidak ada push ke main.
 on:
   workflow_dispatch:
   push:
@@ -17,7 +17,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ebee1552995bb0c8701e6847ac45878bb01399d3
+          ref: 50237d9a7b0bcc9182ce25ed585c3b465e45551a
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -37,7 +37,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ebee1552995bb0c8701e6847ac45878bb01399d3
+          ref: 50237d9a7b0bcc9182ce25ed585c3b465e45551a
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -64,7 +64,7 @@ jobs:
                   g = pathlib.Path(n); break
           if g is None: die('build.gradle(.kts) tidak ada')
           s = g.read_text()
-          s, n = re.subn(r'(applicationId\s*=?\s*)"com\.fauzi\.saham_teori"', r'\1"com.fauzi.saham_teori.htftest"', s)
+          s, n = re.subn(r'(applicationId\s*=?\s*)"com\.fauzi\.saham_teori"', r'\1"com.fauzi.saham_teori.htftest2"', s)
           if n != 1: die('applicationId tidak ditemukan tepat sekali (%d)' % n)
           # 2) buang konfigurasi tanda tangan produksi hasil patch, kembali ke tanda tangan debug otomatis
           s, n = re.subn(r'\n    signingConfigs \{\n        (?:create\("release"\)|release) \{.*?\n        \}\n    \}\n', '\n', s, flags=re.S)
@@ -77,25 +77,25 @@ jobs:
           # 3) nama aplikasi
           mf = pathlib.Path('android/app/src/main/AndroidManifest.xml')
           m = mf.read_text()
-          m, n = re.subn(r'android:label="Saham Teori"', 'android:label="Saham Teori HTF Test"', m, count=1)
+          m, n = re.subn(r'android:label="Saham Teori"', 'android:label="Saham Teori HTF Test 2"', m, count=1)
           if n != 1: die('label aplikasi tidak ditemukan')
           mf.write_text(m)
-          print('penyesuaian HTF-Test OK')
+          print('penyesuaian HTF-Test2 OK')
           PY
           grep -n "applicationId" android/app/build.gradle* ; grep -n "signingConfig" android/app/build.gradle* ; grep -n "android:label" android/app/src/main/AndroidManifest.xml
       - run: flutter pub get
       - name: Generate launcher icons
         run: dart run flutter_launcher_icons
       - name: Build APK uji (release, tanda tangan debug)
-        run: flutter build apk --release --build-name=1.0.0-htftest --build-number=2000000000
+        run: flutter build apk --release --build-name=1.0.0-htftest2 --build-number=2000000000
       - name: Ringkas APK
         run: |
-          cp build/app/outputs/flutter-apk/app-release.apk saham-teori-htftest-${GITHUB_SHA::7}.apk
-          ls -l saham-teori-htftest-*.apk
-          sha256sum saham-teori-htftest-*.apk
+          cp build/app/outputs/flutter-apk/app-release.apk saham-teori-htftest2-${GITHUB_SHA::7}.apk
+          ls -l saham-teori-htftest2-*.apk
+          sha256sum saham-teori-htftest2-*.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: saham-teori-htftest-${{ github.sha }}
-          path: saham-teori-htftest-*.apk
+          name: saham-teori-htftest2-${{ github.sha }}
+          path: saham-teori-htftest2-*.apk
           retention-days: 7
           if-no-files-found: error
