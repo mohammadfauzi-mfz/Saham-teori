@@ -6,6 +6,11 @@ import 'ob_quality_panel.dart';
 import 'chart_mirror.dart';
 import 'mirror_bg.dart';
 import 'chart_viewport.dart';
+import 'chart_toolbar.dart';
+import 'htf_feed.dart';
+import 'htf_insight.dart';
+import 'htf_trend.dart';
+import 'htf_trend_paint.dart';
 import 'chart_snapshot.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -77,6 +82,81 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   // Navigasi grafik (hanya tampilan): viewport vertikal, mode Navigasi Bebas, dan keadaan awal gestur cubit.
   double vZoom = 1.0, vPan = 0.0;
   bool navFree = false;
+  // HTF Trend Line (alat bantu visual; tidak masuk skor/sinyal). Default OFF = grafik identik dengan sebelumnya.
+  bool tlH4 = true, tlH1 = true, tlM15 = false, tlDim = false; // default: mode H4 + H1
+  late final HtfFeed _htf = HtfFeed((c, tf) async => closedOnly(await fetchCandles(c, range: rangeFor(tf), interval: tf), tf, c),
+      structFetch: (c, tf) async => (await htfTrendFor(c, tf))?.trend); // struktur: fungsi yang sudah ada (cache 60 dtk), hanya dipanggil saat data HTF berubah
+
+  List<String> _htfTfs() => [
+        for (final tf in htfTfsFor(interval))
+          if ((tf == '4h' && tlH4) || (tf == '60m' && tlH1) || (tf == '15m' && tlM15)) tf
+      ];
+
+  void _saveTl() => HtfPrefs.save(tlH4, tlH1, tlM15, dim: tlDim);
+
+  void _tlMode(bool h4, bool h1, bool m15) {
+    tlH4 = h4;
+    tlH1 = h1;
+    tlM15 = m15;
+    _saveTl();
+    _htfTick();
+  }
+
+  /// Selaraskan data HTF: tanpa timer sendiri; dipanggil dari jalur refresh yang sudah ada. Lewati saat aplikasi di background.
+  void _htfTick() {
+    final ls = WidgetsBinding.instance.lifecycleState;
+    if (ls != null && ls != AppLifecycleState.resumed) return;
+    final tfs = _htfTfs();
+    if (tfs.isEmpty || loadedCode.isEmpty || data.isEmpty) return;
+    final c = loadedCode;
+    _htf.sync(c, tfs).then((ch) {
+      if (ch && mounted && c == loadedCode) setState(() {});
+    });
+  }
+
+  ({List<TrendLine> lines, HtfInsight insight, bool stale})? _htfMemo;
+  String _htfKey = '';
+
+  /// Garis yang digambar + ringkasan Tahap 4 (bias/tahapan/konfluensi), di-memo agar pan/zoom tidak menghitung ulang. Hanya tampilan.
+  ({List<TrendLine> lines, HtfInsight insight, bool stale})? _htfView() {
+    final tfs = _htfTfs();
+    if (tfs.isEmpty || _htf.code != loadedCode) return null;
+    final key = '${_htf.version}|${tfs.join(',')}|$tlDim|${data.length}|${data.isEmpty ? 0 : data.last.t.millisecondsSinceEpoch}|${identityHashCode(smc)}|${sr.length}';
+    if (key == _htfKey && _htfMemo != null) return _htfMemo;
+    final lines = _htf.display(tfs, showDim: tlDim);
+    final ins = buildInsight(_htf, tfs, lines, smc: smc, sr: sr, refT: data.isEmpty ? null : data.last.t);
+    _htfKey = key;
+    return _htfMemo = (lines: lines, insight: ins, stale: _htf.anyStale(tfs));
+  }
+
+  PriceOverlay? _tlOverlay() {
+    final v = _htfView();
+    if (v == null || (v.lines.isEmpty && !v.stale)) return null;
+    final d = data, iv = interval;
+    final evs = [for (final e in v.insight.events) if (!v.insight.hidden.contains(e.line.id)) e];
+    return (canvas, size, x, y, st, end) => paintTrendLines(canvas, size,
+        lines: v.lines, d: d, iv: iv, st: st, end: end, x: x, y: y, stale: v.stale, occupied: placedLabelRects(), events: evs);
+  }
+
+  void _htfHelp() => showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+            title: const Text('Trend Line HTF', style: TextStyle(fontSize: 16)),
+            content: const SingleChildScrollView(
+                child: Text(
+                    'Hanya alat bantu baca grafik, BUKAN sinyal BUY/SELL dan tidak mengubah rekomendasi, entry, SL, atau TP.\n\n'
+                    'BROKEN: candle HTF CLOSE menembus garis sesuai kriteria mesin.\n'
+                    'WEAK: kualitas garis rendah.\n'
+                    'Keduanya disembunyikan; aktifkan "BROKEN/WEAK" untuk menampilkannya redup (bila TF itu tidak punya garis sehat).\n\n'
+                    'WICK PENETRATION: wick menembus garis tetapi close belum melewati garis (bukan breakout).\n'
+                    'CLOSE BREAKOUT: close melewati garis. DISPLACEMENT: breakout dengan badan dan jarak besar terhadap ATR.\n'
+                    'RETEST: harga kembali menguji garis setelah breakout. BERLANGSUNG = belum selesai, BERTAHAN = ditolak, GAGAL = close kembali ke sisi semula.\n'
+                    'POTENTIAL FALSE BREAK: sempat close menembus lalu close kembali ke sisi semula dalam 3 candle HTF (observasi, bukan klaim sweep).\n\n'
+                    'Penanda di grafik: lingkaran kosong = wick, belah ketupat = breakout, kotak = retest, cincin bersilang = potential false break.\n'
+                    'Konfluensi = garis berada dekat (dalam 1 ATR grafik) zona/level yang sudah ada. Informasi saja.',
+                    style: TextStyle(fontSize: 12.5))),
+            actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Tutup'))],
+          ));
   Offset _pinchP0 = Offset.zero, _pinchP1 = Offset.zero;
   int _pinchCount0 = 120;
   double _pinchOff0 = 0, _pinchZoom0 = 1.0, _pinchPan0 = 0.0;
@@ -193,6 +273,16 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         setState(() => maSel = m);
       }
     });
+    HtfPrefs.load().then((v) {
+      if (!mounted) return;
+      setState(() {
+        tlH4 = v.h4;
+        tlH1 = v.h1;
+        tlM15 = v.m15;
+        tlDim = v.dim;
+      });
+      _htfTick();
+    });
     SharedPreferences.getInstance().then((p) {
       final v = p.getDouble('ui_charth');
       if (v != null && mounted) setState(() => chartH = v.clamp(300, 760).toDouble());
@@ -229,6 +319,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       _cmc.sync?.announce(); // kembali aktif: kirim ulang FULL agar grafik melayang pulih ke LIVE
       _cmc.refresh(); // selaraskan status overlay bila ditutup selagi aplikasi di background
       if (autoOn && fx) refreshQuiet();
+      _htfTick(); // kembali aktif: perbarui hanya bila candle HTF baru sudah close
     } else {
       _applyTimer(); // tetap hidup bila Chart Mirror terbuka; selain itu berhenti seperti semula
     }
@@ -304,6 +395,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       _cmTick(); // kirim ke grafik melayang dari jalur refresh (build tidak berjalan di background)
       _zoneReco(c, iv, true, Fund());
       _ctx();
+      _htfTick();
       runEval(); // murah: data timeframe lain di-cache 60 detik
       syncPos();
     } catch (_) {
@@ -570,6 +662,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       });
       _zoneReco(code, interval, isFx, f);
       _ctx();
+      _htfTick();
       _loadBfly(code, interval, dc, d);
     } catch (e) {
       setState(() => err = 'Gagal memuat: $e');
@@ -2229,25 +2322,16 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         cross = null;
       });
 
-  Widget _navBar() {
+  /// Status viewport pada toolbar: AUTO (mengikuti candle terbaru, skala otomatis) atau BEBAS; ketuk = ke candle terbaru.
+  Widget _statusChip() {
     final auto = ChartViewport.isAuto(off, vZoom, vPan);
     final col = auto ? Colors.greenAccent : Colors.amberAccent;
-    return Row(children: [
-      Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-          decoration: BoxDecoration(border: Border.all(color: col), borderRadius: BorderRadius.circular(10)),
-          child: Text(auto ? 'AUTO' : 'BEBAS', style: TextStyle(fontSize: 10, color: col, fontWeight: FontWeight.w700))),
-      const SizedBox(width: 4),
-      IconButton(
-          visualDensity: VisualDensity.compact,
-          tooltip: 'Navigasi bebas (geser 2 arah)',
-          onPressed: () => setState(() => navFree = !navFree),
-          icon: Icon(Icons.open_with, color: navFree ? Colors.amberAccent : null)),
-      if (navFree) const Text('Navigasi bebas', style: TextStyle(fontSize: 10, color: Colors.amberAccent)),
-      const Spacer(),
-      IconButton(visualDensity: VisualDensity.compact, tooltip: 'Ke candle terbaru', onPressed: _goLatest, icon: const Icon(Icons.last_page)),
-      IconButton(visualDensity: VisualDensity.compact, tooltip: 'Reset tampilan', onPressed: _resetView, icon: const Icon(Icons.restart_alt)),
-    ]);
+    return GestureDetector(
+        onTap: _goLatest,
+        child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(border: Border.all(color: col), borderRadius: BorderRadius.circular(10)),
+            child: Text(auto ? 'AUTO' : 'BEBAS', style: TextStyle(fontSize: 11, color: col, fontWeight: FontWeight.w700))));
   }
 
   void _ptrUp(PointerEvent e) {
@@ -2289,7 +2373,6 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       ]),
       Text('Geser kiri/kanan • cubit 2 jari untuk zoom • ketuk atau tahan candle untuk crosshair • seret sisi kanan untuk skala harga${oMA ? ' • ${[for (final e in const {5: 'MA5 cyan', 10: 'MA10 pink', 20: 'MA20 kuning', 50: 'MA50 biru', 200: 'MA200 oranye'}.entries) if (maSel.contains(e.key)) e.value].join(', ')}' : ''}',
           style: TextStyle(fontSize: 10, color: Colors.white38)),
-      _navBar(),
       if (_confShadow() != null) _confPanel(_confShadow()!),
       LayoutBuilder(builder: (ctx, cons) {
         chartW = cons.maxWidth;
@@ -2350,6 +2433,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   obRating: (smc != null && oSMC) ? obRatingLetters(smc!, closedOnly(data, interval, code).length) : null,
                   vZoom: vZoom,
                   vPan: vPan,
+                  overlay: _tlOverlay(),
                   cross: cross),
             ),
           ),
@@ -2794,7 +2878,9 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
               padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
               decoration: BoxDecoration(color: kS1, borderRadius: BorderRadius.circular(16), border: Border.all(color: kLine)),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Wrap(spacing: 6, runSpacing: 2, children: [
+                ChartToolbar(groups: [
+                  ToolbarGroup('Chart', [
+                    _statusChip(),
                   fc('Klasik', klasik, (v) {
                     klasik = v;
                     oMA = v;
@@ -2824,23 +2910,74 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                     oBB = !v;
                     oSR = !v;
                   }),
-                  fc('MA', oMA, (v) {
-                    oMA = v;
-                    if (!v) klasik = false;
-                  }),
-                  fc('Bollinger', oBB, (v) => oBB = v),
-                  fc('S/R', oSR, (v) => oSR = v),
-                  fc('SMC', oSMC, (v) => oSMC = v),
-                  fc('Fib', oFib, (v) => oFib = v),
-                  fc('Bulan', oMoon, (v) => oMoon = v),
-                  fc('Confluence (obs.)', oConf, (v) => oConf = v),
-                  if (!fx) fc('Volume', pVol, (v) => pVol = v),
-                  fc('RSI', pRSI, (v) => pRSI = v),
-                  fc('MACD', pMACD, (v) => pMACD = v),
-                  fc('Stoch', pStoch, (v) => pStoch = v),
-                  fc('ADX/DMI', pADX, (v) => pADX = v),
-                  fc('AO', pAO, (v) => pAO = v),
+                    fc('Navigasi bebas', navFree, (v) => navFree = v),
+                    fc('Crosshair', cross != null, (v) => cross = (v && data.isNotEmpty) ? data.length - 1 : null),
+                    ActionChip(
+                        label: const Text('Terbaru', style: TextStyle(fontSize: 12)),
+                        tooltip: 'Ke candle terbaru',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _goLatest),
+                    ActionChip(
+                        label: const Text('Reset', style: TextStyle(fontSize: 12)),
+                        tooltip: 'Reset tampilan',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _resetView),
+                  ]),
+                  ToolbarGroup('Indikator', [
+                    fc('MA', oMA, (v) {
+                      oMA = v;
+                      if (!v) klasik = false;
+                    }),
+                    fc('Bollinger', oBB, (v) => oBB = v),
+                    fc('RSI', pRSI, (v) => pRSI = v),
+                    fc('MACD', pMACD, (v) => pMACD = v),
+                    fc('Stoch', pStoch, (v) => pStoch = v),
+                    fc('ADX/DMI', pADX, (v) => pADX = v),
+                    fc('AO', pAO, (v) => pAO = v),
+                    if (!fx) fc('Volume', pVol, (v) => pVol = v),
+                  ]),
+                  ToolbarGroup('SMC', [
+                    fc('SMC', oSMC, (v) => oSMC = v),
+                  ]),
+                  if (htfTfsFor(interval).isNotEmpty)
+                    ToolbarGroup('Trend Line HTF', [
+                      fc('Mode: H4', tlH4 && !tlH1 && !tlM15, (v) => _tlMode(true, false, false)),
+                      if (htfTfsFor(interval).contains('60m')) fc('Mode: H4+H1', tlH4 && tlH1 && !tlM15, (v) => _tlMode(true, true, false)),
+                      if (htfTfsFor(interval).contains('15m')) fc('Mode: Semua', tlH4 && tlH1 && tlM15, (v) => _tlMode(true, true, true)),
+                      if (htfTfsFor(interval).contains('4h'))
+                        fc('H4', tlH4, (v) {
+                          tlH4 = v;
+                          _saveTl();
+                          _htfTick();
+                        }),
+                      if (htfTfsFor(interval).contains('60m'))
+                        fc('H1', tlH1, (v) {
+                          tlH1 = v;
+                          _saveTl();
+                          _htfTick();
+                        }),
+                      if (htfTfsFor(interval).contains('15m'))
+                        fc('M15', tlM15, (v) {
+                          tlM15 = v;
+                          _saveTl();
+                          _htfTick();
+                        }),
+                      Tooltip(
+                          message: 'BROKEN = candle close menembus garis sesuai kriteria mesin. WEAK = kualitas garis rendah. Ditampilkan redup.',
+                          child: fc('BROKEN/WEAK', tlDim, (v) {
+                            tlDim = v;
+                            _saveTl();
+                          })),
+                      ActionChip(label: const Text('Info', style: TextStyle(fontSize: 12)), visualDensity: VisualDensity.compact, onPressed: _htfHelp),
+                    ]),
+                  ToolbarGroup('Tambahan', [
+                    fc('S/R', oSR, (v) => oSR = v),
+                    fc('Fib', oFib, (v) => oFib = v),
+                    fc('Bulan', oMoon, (v) => oMoon = v),
+                    fc('Confluence (obs.)', oConf, (v) => oConf = v),
+                  ]),
                 ]),
+                if (_htfView() != null) HtfInfoStrip(insight: _htfView()!.insight),
                 if (oMA)
                   Wrap(spacing: 6, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
                     const Text('MA:', style: TextStyle(fontSize: 12, color: kMuted)),

@@ -18,6 +18,8 @@ void _txt(Canvas c, String s, Offset o) {
 }
 
 final List<Rect> _placed = [];
+/// Salinan (baca-saja) persegi label yang sudah digambar pada paint ini, untuk overlay opsional agar tidak menimpa label lain.
+List<Rect> placedLabelRects() => List<Rect>.of(_placed);
 /// Persegi zona SMC yang digambar (diisi hanya saat overlay Confluence aktif; dipakai sebagai rintangan lunak penempatan label).
 final List<Rect> _zoneRects = [];
 
@@ -111,6 +113,9 @@ void _dash(Canvas c, Offset a, Offset b, Color col) {
   }
 }
 
+/// Lapisan overlay opsional (HTF Trend Line). Memakai x()/y() PERSIS yang dipakai candle, sehingga ikut pan/zoom horizontal & vertikal.
+typedef PriceOverlay = void Function(Canvas canvas, Size size, double Function(int) x, double Function(double) y, int st, int end);
+
 class PricePainter extends CustomPainter {
   final List<Candle> d;
   final Indicators ind;
@@ -130,6 +135,8 @@ class PricePainter extends CustomPainter {
   final Map<SmcZone, String>? obRating;
   /// Navigasi grafik (hanya tampilan): zoom/geser skala harga vertikal. Default (1, 0) = skala otomatis persis seperti sebelumnya.
   final double vZoom, vPan;
+  /// Overlay visual opsional. null (default) = perilaku persis seperti sebelumnya.
+  final PriceOverlay? overlay;
   PricePainter(
       {required this.d,
       required this.ind,
@@ -152,6 +159,7 @@ class PricePainter extends CustomPainter {
       this.shadow,
       this.vZoom = 1.0,
       this.vPan = 0.0,
+      this.overlay,
       this.cross});
 
   @override
@@ -398,6 +406,7 @@ class PricePainter extends CustomPainter {
       canvas.drawLine(Offset(x(cr), 0), Offset(x(cr), size.height), p);
       canvas.drawLine(Offset(0, y(d[cr].c)), Offset(size.width, y(d[cr].c)), p);
     }
+    if (overlay != null) overlay!(canvas, size, x, y, st, end);
   }
 
   /// Lapisan observasi Confluence (BUKAN sinyal). Hanya menggambar rencana ter-cache; label di sisi kiri agar tidak menabrak label SMC di kanan.
