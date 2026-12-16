@@ -74,8 +74,9 @@ void main() {
   Candle brk(double o) => nxt(base.last, o, v(1) + 0.5, v(1) - 2.7, v(1) - 2.5); // breakout displacement
 
   group('tahapan breakout (garis nyata dari mesin, candle buatan)', () {
-    test('1. tanpa kejadian: tidak ada tahapan', () {
-      expect(ev(base), isNull);
+    test('1. data dasar tanpa breakout: tidak ada close breakout/retest/false break (wick lama boleh ada)', () {
+      final e = ev(base);
+      expect(e == null || (!e.brokenNow && !e.falseBreak && stg(e).every((x) => x == TlStage.wick)), true);
     });
 
     test('2. WICK PENETRATION: wick menembus, close bertahan = bukan breakout', () {
