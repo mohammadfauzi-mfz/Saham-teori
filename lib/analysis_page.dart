@@ -8,6 +8,7 @@ import 'mirror_bg.dart';
 import 'chart_viewport.dart';
 import 'chart_toolbar.dart';
 import 'htf_feed.dart';
+import 'htf_insight.dart';
 import 'htf_trend.dart';
 import 'htf_trend_paint.dart';
 import 'chart_snapshot.dart';
@@ -83,7 +84,8 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   bool navFree = false;
   // HTF Trend Line (alat bantu visual; tidak masuk skor/sinyal). Default OFF = grafik identik dengan sebelumnya.
   bool tlH4 = true, tlH1 = true, tlM15 = false, tlDim = false; // default: mode H4 + H1
-  late final HtfFeed _htf = HtfFeed((c, tf) async => closedOnly(await fetchCandles(c, range: rangeFor(tf), interval: tf), tf, c));
+  late final HtfFeed _htf = HtfFeed((c, tf) async => closedOnly(await fetchCandles(c, range: rangeFor(tf), interval: tf), tf, c),
+      structFetch: (c, tf) async => (await htfTrendFor(c, tf))?.trend); // struktur: fungsi yang sudah ada (cache 60 dtk), hanya dipanggil saat data HTF berubah
 
   List<String> _htfTfs() => [
         for (final tf in htfTfsFor(interval))
@@ -112,16 +114,49 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     });
   }
 
-  PriceOverlay? _tlOverlay() {
+  ({List<TrendLine> lines, HtfInsight insight, bool stale})? _htfMemo;
+  String _htfKey = '';
+
+  /// Garis yang digambar + ringkasan Tahap 4 (bias/tahapan/konfluensi), di-memo agar pan/zoom tidak menghitung ulang. Hanya tampilan.
+  ({List<TrendLine> lines, HtfInsight insight, bool stale})? _htfView() {
     final tfs = _htfTfs();
     if (tfs.isEmpty || _htf.code != loadedCode) return null;
+    final key = '${_htf.version}|${tfs.join(',')}|$tlDim|${data.length}|${data.isEmpty ? 0 : data.last.t.millisecondsSinceEpoch}|${identityHashCode(smc)}|${sr.length}';
+    if (key == _htfKey && _htfMemo != null) return _htfMemo;
     final lines = _htf.display(tfs, showDim: tlDim);
-    final stale = _htf.anyStale(tfs);
-    if (lines.isEmpty && !stale) return null;
-    final d = data, iv = interval;
-    return (canvas, size, x, y, st, end) =>
-        paintTrendLines(canvas, size, lines: lines, d: d, iv: iv, st: st, end: end, x: x, y: y, stale: stale, occupied: placedLabelRects());
+    final ins = buildInsight(_htf, tfs, lines, smc: smc, sr: sr, refT: data.isEmpty ? null : data.last.t);
+    _htfKey = key;
+    return _htfMemo = (lines: lines, insight: ins, stale: _htf.anyStale(tfs));
   }
+
+  PriceOverlay? _tlOverlay() {
+    final v = _htfView();
+    if (v == null || (v.lines.isEmpty && !v.stale)) return null;
+    final d = data, iv = interval;
+    final evs = [for (final e in v.insight.events) if (!v.insight.hidden.contains(e.line.id)) e];
+    return (canvas, size, x, y, st, end) => paintTrendLines(canvas, size,
+        lines: v.lines, d: d, iv: iv, st: st, end: end, x: x, y: y, stale: v.stale, occupied: placedLabelRects(), events: evs);
+  }
+
+  void _htfHelp() => showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+            title: const Text('Trend Line HTF', style: TextStyle(fontSize: 16)),
+            content: const SingleChildScrollView(
+                child: Text(
+                    'Hanya alat bantu baca grafik, BUKAN sinyal BUY/SELL dan tidak mengubah rekomendasi, entry, SL, atau TP.\n\n'
+                    'BROKEN: candle HTF CLOSE menembus garis sesuai kriteria mesin.\n'
+                    'WEAK: kualitas garis rendah.\n'
+                    'Keduanya disembunyikan; aktifkan "BROKEN/WEAK" untuk menampilkannya redup (bila TF itu tidak punya garis sehat).\n\n'
+                    'WICK PENETRATION: wick menembus garis tetapi close belum melewati garis (bukan breakout).\n'
+                    'CLOSE BREAKOUT: close melewati garis. DISPLACEMENT: breakout dengan badan dan jarak besar terhadap ATR.\n'
+                    'RETEST: harga kembali menguji garis setelah breakout. BERLANGSUNG = belum selesai, BERTAHAN = ditolak, GAGAL = close kembali ke sisi semula.\n'
+                    'POTENTIAL FALSE BREAK: sempat close menembus lalu close kembali ke sisi semula dalam 3 candle HTF (observasi, bukan klaim sweep).\n\n'
+                    'Penanda di grafik: lingkaran kosong = wick, belah ketupat = breakout, kotak = retest, cincin bersilang = potential false break.\n'
+                    'Konfluensi = garis berada dekat (dalam 1 ATR grafik) zona/level yang sudah ada. Informasi saja.',
+                    style: TextStyle(fontSize: 12.5))),
+            actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Tutup'))],
+          ));
   Offset _pinchP0 = Offset.zero, _pinchP1 = Offset.zero;
   int _pinchCount0 = 120;
   double _pinchOff0 = 0, _pinchZoom0 = 1.0, _pinchPan0 = 0.0;
@@ -2927,10 +2962,13 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                           _saveTl();
                           _htfTick();
                         }),
-                      fc('Garis patah', tlDim, (v) {
-                        tlDim = v;
-                        _saveTl();
-                      }),
+                      Tooltip(
+                          message: 'BROKEN = candle close menembus garis sesuai kriteria mesin. WEAK = kualitas garis rendah. Ditampilkan redup.',
+                          child: fc('BROKEN/WEAK', tlDim, (v) {
+                            tlDim = v;
+                            _saveTl();
+                          })),
+                      ActionChip(label: const Text('Info', style: TextStyle(fontSize: 12)), visualDensity: VisualDensity.compact, onPressed: _htfHelp),
                     ]),
                   ToolbarGroup('Tambahan', [
                     fc('S/R', oSR, (v) => oSR = v),
@@ -2939,6 +2977,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                     fc('Confluence (obs.)', oConf, (v) => oConf = v),
                   ]),
                 ]),
+                if (_htfView() != null) HtfInfoStrip(insight: _htfView()!.insight),
                 if (oMA)
                   Wrap(spacing: 6, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
                     const Text('MA:', style: TextStyle(fontSize: 12, color: kMuted)),

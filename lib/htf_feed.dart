@@ -6,6 +6,9 @@ import 'htf_trend.dart';
 /// Pengambil candle CLOSE untuk TF sumber [tf] ('4h' | '60m' | '15m'). Diinjeksi agar dapat diuji tanpa jaringan.
 typedef HtfFetch = Future<List<Candle>> Function(String code, String tf);
 
+/// Arah struktur TF [tf] (+1 bullish, -1 bearish, 0 belum jelas; null = gagal) dari fungsi struktur yang sudah ada (htfTrendFor). Diinjeksi.
+typedef HtfStructFetch = Future<int?> Function(String code, String tf);
+
 /// Seleksi tampilan (TIDAK mengubah mesin): maksimal 1 garis bullish dan 1 bearish per TF sumber.
 /// Kandidat utama = ACTIVE/TESTED (INVALID tidak pernah). Skor = kualitas + bonus kebaruan (0..15, dari posisi pivot ke-2).
 /// BROKEN/WEAK hanya sebagai cadangan redup bila [showDim] dan tidak ada kandidat utama. [prefer] = id pilihan sebelumnya:
@@ -49,7 +52,14 @@ class HtfFeed {
   final HtfFetch fetch;
   final DateTime Function() now;
   final Duration retryGap;
-  HtfFeed(this.fetch, {DateTime Function()? now, this.retryGap = const Duration(seconds: 60)}) : now = now ?? DateTime.now;
+  final HtfStructFetch? structFetch;
+  HtfFeed(this.fetch, {DateTime Function()? now, this.retryGap = const Duration(seconds: 60), this.structFetch}) : now = now ?? DateTime.now;
+
+  /// Naik setiap kali data/struktur/status tertahan berubah (kunci memo tampilan; bukan pemicu fetch).
+  int version = 0;
+  final Map<String, int> _struct = {};
+  int? structure(String tf) => _struct[tf];
+  Set<String> get preferred => _pref;
 
   String? code;
   final Map<String, List<Candle>> _c = {};
@@ -81,6 +91,8 @@ class HtfFeed {
     _c.clear();
     _lines.clear();
     _stale.clear();
+    _struct.clear();
+    version++;
     _tried.clear();
     _busy.clear();
   }
@@ -111,6 +123,13 @@ class HtfFeed {
           _c[tf] = d;
           _lines[tf] = buildTrendLines(d, tf);
           changed = true;
+          final sf = structFetch;
+          if (sf != null) {
+            try {
+              final v = await sf(forCode, tf);
+              if (code == forCode && v != null) _struct[tf] = v;
+            } catch (_) {} // struktur gagal: pertahankan nilai terakhir (atau tidak tersedia)
+          }
         }
         if (_stale[tf] == true) changed = true;
         _stale[tf] = false;
@@ -123,6 +142,7 @@ class HtfFeed {
         _busy.remove(tf);
       }
     }
+    if (changed) version++;
     return changed;
   }
 }

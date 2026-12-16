@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'data.dart';
+import 'htf_bias.dart';
 import 'htf_trend.dart';
 
 /// Gaya garis. ARAH dibedakan warna (bullish teal, bearish coral); TF dibedakan ketebalan DAN pola (H4 solid, H1 dashed, M15 dotted).
@@ -159,7 +160,8 @@ void paintTrendLines(Canvas canvas, Size size,
     required double Function(int) x,
     required double Function(double) y,
     bool stale = false,
-    List<Rect> occupied = const []}) {
+    List<Rect> occupied = const [],
+    List<TlEvent> events = const []}) {
   if (d.isEmpty) return;
   final dur = ivDur(iv);
   final placed = <Rect>[...occupied]; // label lain (OB/IFVG/SMC/harga) sebagai rintangan
@@ -210,6 +212,49 @@ void paintTrendLines(Canvas canvas, Size size,
     }
     final tag = (l.status == TlStatus.broken || l.status == TlStatus.weak) ? '${tlShortLabel(l)} · ${l.statusName}' : tlShortLabel(l);
     _label(canvas, size, tag, col, anchors, placed, hits);
+  }
+  // penanda kejadian terbaru per garis (tanpa teks; legenda ada di panel info): wick=lingkaran kosong, breakout=belah ketupat,
+  // retest=kotak (berlangsung kosong, bertahan penuh, gagal diberi silang), potential false break=cincin + silang
+  for (final e in events) {
+    final a = e.last;
+    if (a == null) continue;
+    final l = e.line;
+    final tClose = a.t.add(ivDur(l.tf));
+    var k = firstIdxAtOrAfter(d, tClose);
+    if (k >= d.length) k = d.length - 1;
+    if (k < st || k >= end) continue;
+    final pos = Offset(x(k), y(l.priceAt(d[k].t)));
+    final col = tlStyle(l.tf, l.bull).color;
+    final line = Paint()
+      ..color = col
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.3;
+    final fill = Paint()..color = col;
+    switch (a.stage) {
+      case TlStage.wick:
+        canvas.drawCircle(pos, 3, line);
+        break;
+      case TlStage.close:
+      case TlStage.displacement:
+        canvas.drawPath(Path()..moveTo(pos.dx, pos.dy - 5)..lineTo(pos.dx + 5, pos.dy)..lineTo(pos.dx, pos.dy + 5)..lineTo(pos.dx - 5, pos.dy)..close(), fill);
+        break;
+      case TlStage.retestOn:
+        canvas.drawRect(Rect.fromCenter(center: pos, width: 7, height: 7), line);
+        break;
+      case TlStage.retestHeld:
+        canvas.drawRect(Rect.fromCenter(center: pos, width: 7, height: 7), fill);
+        break;
+      case TlStage.retestFailed:
+        canvas.drawRect(Rect.fromCenter(center: pos, width: 8, height: 8), line);
+        canvas.drawLine(pos + const Offset(-3, -3), pos + const Offset(3, 3), line);
+        canvas.drawLine(pos + const Offset(-3, 3), pos + const Offset(3, -3), line);
+        break;
+      case TlStage.falseBreak:
+        canvas.drawCircle(pos, 5.5, line);
+        canvas.drawLine(pos + const Offset(-2.5, -2.5), pos + const Offset(2.5, 2.5), line);
+        canvas.drawLine(pos + const Offset(-2.5, 2.5), pos + const Offset(2.5, -2.5), line);
+        break;
+    }
   }
   if (stale) {
     final tp = TextPainter(

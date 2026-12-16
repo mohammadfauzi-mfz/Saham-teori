@@ -244,7 +244,7 @@ void main() {
       expect([v.h4, v.h1, v.m15, v.dim], [m.$1, m.$2, m.$3, m.$4]);
     }
     final page = File('lib/analysis_page.dart').readAsStringSync();
-    for (final lab in ["'Mode: H4'", "'Mode: H4+H1'", "'Mode: Semua'", "fc('H4', tlH4", "fc('H1', tlH1", "fc('M15', tlM15", "'Garis patah'"]) {
+    for (final lab in ["'Mode: H4'", "'Mode: H4+H1'", "'Mode: Semua'", "fc('H4', tlH4", "fc('H1', tlH1", "fc('M15', tlM15", "'BROKEN/WEAK'"]) {
       expect(page.contains(lab), true, reason: lab);
     }
     expect(page.contains('_htf.display(tfs, showDim: tlDim)'), true);

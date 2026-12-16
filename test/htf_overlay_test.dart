@@ -462,7 +462,7 @@ void main() {
     final feedImports = RegExp(r"^import '([^']+)'", multiLine: true).allMatches(src('htf_feed.dart')).map((m) => m.group(1)!).toList();
     expect(feedImports, ['dart:math', 'package:shared_preferences/shared_preferences.dart', 'data.dart', 'htf_trend.dart']);
     final paintImports = RegExp(r"^import '([^']+)'", multiLine: true).allMatches(src('htf_trend_paint.dart')).map((m) => m.group(1)!).toList();
-    expect(paintImports, ['dart:math', 'package:flutter/material.dart', 'data.dart', 'htf_trend.dart']);
+    expect(paintImports, ['dart:math', 'package:flutter/material.dart', 'data.dart', 'htf_bias.dart', 'htf_trend.dart']);
     final page = src('analysis_page.dart');
     expect(page.contains('overlay: _tlOverlay(),'), true);
     final helper = page.substring(page.indexOf('// HTF Trend Line (alat bantu visual'), page.indexOf('PriceOverlay? _tlOverlay()'));
