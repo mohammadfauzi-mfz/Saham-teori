@@ -32,6 +32,9 @@ jobs:
           flutter pub get
       - name: flutter analyze (error = gagal)
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Uji HTF Trend Line engine
+        if: ${{ !cancelled() }}
+        run: flutter test --reporter expanded test/htf_trend_test.dart
       - name: Uji toolbar
         if: ${{ !cancelled() }}
         run: flutter test --reporter expanded test/chart_toolbar_test.dart
