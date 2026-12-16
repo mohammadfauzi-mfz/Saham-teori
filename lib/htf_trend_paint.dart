@@ -95,16 +95,17 @@ void _label(Canvas c, Size size, String s, Color col, Offset anchorRight, List<R
   final tp = TextPainter(
       text: TextSpan(text: s, style: TextStyle(color: col, fontSize: 9, fontWeight: FontWeight.w600)), textDirection: TextDirection.ltr)
     ..layout();
-  var x = anchorRight.dx - tp.width - 4;
-  var y = anchorRight.dy - tp.height - 2;
-  x = x.clamp(2.0, math.max(2.0, size.width - tp.width - 2)).toDouble();
-  y = y.clamp(2.0, math.max(2.0, size.height - tp.height - 16)).toDouble();
-  var r = Rect.fromLTWH(x - 2, y - 1, tp.width + 4, tp.height + 2);
-  var guard = 0;
-  while (placed.any((q) => q.overlaps(r)) && guard++ < 12) {
-    y = (y - tp.height - 3);
-    if (y < 2) y = math.min(size.height - tp.height - 16, anchorRight.dy + 4 + guard * (tp.height + 3));
-    r = Rect.fromLTWH(x - 2, y - 1, tp.width + 4, tp.height + 2);
+  final maxY = math.max(2.0, size.height - tp.height - 16);
+  final x = (anchorRight.dx - tp.width - 4).clamp(2.0, math.max(2.0, size.width - tp.width - 2)).toDouble();
+  final y0 = (anchorRight.dy - tp.height - 2).clamp(2.0, maxY).toDouble();
+  // coba posisi asli, lalu naik/turun bergantian sampai tidak menimpa label lain; selalu di dalam kanvas
+  Rect at(double yy) => Rect.fromLTWH(x - 2, yy - 1, tp.width + 4, tp.height + 2);
+  var y = y0;
+  var r = at(y);
+  for (var k = 1; k <= 12 && placed.any((q) => q.overlaps(r)); k++) {
+    final step = (tp.height + 3) * ((k + 1) ~/ 2) * (k.isOdd ? -1 : 1);
+    y = (y0 + step).clamp(2.0, maxY).toDouble();
+    r = at(y);
   }
   placed.add(r);
   c.drawRect(r, Paint()..color = const Color(0xFF0B0F14).withOpacity(0.55));
@@ -142,7 +143,15 @@ void paintTrendLines(Canvas canvas, Size size,
         canvas.drawCircle(Offset(x(k), y(pv.$2)), 3, Paint()..color = col);
       }
     }
-    final last = s.last;
+    ({int i, double p})? last;
+    for (var k = s.length - 1; k >= 0; k--) {
+      final yy = y(s[k].p);
+      if (yy >= 4 && yy <= size.height - 18) {
+        last = s[k];
+        break;
+      }
+    }
+    if (last == null) continue; // garis sepenuhnya di luar layar secara vertikal: tanpa label
     final tag = (l.status == TlStatus.broken || l.status == TlStatus.weak) ? '${l.label} · ${l.statusName}' : l.label;
     _label(canvas, size, tag, col, Offset(x(last.i), y(last.p)), placed);
   }

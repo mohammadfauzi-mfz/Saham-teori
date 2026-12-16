@@ -193,7 +193,19 @@ void main() {
       expect(segs(c, t), isNotEmpty, reason: t);
     }
     final bg = c.invocations.where((r) => r.invocation.memberName == #drawRect && (r.invocation.positionalArguments[1] as Paint).color.red == 0x0B && (r.invocation.positionalArguments[1] as Paint).color.alpha > 100 && (r.invocation.positionalArguments[1] as Paint).color.alpha < 160).map((r) => r.invocation.positionalArguments[0] as Rect).toList();
-    expect(bg.length, 3);
+    final cap2 = Cap();
+    paintWith(d, ls, cap2, count: 1100);
+    var visible = 0;
+    for (final l in ls) {
+      if (tlSamples(l, d, const Duration(minutes: 5), cap2.st, cap2.end).any((q) {
+        final yy = cap2.y!(q.p);
+        return yy >= 4 && yy <= sz.height - 18;
+      })) {
+        visible++;
+      }
+    }
+    expect(visible, greaterThanOrEqualTo(1));
+    expect(bg.length, visible, reason: 'satu label per garis yang terlihat');
     for (final r in bg) {
       expect(r.left, greaterThanOrEqualTo(0));
       expect(r.right, lessThanOrEqualTo(sz.width));
@@ -205,6 +217,13 @@ void main() {
         expect(bg[a].overlaps(bg[b]), false, reason: 'label tidak boleh saling menimpa');
       }
     }
+  });
+
+  test('5b. garis di luar layar secara vertikal tidak menaruh label di dalam grafik', () {
+    final far = mk('4h', d[100].t, 500.0, d[700].t, 510.0);
+    final c = paintWith(d, [far], Cap(), count: 1100);
+    final bg = c.invocations.where((r) => r.invocation.memberName == #drawRect && (r.invocation.positionalArguments[1] as Paint).color.red == 0x0B && (r.invocation.positionalArguments[1] as Paint).color.alpha > 100 && (r.invocation.positionalArguments[1] as Paint).color.alpha < 160);
+    expect(bg, isEmpty);
   });
 
   test('6. pan horizontal & zoom: titik garis selalu sejajar candle yang sama (x dari fungsi painter yang sama)', () {
