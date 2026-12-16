@@ -98,7 +98,7 @@ List<List<Offset>> segs(TestRecordingCanvas c, String tf) {
     if (r.invocation.memberName != #drawLine) continue;
     final a = r.invocation.positionalArguments;
     final p = a[2] as Paint;
-    if (p.strokeWidth == s.width && p.color.value == (a[2] as Paint).color.value && p.color.red == s.color.red && p.color.green == s.color.green && p.color.blue == s.color.blue) {
+    if ((p.strokeWidth - s.width).abs() < 1e-3 && p.color.red == s.color.red && p.color.green == s.color.green && p.color.blue == s.color.blue) {
       out.add([a[0] as Offset, a[1] as Offset]);
     }
   }
