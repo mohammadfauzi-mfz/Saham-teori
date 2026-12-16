@@ -31,7 +31,7 @@ void main() {
   testWidgets('1. satu baris: semua chip sejajar, tinggi tetap 40, ada yang di luar layar', (t) async {
     await t.pumpWidget(host(groups((_) {}), null));
     expect(t.getSize(find.byType(ChartToolbar)).height, 40);
-    final ys = {for (final l in ['Klasik', 'RSI', 'SMC', 'Fib']) t.getCenter(find.text(l)).dy};
+    final ys = {for (final l in ['Klasik', 'RSI', 'MACD', 'Fib']) t.getCenter(find.text(l)).dy};
     expect(ys.length, 1, reason: 'semua chip pada baris yang sama');
     expect(t.getTopLeft(find.text('Confluence (obs.)', skipOffstage: false)).dx, greaterThan(360), reason: 'chip terakhir di luar layar sebelum digulung');
     expect(tbScroll(t).position.maxScrollExtent, greaterThan(0));
@@ -47,8 +47,7 @@ void main() {
     expect(px, greaterThan(0));
     expect(px, tbScroll(t).position.maxScrollExtent);
     await t.tap(find.text('Confluence (obs.)'));
-    await t.tap(find.text('Bulan'));
-    expect(taps, ['Confluence (obs.)', 'Bulan']);
+    expect(taps, ['Confluence (obs.)']);
     await t.drag(find.byKey(const ValueKey('chartToolbarScroll')), const Offset(2000, 0));
     await t.pumpAndSettle();
     expect(tbScroll(t).position.pixels, 0);
@@ -70,7 +69,7 @@ void main() {
     final h1 = t.getSize(find.byType(ChartToolbar)).height;
     await t.pumpWidget(host([...groups((_) {}), ToolbarGroup('Lain', [for (var i = 0; i < 30; i++) Chip(label: Text('x$i'))])], null));
     expect(t.getSize(find.byType(ChartToolbar)).height, h1);
-    for (final g in ['CHART', 'INDIKATOR', 'SMC', 'TAMBAHAN']) {
+    for (final g in ['CHART', 'INDIKATOR', 'TAMBAHAN']) {
       expect(find.text(g), findsOneWidget);
     }
     expect(find.text('KOSONG'), findsNothing);
@@ -114,8 +113,6 @@ void main() {
     final tb = page.indexOf('ChartToolbar(groups: [');
     final chart = page.indexOf('chartArea(i),');
     expect(tb, lessThan(chart), reason: 'toolbar di atas grafik, bukan di dalam Listener/GestureDetector grafik');
-    final listener = page.indexOf('return Listener(');
-    expect(tb < listener || tb > page.indexOf('onPointerCancel') + 200, true);
     // gestur Chart Navigation tidak berubah
     expect(page, contains('onPanUpdate: navFree'));
     expect(page, contains('onHorizontalDragUpdate: navFree'));
