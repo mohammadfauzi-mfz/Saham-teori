@@ -82,7 +82,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   double vZoom = 1.0, vPan = 0.0;
   bool navFree = false;
   // HTF Trend Line (alat bantu visual; tidak masuk skor/sinyal). Default OFF = grafik identik dengan sebelumnya.
-  bool tlH4 = false, tlH1 = false, tlM15 = false;
+  bool tlH4 = true, tlH1 = true, tlM15 = false, tlDim = false; // default: mode H4 + H1
   late final HtfFeed _htf = HtfFeed((c, tf) async => closedOnly(await fetchCandles(c, range: rangeFor(tf), interval: tf), tf, c));
 
   List<String> _htfTfs() => [
@@ -90,7 +90,15 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
           if ((tf == '4h' && tlH4) || (tf == '60m' && tlH1) || (tf == '15m' && tlM15)) tf
       ];
 
-  void _saveTl() => HtfPrefs.save(tlH4, tlH1, tlM15);
+  void _saveTl() => HtfPrefs.save(tlH4, tlH1, tlM15, dim: tlDim);
+
+  void _tlMode(bool h4, bool h1, bool m15) {
+    tlH4 = h4;
+    tlH1 = h1;
+    tlM15 = m15;
+    _saveTl();
+    _htfTick();
+  }
 
   /// Selaraskan data HTF: tanpa timer sendiri; dipanggil dari jalur refresh yang sudah ada. Lewati saat aplikasi di background.
   void _htfTick() {
@@ -107,7 +115,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   PriceOverlay? _tlOverlay() {
     final tfs = _htfTfs();
     if (tfs.isEmpty || _htf.code != loadedCode) return null;
-    final lines = _htf.linesFor(tfs);
+    final lines = _htf.display(tfs, showDim: tlDim);
     final stale = _htf.anyStale(tfs);
     if (lines.isEmpty && !stale) return null;
     final d = data, iv = interval;
@@ -230,14 +238,14 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       }
     });
     HtfPrefs.load().then((v) {
-      if (mounted && (v.h4 || v.h1 || v.m15)) {
-        setState(() {
-          tlH4 = v.h4;
-          tlH1 = v.h1;
-          tlM15 = v.m15;
-        });
-        _htfTick();
-      }
+      if (!mounted) return;
+      setState(() {
+        tlH4 = v.h4;
+        tlH1 = v.h1;
+        tlM15 = v.m15;
+        tlDim = v.dim;
+      });
+      _htfTick();
     });
     SharedPreferences.getInstance().then((p) {
       final v = p.getDouble('ui_charth');
@@ -2897,6 +2905,9 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   ]),
                   if (htfTfsFor(interval).isNotEmpty)
                     ToolbarGroup('Trend Line HTF', [
+                      fc('Mode: H4', tlH4 && !tlH1 && !tlM15, (v) => _tlMode(true, false, false)),
+                      if (htfTfsFor(interval).contains('60m')) fc('Mode: H4+H1', tlH4 && tlH1 && !tlM15, (v) => _tlMode(true, true, false)),
+                      if (htfTfsFor(interval).contains('15m')) fc('Mode: Semua', tlH4 && tlH1 && tlM15, (v) => _tlMode(true, true, true)),
                       if (htfTfsFor(interval).contains('4h'))
                         fc('H4', tlH4, (v) {
                           tlH4 = v;
@@ -2915,6 +2926,10 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                           _saveTl();
                           _htfTick();
                         }),
+                      fc('Garis patah', tlDim, (v) {
+                        tlDim = v;
+                        _saveTl();
+                      }),
                     ]),
                   ToolbarGroup('Tambahan', [
                     fc('S/R', oSR, (v) => oSR = v),

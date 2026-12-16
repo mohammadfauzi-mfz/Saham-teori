@@ -1,9 +1,45 @@
+import 'dart:math' as math;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'data.dart';
 import 'htf_trend.dart';
 
 /// Pengambil candle CLOSE untuk TF sumber [tf] ('4h' | '60m' | '15m'). Diinjeksi agar dapat diuji tanpa jaringan.
 typedef HtfFetch = Future<List<Candle>> Function(String code, String tf);
+
+/// Seleksi tampilan (TIDAK mengubah mesin): maksimal 1 garis bullish dan 1 bearish per TF sumber.
+/// Kandidat utama = ACTIVE/TESTED (INVALID tidak pernah). Skor = kualitas + bonus kebaruan (0..15, dari posisi pivot ke-2).
+/// BROKEN/WEAK hanya sebagai cadangan redup bila [showDim] dan tidak ada kandidat utama. [prefer] = id pilihan sebelumnya:
+/// dipertahankan selama skornya tidak tertinggal lebih dari [hysteresis] poin (mencegah garis berganti-ganti tiap candle).
+double tlScore(TrendLine l) => l.quality + 15.0 * (l.i2 / math.max(1, l.atIndex));
+
+List<TrendLine> selectTrendLines(List<TrendLine> all, {bool showDim = false, Set<String> prefer = const {}, double hysteresis = 6}) {
+  final tfs = <String>[];
+  for (final l in all) {
+    if (!tfs.contains(l.tf)) tfs.add(l.tf);
+  }
+  final out = <TrendLine>[];
+  for (final tf in tfs) {
+    for (final bull in [true, false]) {
+      final c = all.where((l) => l.tf == tf && l.bull == bull && l.status != TlStatus.invalid).toList();
+      var pool = c.where((l) => l.status == TlStatus.active || l.status == TlStatus.tested).toList();
+      if (pool.isEmpty && showDim) pool = c;
+      if (pool.isEmpty) continue;
+      pool.sort((a, b) {
+        final d = tlScore(b).compareTo(tlScore(a));
+        return d != 0 ? d : b.i2.compareTo(a.i2);
+      });
+      var pick = pool.first;
+      for (final l in pool) {
+        if (prefer.contains(l.id) && tlScore(l) >= tlScore(pick) - hysteresis) {
+          pick = l;
+          break;
+        }
+      }
+      out.add(pick);
+    }
+  }
+  return out;
+}
 
 /// Penyimpan data HTF untuk Trend Line (hanya tampilan). Tanpa timer sendiri: dipanggil dari jalur refresh yang sudah ada.
 /// - Ambil sekali, lalu perbarui HANYA saat candle HTF baru selesai close (atau data belum ada).
@@ -30,7 +66,17 @@ class HtfFeed {
   /// Garis untuk TF-TF yang diminta (urutan TF dipertahankan).
   List<TrendLine> linesFor(Iterable<String> tfs) => [for (final t in tfs) ...(_lines[t] ?? const <TrendLine>[])];
 
+  Set<String> _pref = {};
+
+  /// Garis yang DITAMPILKAN untuk [tfs] (hasil seleksi di atas, dengan histeresis terhadap pilihan sebelumnya).
+  List<TrendLine> display(Iterable<String> tfs, {bool showDim = false}) {
+    final sel = selectTrendLines(linesFor(tfs), showDim: showDim, prefer: _pref);
+    _pref = {for (final l in sel) l.id};
+    return sel;
+  }
+
   void reset([String? newCode]) {
+    _pref = {};
     code = newCode;
     _c.clear();
     _lines.clear();
@@ -81,17 +127,18 @@ class HtfFeed {
   }
 }
 
-/// Preferensi toggle Trend Line HTF (disimpan lokal; default semua OFF).
+/// Preferensi Trend Line HTF (disimpan lokal). Default pertama kali: mode H4 + H1, garis patah/lemah disembunyikan.
 class HtfPrefs {
-  static Future<({bool h4, bool h1, bool m15})> load() async {
+  static Future<({bool h4, bool h1, bool m15, bool dim})> load() async {
     final p = await SharedPreferences.getInstance();
-    return (h4: p.getBool('htf_h4') ?? false, h1: p.getBool('htf_h1') ?? false, m15: p.getBool('htf_m15') ?? false);
+    return (h4: p.getBool('htf_h4') ?? true, h1: p.getBool('htf_h1') ?? true, m15: p.getBool('htf_m15') ?? false, dim: p.getBool('htf_dim') ?? false);
   }
 
-  static Future<void> save(bool h4, bool h1, bool m15) async {
+  static Future<void> save(bool h4, bool h1, bool m15, {bool dim = false}) async {
     final p = await SharedPreferences.getInstance();
     await p.setBool('htf_h4', h4);
     await p.setBool('htf_h1', h1);
     await p.setBool('htf_m15', m15);
+    await p.setBool('htf_dim', dim);
   }
 }

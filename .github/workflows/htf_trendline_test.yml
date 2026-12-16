@@ -27,6 +27,10 @@ jobs:
           echo "tambah=$ADD hapus=$DEL"
           test "$DEL" = "0"
           test "$ADD" -le 10
+      - name: Mesin HTF dan hook charts.dart tidak berubah sejak Tahap 3 (f5c5560)
+        run: |
+          git diff --stat f5c5560 HEAD -- lib/htf_trend.dart lib/charts.dart lib/chart_viewport.dart lib/smc.dart lib/data.dart
+          git diff --quiet f5c5560 HEAD -- lib/htf_trend.dart lib/charts.dart lib/chart_viewport.dart lib/smc.dart lib/data.dart
       - name: Ringkasan berkas yang berubah dibanding main
         run: git diff --stat origin/main
       - uses: subosito/flutter-action@v2
@@ -40,6 +44,9 @@ jobs:
           flutter pub get
       - name: flutter analyze (error = gagal)
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
+      - name: Uji HTF Trend Line kejelasan visual (seleksi, label, mode)
+        if: ${{ !cancelled() }}
+        run: flutter test --reporter expanded test/htf_clarity_test.dart
       - name: Uji HTF Trend Line overlay (koordinat, pan/zoom, feed, preferensi)
         if: ${{ !cancelled() }}
         run: flutter test --reporter expanded test/htf_overlay_test.dart

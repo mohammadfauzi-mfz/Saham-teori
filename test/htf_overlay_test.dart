@@ -436,10 +436,10 @@ void main() {
     });
   });
 
-  test('18. toggle tersimpan setelah aplikasi ditutup dan dibuka kembali; default OFF', () async {
+  test('18. toggle tersimpan setelah aplikasi ditutup dan dibuka kembali; default pertama = H4 + H1', () async {
     SharedPreferences.setMockInitialValues({});
     var v = await HtfPrefs.load();
-    expect([v.h4, v.h1, v.m15], [false, false, false]);
+    expect([v.h4, v.h1, v.m15, v.dim], [true, true, false, false]);
     await HtfPrefs.save(true, false, true);
     SharedPreferences.resetStatic(); // simulasi proses aplikasi baru
     v = await HtfPrefs.load();
@@ -460,7 +460,7 @@ void main() {
     expect(charts.contains('htf'), false, reason: 'charts.dart tidak mengenal HTF, hanya hook generik');
     expect(charts.contains('final PriceOverlay? overlay;'), true);
     final feedImports = RegExp(r"^import '([^']+)'", multiLine: true).allMatches(src('htf_feed.dart')).map((m) => m.group(1)!).toList();
-    expect(feedImports, ['package:shared_preferences/shared_preferences.dart', 'data.dart', 'htf_trend.dart']);
+    expect(feedImports, ['dart:math', 'package:shared_preferences/shared_preferences.dart', 'data.dart', 'htf_trend.dart']);
     final paintImports = RegExp(r"^import '([^']+)'", multiLine: true).allMatches(src('htf_trend_paint.dart')).map((m) => m.group(1)!).toList();
     expect(paintImports, ['dart:math', 'package:flutter/material.dart', 'data.dart', 'htf_trend.dart']);
     final page = src('analysis_page.dart');
