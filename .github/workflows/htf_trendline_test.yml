@@ -63,6 +63,9 @@ jobs:
       - name: Uji HTF Trend Line overlay (koordinat, pan/zoom, feed, preferensi)
         if: ${{ !cancelled() }}
         run: flutter test --reporter expanded test/htf_overlay_test.dart
+      - name: Uji klasifikasi konfluensi (berlawanan/searah)
+        if: ${{ !cancelled() }}
+        run: flutter test --reporter expanded test/htf_conf_class_test.dart
       - name: Uji jadwal fetch HTF (cadence)
         if: ${{ !cancelled() }}
         run: flutter test --reporter expanded test/htf_cadence_test.dart
