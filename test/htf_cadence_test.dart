@@ -31,17 +31,19 @@ void main() {
       }, now: () => clock);
       await f.sync('X', [tf]); // fetch 1 (awal)
       clock = clock.add(const Duration(seconds: 61));
-      await f.sync('X', [tf]); // fetch 2: tidak berubah -> mulai jeda panjang
-      expect(n, 2);
+      await f.sync('X', [tf]); // fetch 2: tidak berubah (1x)
+      clock = clock.add(const Duration(seconds: 61));
+      await f.sync('X', [tf]); // fetch 3: tidak berubah (2x) -> mulai jeda panjang
+      expect(n, 3);
       final t0 = clock;
       while (clock.difference(t0) < Duration(minutes: quiet[tf]!) - const Duration(seconds: 30)) {
         clock = clock.add(const Duration(seconds: 30)); // tick refresh tiap 30 dtk
         await f.sync('X', [tf]);
       }
-      expect(n, 2, reason: 'tidak ada fetch selama jeda');
+      expect(n, 3, reason: 'tidak ada fetch selama jeda');
       clock = t0.add(Duration(minutes: quiet[tf]!, seconds: 1));
       await f.sync('X', [tf]);
-      expect(n, 3, reason: 'setelah jeda habis fetch lagi');
+      expect(n, 4, reason: 'setelah jeda habis fetch lagi');
     });
   }
 
@@ -58,6 +60,12 @@ void main() {
     await f.sync('X', ['60m']);
     clock = clock.add(const Duration(seconds: 61));
     await f.sync('X', ['60m']);
+    clock = clock.add(const Duration(seconds: 61));
+    await f.sync('X', ['60m']); // jeda panjang mulai
+    final nq = n;
+    clock = clock.add(const Duration(minutes: 10));
+    await f.sync('X', ['60m']);
+    expect(n, nq, reason: 'masih dalam jeda');
     cur = d2; // candle baru muncul di server
     clock = clock.add(const Duration(minutes: 15, seconds: 1));
     expect(await f.sync('X', ['60m']), true);
@@ -122,13 +130,16 @@ void main() {
     }, now: () => clock);
     await f.sync('X', ['4h']);
     clock = clock.add(const Duration(seconds: 61));
+    await f.sync('X', ['4h']);
+    clock = clock.add(const Duration(seconds: 61));
     await f.sync('X', ['4h']); // jeda panjang aktif
+    await f.sync('X', ['4h']);
     await f.sync('Y', ['4h']);
-    expect(calls, ['X', 'X', 'Y']);
+    expect(calls, ['X', 'X', 'X', 'Y']);
     clock = clock.add(const Duration(seconds: 61));
     await f.sync('Y', ['4h']);
     await f.sync('X', ['4h']); // kembali ke X: mulai dari nol
-    expect(calls.where((e) => e == 'X').length, 3);
+    expect(calls.where((e) => e == 'X').length, 4);
   });
 
   test('resume/panggilan bersamaan/rebuild/pan-zoom tidak membuat request duplikat', () async {
