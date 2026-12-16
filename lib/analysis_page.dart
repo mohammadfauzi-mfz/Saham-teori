@@ -6,6 +6,7 @@ import 'ob_quality_panel.dart';
 import 'chart_mirror.dart';
 import 'mirror_bg.dart';
 import 'chart_viewport.dart';
+import 'chart_toolbar.dart';
 import 'chart_snapshot.dart';
 import 'dart:async';
 import 'dart:math' as math;
@@ -2229,25 +2230,16 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         cross = null;
       });
 
-  Widget _navBar() {
+  /// Status viewport pada toolbar: AUTO (mengikuti candle terbaru, skala otomatis) atau BEBAS; ketuk = ke candle terbaru.
+  Widget _statusChip() {
     final auto = ChartViewport.isAuto(off, vZoom, vPan);
     final col = auto ? Colors.greenAccent : Colors.amberAccent;
-    return Row(children: [
-      Container(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-          decoration: BoxDecoration(border: Border.all(color: col), borderRadius: BorderRadius.circular(10)),
-          child: Text(auto ? 'AUTO' : 'BEBAS', style: TextStyle(fontSize: 10, color: col, fontWeight: FontWeight.w700))),
-      const SizedBox(width: 4),
-      IconButton(
-          visualDensity: VisualDensity.compact,
-          tooltip: 'Navigasi bebas (geser 2 arah)',
-          onPressed: () => setState(() => navFree = !navFree),
-          icon: Icon(Icons.open_with, color: navFree ? Colors.amberAccent : null)),
-      if (navFree) const Text('Navigasi bebas', style: TextStyle(fontSize: 10, color: Colors.amberAccent)),
-      const Spacer(),
-      IconButton(visualDensity: VisualDensity.compact, tooltip: 'Ke candle terbaru', onPressed: _goLatest, icon: const Icon(Icons.last_page)),
-      IconButton(visualDensity: VisualDensity.compact, tooltip: 'Reset tampilan', onPressed: _resetView, icon: const Icon(Icons.restart_alt)),
-    ]);
+    return GestureDetector(
+        onTap: _goLatest,
+        child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(border: Border.all(color: col), borderRadius: BorderRadius.circular(10)),
+            child: Text(auto ? 'AUTO' : 'BEBAS', style: TextStyle(fontSize: 11, color: col, fontWeight: FontWeight.w700))));
   }
 
   void _ptrUp(PointerEvent e) {
@@ -2289,7 +2281,6 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       ]),
       Text('Geser kiri/kanan • cubit 2 jari untuk zoom • ketuk atau tahan candle untuk crosshair • seret sisi kanan untuk skala harga${oMA ? ' • ${[for (final e in const {5: 'MA5 cyan', 10: 'MA10 pink', 20: 'MA20 kuning', 50: 'MA50 biru', 200: 'MA200 oranye'}.entries) if (maSel.contains(e.key)) e.value].join(', ')}' : ''}',
           style: TextStyle(fontSize: 10, color: Colors.white38)),
-      _navBar(),
       if (_confShadow() != null) _confPanel(_confShadow()!),
       LayoutBuilder(builder: (ctx, cons) {
         chartW = cons.maxWidth;
@@ -2794,7 +2785,9 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
               padding: const EdgeInsets.fromLTRB(10, 10, 10, 8),
               decoration: BoxDecoration(color: kS1, borderRadius: BorderRadius.circular(16), border: Border.all(color: kLine)),
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Wrap(spacing: 6, runSpacing: 2, children: [
+                ChartToolbar(groups: [
+                  ToolbarGroup('Chart', [
+                    _statusChip(),
                   fc('Klasik', klasik, (v) {
                     klasik = v;
                     oMA = v;
@@ -2824,22 +2817,41 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                     oBB = !v;
                     oSR = !v;
                   }),
-                  fc('MA', oMA, (v) {
-                    oMA = v;
-                    if (!v) klasik = false;
-                  }),
-                  fc('Bollinger', oBB, (v) => oBB = v),
-                  fc('S/R', oSR, (v) => oSR = v),
-                  fc('SMC', oSMC, (v) => oSMC = v),
-                  fc('Fib', oFib, (v) => oFib = v),
-                  fc('Bulan', oMoon, (v) => oMoon = v),
-                  fc('Confluence (obs.)', oConf, (v) => oConf = v),
-                  if (!fx) fc('Volume', pVol, (v) => pVol = v),
-                  fc('RSI', pRSI, (v) => pRSI = v),
-                  fc('MACD', pMACD, (v) => pMACD = v),
-                  fc('Stoch', pStoch, (v) => pStoch = v),
-                  fc('ADX/DMI', pADX, (v) => pADX = v),
-                  fc('AO', pAO, (v) => pAO = v),
+                    fc('Navigasi bebas', navFree, (v) => navFree = v),
+                    fc('Crosshair', cross != null, (v) => cross = (v && data.isNotEmpty) ? data.length - 1 : null),
+                    ActionChip(
+                        label: const Text('Terbaru', style: TextStyle(fontSize: 12)),
+                        tooltip: 'Ke candle terbaru',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _goLatest),
+                    ActionChip(
+                        label: const Text('Reset', style: TextStyle(fontSize: 12)),
+                        tooltip: 'Reset tampilan',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: _resetView),
+                  ]),
+                  ToolbarGroup('Indikator', [
+                    fc('MA', oMA, (v) {
+                      oMA = v;
+                      if (!v) klasik = false;
+                    }),
+                    fc('Bollinger', oBB, (v) => oBB = v),
+                    fc('RSI', pRSI, (v) => pRSI = v),
+                    fc('MACD', pMACD, (v) => pMACD = v),
+                    fc('Stoch', pStoch, (v) => pStoch = v),
+                    fc('ADX/DMI', pADX, (v) => pADX = v),
+                    fc('AO', pAO, (v) => pAO = v),
+                    if (!fx) fc('Volume', pVol, (v) => pVol = v),
+                  ]),
+                  ToolbarGroup('SMC', [
+                    fc('SMC', oSMC, (v) => oSMC = v),
+                  ]),
+                  ToolbarGroup('Tambahan', [
+                    fc('S/R', oSR, (v) => oSR = v),
+                    fc('Fib', oFib, (v) => oFib = v),
+                    fc('Bulan', oMoon, (v) => oMoon = v),
+                    fc('Confluence (obs.)', oConf, (v) => oConf = v),
+                  ]),
                 ]),
                 if (oMA)
                   Wrap(spacing: 6, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
