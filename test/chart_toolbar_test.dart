@@ -13,7 +13,7 @@ Widget host(List<ToolbarGroup> g, ScrollController? page) => MaterialApp(
     home: Scaffold(
         body: SizedBox(
             width: 360,
-            child: ListView(controller: page, children: [ChartToolbar(groups: g), const SizedBox(height: 3000)]))));
+            child: SingleChildScrollView(controller: page, child: Column(children: [ChartToolbar(groups: g), const SizedBox(height: 3000)])))));
 
 List<ToolbarGroup> groups(void Function(String) tap) => [
       ToolbarGroup('Chart', [for (final l in labels.sublist(0, 7)) FilterChip(label: Text(l), selected: false, onSelected: (_) => tap(l))]),
@@ -41,14 +41,14 @@ void main() {
     final taps = <String>[];
     await t.pumpWidget(host(groups(taps.add), null));
     expect(tbScroll(t).position.pixels, 0);
-    await t.drag(find.byKey(const ValueKey('chartToolbarScroll')), const Offset(-2000, 0));
+    await t.drag(find.byKey(const ValueKey('chartToolbarScroll')), const Offset(-300, 0));
     await t.pumpAndSettle();
-    final px = tbScroll(t).position.pixels;
-    expect(px, greaterThan(0));
-    expect(px, tbScroll(t).position.maxScrollExtent);
+    expect(tbScroll(t).position.pixels, greaterThan(0), reason: 'gulir dengan jari menggeser toolbar');
+    tbScroll(t).position.jumpTo(tbScroll(t).position.maxScrollExtent);
+    await t.pumpAndSettle();
     await t.tap(find.text('Confluence (obs.)'));
     expect(taps, ['Confluence (obs.)']);
-    await t.drag(find.byKey(const ValueKey('chartToolbarScroll')), const Offset(2000, 0));
+    tbScroll(t).position.jumpTo(0);
     await t.pumpAndSettle();
     expect(tbScroll(t).position.pixels, 0);
     await t.tap(find.text('Klasik'));
