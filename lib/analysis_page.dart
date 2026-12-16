@@ -119,7 +119,8 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     final stale = _htf.anyStale(tfs);
     if (lines.isEmpty && !stale) return null;
     final d = data, iv = interval;
-    return (canvas, size, x, y, st, end) => paintTrendLines(canvas, size, lines: lines, d: d, iv: iv, st: st, end: end, x: x, y: y, stale: stale);
+    return (canvas, size, x, y, st, end) =>
+        paintTrendLines(canvas, size, lines: lines, d: d, iv: iv, st: st, end: end, x: x, y: y, stale: stale, occupied: placedLabelRects());
   }
   Offset _pinchP0 = Offset.zero, _pinchP1 = Offset.zero;
   int _pinchCount0 = 120;

@@ -91,8 +91,8 @@ TestRecordingCanvas paintWith(List<Candle> d, List<TrendLine> lines, Cap cap,
 String rec(TestRecordingCanvas c) => c.invocations.map((r) => '${r.invocation.memberName}:${r.invocation.positionalArguments}').join('\n');
 
 /// Segmen drawLine yang memakai gaya TF tertentu (warna + tebal).
-List<List<Offset>> segs(TestRecordingCanvas c, String tf) {
-  final s = tlStyle(tf);
+List<List<Offset>> segs(TestRecordingCanvas c, String tf, {bool bull = true}) {
+  final s = tlStyle(tf, bull);
   final out = <List<Offset>>[];
   for (final r in c.invocations) {
     if (r.invocation.memberName != #drawLine) continue;
@@ -184,13 +184,13 @@ void main() {
     ];
     final c = paintWith(d, ls, Cap(), count: 1100);
     final styles = {for (final t in ['4h', '60m', '15m']) t: tlStyle(t)};
-    expect({for (final s in styles.values) s.color.value}.length, 3);
+    expect(tlStyle('4h', true).color.value == tlStyle('4h', false).color.value, false, reason: 'arah dibedakan warna');
     expect({for (final s in styles.values) s.width}.length, 3);
     expect(styles['4h']!.off, 0);
     expect(styles['60m']!.off, greaterThan(0));
     expect(styles['60m']!.on, isNot(styles['15m']!.on));
     for (final t in ['4h', '60m', '15m']) {
-      expect(segs(c, t), isNotEmpty, reason: t);
+      expect(segs(c, t, bull: t != '60m'), isNotEmpty, reason: t);
     }
     final bg = c.invocations.where((r) => r.invocation.memberName == #drawRect && (r.invocation.positionalArguments[1] as Paint).color.red == 0x0B && (r.invocation.positionalArguments[1] as Paint).color.alpha > 100 && (r.invocation.positionalArguments[1] as Paint).color.alpha < 160).map((r) => r.invocation.positionalArguments[0] as Rect).toList();
     final cap2 = Cap();

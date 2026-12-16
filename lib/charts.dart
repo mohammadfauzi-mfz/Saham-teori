@@ -18,6 +18,8 @@ void _txt(Canvas c, String s, Offset o) {
 }
 
 final List<Rect> _placed = [];
+/// Salinan (baca-saja) persegi label yang sudah digambar pada paint ini, untuk overlay opsional agar tidak menimpa label lain.
+List<Rect> placedLabelRects() => List<Rect>.of(_placed);
 /// Persegi zona SMC yang digambar (diisi hanya saat overlay Confluence aktif; dipakai sebagai rintangan lunak penempatan label).
 final List<Rect> _zoneRects = [];
 

@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'data.dart';
 import 'htf_trend.dart';
 
-/// Gaya garis per TF sumber: dibedakan oleh warna, ketebalan DAN pola garis (bukan warna saja).
+/// Gaya garis. ARAH dibedakan warna (bullish teal, bearish coral); TF dibedakan ketebalan DAN pola (H4 solid, H1 dashed, M15 dotted).
 class TlStyle {
   final Color color;
   final double width;
@@ -11,14 +11,18 @@ class TlStyle {
   const TlStyle(this.color, this.width, this.on, this.off);
 }
 
-TlStyle tlStyle(String tf) {
+const Color kTlBull = Color(0xFF1DB9A6); // teal
+const Color kTlBear = Color(0xFFFF7F6E); // coral
+
+TlStyle tlStyle(String tf, [bool bull = true]) {
+  final c = bull ? kTlBull : kTlBear;
   switch (tf) {
     case '4h':
-      return const TlStyle(Color(0xFFE0B04A), 2.6, 1, 0); // emas redam, solid, paling tebal
+      return TlStyle(c, 2.0, 1, 0); // solid, paling tebal
     case '60m':
-      return const TlStyle(Color(0xFF9E86E6), 1.7, 9, 5); // ungu redam, putus-putus (dashed), sedang
+      return TlStyle(c, 1.4, 9, 5); // dashed, sedang
     default:
-      return const TlStyle(Color(0xFFE59A80), 1.2, 1.5, 4); // salmon redam, titik-titik (dotted), tipis
+      return TlStyle(c, 1.0, 1.5, 4); // dotted, tipis
   }
 }
 
@@ -92,33 +96,56 @@ void _dashPoly(Canvas c, List<Offset> pts, Paint paint, double on, double off) {
   }
 }
 
-/// Label ditempatkan di ujung kanan garis. Dicoba posisi asli, lalu naik/turun bergantian; dipilih posisi pertama yang
-/// tidak menimpa label lain DAN tidak menutupi candle ([hits]). Bila semua penuh: posisi pertama yang tidak menimpa label lain. Selalu di dalam kanvas.
-void _label(Canvas c, Size size, String s, Color col, Offset anchorRight, List<Rect> placed, bool Function(Rect) hits) {
-  final tp = TextPainter(
-      text: TextSpan(text: s, style: TextStyle(color: col, fontSize: 9, fontWeight: FontWeight.w600)), textDirection: TextDirection.ltr)
+/// Penempatan label (urutan prioritas):
+/// 1) area kosong dekat garis: dari ujung kanan lalu bergeser ke kiri sepanjang garis, naik/turun bergantian; tidak boleh menimpa label lain
+///    (OB/IFVG/SMC/harga/label HTF lain) dan tidak boleh menutupi candle;
+/// 2) bila tidak ada ruang: label KECIL di tepi kanan grafik (tanpa menimpa label lain, menghindari candle bila bisa);
+/// 3) terakhir: tepi kanan tanpa memeriksa candle. Selalu di dalam kanvas.
+void _label(Canvas c, Size size, String s, Color col, List<Offset> anchors, List<Rect> placed, bool Function(Rect) hits) {
+  TextPainter mk(double fs) => TextPainter(
+      text: TextSpan(text: s, style: TextStyle(color: col, fontSize: fs, fontWeight: FontWeight.w600)), textDirection: TextDirection.ltr)
     ..layout();
-  final maxY = math.max(2.0, size.height - tp.height - 16);
-  final x = (anchorRight.dx - tp.width - 4).clamp(2.0, math.max(2.0, size.width - tp.width - 2)).toDouble();
-  final y0 = (anchorRight.dy - tp.height - 2).clamp(2.0, maxY).toDouble();
-  Rect at(double yy) => Rect.fromLTWH(x - 2, yy - 1, tp.width + 4, tp.height + 2);
-  double? free, noLabelClash;
-  for (var k = 0; k <= 24; k++) {
-    final step = (tp.height + 3) * ((k + 1) ~/ 2) * (k.isOdd ? -1 : 1);
-    final yy = (y0 + step).clamp(2.0, maxY).toDouble();
-    final r = at(yy);
-    if (placed.any((q) => q.overlaps(r))) continue;
-    noLabelClash ??= yy;
-    if (!hits(r)) {
-      free = yy;
-      break;
+  bool clash(Rect r) => placed.any((q) => q.overlaps(r));
+  Rect? chosen;
+  TextPainter? tp;
+  var tpN = mk(9);
+  for (final a in anchors) {
+    final maxY = math.max(2.0, size.height - tpN.height - 16);
+    final x = (a.dx - tpN.width - 4).clamp(2.0, math.max(2.0, size.width - tpN.width - 2)).toDouble();
+    final y0 = (a.dy - tpN.height - 2).clamp(2.0, maxY).toDouble();
+    for (var k = 0; k <= 24 && chosen == null; k++) {
+      final step = (tpN.height + 3) * ((k + 1) ~/ 2) * (k.isOdd ? -1 : 1);
+      final yy = (y0 + step).clamp(2.0, maxY).toDouble();
+      final r = Rect.fromLTWH(x - 2, yy - 1, tpN.width + 4, tpN.height + 2);
+      if (!clash(r) && !hits(r)) {
+        chosen = r;
+        tp = tpN;
+      }
+    }
+    if (chosen != null) break;
+  }
+  if (chosen == null) {
+    final tpS = mk(7.5);
+    final a0 = anchors.first;
+    final x = size.width - tpS.width - 3;
+    final maxY = math.max(2.0, size.height - tpS.height - 16);
+    for (final avoidCandles in [true, false]) {
+      for (var k = 0; k <= 60 && chosen == null; k++) {
+        final step = (tpS.height + 2) * ((k + 1) ~/ 2) * (k.isOdd ? -1 : 1);
+        final yy = (a0.dy - tpS.height - 2 + step).clamp(2.0, maxY).toDouble();
+        final r = Rect.fromLTWH(x - 1.5, yy - 1, tpS.width + 3, tpS.height + 2);
+        if (!clash(r) && (!avoidCandles || !hits(r))) {
+          chosen = r;
+          tp = tpS;
+        }
+      }
+      if (chosen != null) break;
     }
   }
-  final y = free ?? noLabelClash ?? y0;
-  final r = at(y);
-  placed.add(r);
-  c.drawRect(r, Paint()..color = const Color(0xFF0B0F14).withOpacity(0.55));
-  tp.paint(c, Offset(x, y));
+  if (chosen == null) return; // tidak ada tempat tanpa menimpa label lain: lebih baik tanpa label daripada menutupi informasi
+  placed.add(chosen);
+  c.drawRect(chosen, Paint()..color = const Color(0xFF0B0F14).withOpacity(0.55));
+  tp!.paint(c, Offset(chosen.left + (chosen.width - tp.width) / 2, chosen.top + 1));
 }
 
 /// Menggambar garis tren HTF memakai x()/y() milik PricePainter (sama dengan candle). Visual saja.
@@ -131,10 +158,11 @@ void paintTrendLines(Canvas canvas, Size size,
     required int end,
     required double Function(int) x,
     required double Function(double) y,
-    bool stale = false}) {
+    bool stale = false,
+    List<Rect> occupied = const []}) {
   if (d.isEmpty) return;
   final dur = ivDur(iv);
-  final placed = <Rect>[];
+  final placed = <Rect>[...occupied]; // label lain (OB/IFVG/SMC/harga) sebagai rintangan
   // true bila kotak [r] menutupi badan/sumbu salah satu candle yang terlihat (dicari dari kanan, x menaik)
   bool hits(Rect r) {
     for (var j = math.min(end, d.length) - 1; j >= math.max(st, 0); j--) {
@@ -149,7 +177,7 @@ void paintTrendLines(Canvas canvas, Size size,
   for (final l in lines) {
     final s = tlSamples(l, d, dur, st, end);
     if (s.isEmpty) continue;
-    final sty = tlStyle(l.tf);
+    final sty = tlStyle(l.tf, l.bull);
     final col = sty.color.withOpacity(_alpha(l));
     final paint = Paint()
       ..color = col
@@ -163,17 +191,25 @@ void paintTrendLines(Canvas canvas, Size size,
         canvas.drawCircle(Offset(x(k), y(pv.$2)), 3, Paint()..color = col);
       }
     }
-    ({int i, double p})? last;
+    var kLast = -1;
     for (var k = s.length - 1; k >= 0; k--) {
       final yy = y(s[k].p);
       if (yy >= 4 && yy <= size.height - 18) {
-        last = s[k];
+        kLast = k;
         break;
       }
     }
-    if (last == null) continue; // garis sepenuhnya di luar layar secara vertikal: tanpa label
+    if (kLast < 0) continue; // garis sepenuhnya di luar layar secara vertikal: tanpa label
+    // titik jangkar kandidat: ujung kanan, lalu bergeser ke kiri sepanjang garis (hanya yang terlihat vertikal)
+    final anchors = <Offset>[];
+    for (final sh in const [0, 8, 16, 28, 40]) {
+      final k = kLast - sh;
+      if (k < 0) break;
+      final yy = y(s[k].p);
+      if (yy >= 4 && yy <= size.height - 18) anchors.add(Offset(x(s[k].i), yy));
+    }
     final tag = (l.status == TlStatus.broken || l.status == TlStatus.weak) ? '${tlShortLabel(l)} · ${l.statusName}' : tlShortLabel(l);
-    _label(canvas, size, tag, col, Offset(x(last.i), y(last.p)), placed, hits);
+    _label(canvas, size, tag, col, anchors, placed, hits);
   }
   if (stale) {
     final tp = TextPainter(

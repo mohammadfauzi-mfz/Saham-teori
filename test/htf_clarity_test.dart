@@ -208,21 +208,28 @@ void main() {
     }
   });
 
-  test('8. hierarki gaya: H4 paling tebal & solid; H1 sedang & dashed; M15 tipis & dotted; warna berbeda', () {
+  test('8. gaya: arah dibedakan warna (bull teal, bear coral); TF dibedakan tebal & pola; garis lebih tipis dari sebelumnya', () {
     final h4 = tlStyle('4h'), h1 = tlStyle('60m'), m15 = tlStyle('15m');
     expect(h4.width, greaterThan(h1.width));
     expect(h1.width, greaterThan(m15.width));
+    expect(h4.width, lessThanOrEqualTo(2.0), reason: 'dikurangi dari 2,6');
+    expect(h1.width, lessThanOrEqualTo(1.5));
+    expect(m15.width, lessThanOrEqualTo(1.0));
     expect(h4.off, 0);
     expect(h1.on, greaterThan(m15.on));
     expect(h1.off, greaterThan(0));
     expect(m15.off, greaterThan(0));
     expect(m15.on, lessThan(3), reason: 'dotted = titik pendek');
-    expect({h4.color.value, h1.color.value, m15.color.value}.length, 3);
-    // tidak sama dengan warna candle/MA/grafik lain yang dipakai painter
+    expect(kTlBull.value == kTlBear.value, false);
+    for (final tf in ['4h', '60m', '15m']) {
+      expect(tlStyle(tf, true).color.value, kTlBull.value);
+      expect(tlStyle(tf, false).color.value, kTlBear.value);
+    }
+    expect(kTlBull.green, greaterThan(kTlBull.red), reason: 'bullish = teal/hijau');
+    expect(kTlBear.red, greaterThan(kTlBear.green), reason: 'bearish = coral/merah');
     for (final bad in [Colors.greenAccent, Colors.redAccent, Colors.cyanAccent, Colors.pinkAccent, Colors.amber, Colors.lightBlueAccent, Colors.orangeAccent, Colors.grey]) {
-      for (final s in [h4, h1, m15]) {
-        expect(s.color.value == bad.value, false);
-      }
+      expect(kTlBull.value == bad.value, false);
+      expect(kTlBear.value == bad.value, false);
     }
   });
 
