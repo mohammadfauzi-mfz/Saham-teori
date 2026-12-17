@@ -59,7 +59,7 @@ Map<String, Map<String, dynamic>> events(Smc sm, List<Candle> d) {
   }
   for (final e in sm.liqEvents) {
     if (!e.isSweep || e.confirmedAt >= n || e.eventIdx >= n) continue;
-    final dir = e.reversalBull ? 1 : -1;
+    final dir = e.reversalBull == true ? 1 : -1;
     out['SWEEP|${e.id}'] = {'ty': 'SWEEP', 'd': dir, 'f': ep(d[e.eventIdx]), 'c': ep(d[e.confirmedAt]), 'a': {'kind': e.kind.name, 'src': e.source, 'level': e.level}};
   }
   return out;
