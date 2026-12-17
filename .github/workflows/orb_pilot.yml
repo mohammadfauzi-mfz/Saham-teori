@@ -1,0 +1,56 @@
+name: ORB 4b pilot baseline (riset)
+# HANYA riset/backtest. Tanpa APK, tanpa Release, tanpa secret/keystore. Branch research/orb-stage4b.
+on:
+  workflow_dispatch:
+  push:
+    branches: [research/orb-stage4b]
+    paths:
+      - 'tools/orb_pilot_test.dart'
+      - 'tools/orb_tz_test.dart'
+      - '.github/workflows/orb_pilot.yml'
+      - 'pubspec.yaml'
+permissions:
+  contents: read
+concurrency:
+  group: orb-pilot
+  cancel-in-progress: true
+jobs:
+  pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Penjaga ruang lingkup
+        run: |
+          git fetch origin main --depth=50 || true
+          git diff --name-status origin/main HEAD
+          BAD=$(git diff --name-only origin/main HEAD | grep -v -E '^(tools/orb_[a-z_0-9]+\.dart|tools/orb_data/.*|\.github/workflows/orb_[a-z_]+\.yml|pubspec\.yaml)$' || true)
+          if [ -n "$BAD" ]; then echo "Berkas di luar lingkup:"; echo "$BAD"; exit 1; fi
+          git diff --quiet origin/main HEAD -- lib pubspec.lock android .github/workflows/build.yml
+          PD=$(git diff -U0 origin/main HEAD -- pubspec.yaml | grep -E '^[+-][^+-]' || true)
+          echo "perubahan pubspec.yaml:"; echo "$PD"
+          [ "$PD" = "+  timezone: ^0.9.4" ]
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - name: Versi paket timezone (basis data IANA)
+        run: grep -A4 '^  timezone:' pubspec.lock || true
+      - name: Uji DST/IANA
+        run: flutter test tools/orb_tz_test.dart --reporter expanded
+      - name: Pilot baseline
+        run: flutter test tools/orb_pilot_test.dart --reporter expanded
+      - name: Cetak laporan ke log
+        if: always()
+        run: |
+          echo '=====REPORT-BEGIN====='
+          cat backtest_out/orb_4b_report.md 2>/dev/null || echo 'tidak ada laporan'
+          echo '=====REPORT-END====='
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: orb-4b-out
+          path: backtest_out/
+          retention-days: 30
