@@ -1,0 +1,34 @@
+name: Ranking metode - ekstraksi sinyal (riset)
+# Riset saja: memanggil lib/ apa adanya (read-only). Tanpa APK/Release/secret.
+on:
+  push:
+    branches: [research/full-method-ranking]
+    paths: ['tools/rank_data/run.cfg', 'tools/rank_signals_test.dart', '.github/workflows/rank_signals.yml']
+permissions:
+  contents: read
+jobs:
+  sig:
+    strategy:
+      fail-fast: false
+      matrix:
+        inst: [XAUUSD, BTCUSD]
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Penjaga ruang lingkup
+        run: |
+          git fetch origin main --depth=50 || true
+          BAD=$(git diff --name-only origin/main HEAD | grep -v -E '^(tools/(orb|smc|rank)_[a-z_0-9]+\.(dart|py)|tools/(orb|smc|rank)_py/.*|tools/(orb|smc|rank)_data/.*|\.github/workflows/(orb|smc|rank)_[a-z_]+\.yml|pubspec\.yaml)$' || true)
+          if [ -n "$BAD" ]; then echo "$BAD"; exit 1; fi
+          git diff --quiet origin/main HEAD -- lib pubspec.lock android .github/workflows/build.yml
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - name: Sinyal
+        run: |
+          set -a; . tools/rank_data/run.cfg; set +a
+          RK_INST=${{ matrix.inst }} flutter test tools/rank_signals_test.dart --reporter expanded
