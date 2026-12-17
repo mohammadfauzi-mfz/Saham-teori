@@ -1,0 +1,42 @@
+name: ORB 4c snapshot data + ulang baseline 4b (riset)
+# Riset saja: tanpa APK/Release/secret. Mencetak snapshot M5 mentah dan CSV transaksi pilot ke log.
+on:
+  workflow_dispatch:
+  push:
+    branches: [research/orb-stage4c]
+    paths:
+      - 'tools/orb_snapshot_test.dart'
+      - '.github/workflows/orb_snapshot.yml'
+permissions:
+  contents: read
+concurrency:
+  group: orb-snapshot
+  cancel-in-progress: true
+jobs:
+  snap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Penjaga ruang lingkup
+        run: |
+          git fetch origin main --depth=50 || true
+          BAD=$(git diff --name-only origin/main HEAD | grep -v -E '^(tools/orb_[a-z_0-9]+\.(dart|py)|tools/orb_data/.*|\.github/workflows/orb_[a-z_]+\.yml|pubspec\.yaml)$' || true)
+          if [ -n "$BAD" ]; then echo "$BAD"; exit 1; fi
+          git diff --quiet origin/main HEAD -- lib pubspec.lock android .github/workflows/build.yml
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - name: Snapshot M5
+        run: flutter test tools/orb_snapshot_test.dart --reporter expanded
+      - name: Ulang pilot 4b (kode TIDAK diubah) untuk CSV transaksi
+        run: flutter test tools/orb_pilot_test.dart --reporter expanded
+      - name: Cetak CSV transaksi
+        if: always()
+        run: |
+          echo '=====TRADES-BEGIN====='
+          cat backtest_out/orb_4b_trades.csv
+          echo '=====TRADES-END====='
