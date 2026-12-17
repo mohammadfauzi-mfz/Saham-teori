@@ -112,7 +112,14 @@ void main() {
               jsonEncode(f['fvgs'].map((b) => [b['t'], b['bull']]).toList()) == jsonEncode(f2['fvgs'].map((b) => [b['t'], b['bull']]).toList()) &&
               jsonEncode(f['sweeps'].map((b) => [b['t'], b['conf'], b['revBull']]).toList()) == jsonEncode(f2['sweeps'].map((b) => [b['t'], b['conf'], b['revBull']]).toList());
           if (!same) mism++;
-          chk = {'same': same};
+          Map<String, dynamic> dif = {};
+          for (final key in ['breaks', 'fvgs', 'sweeps']) {
+            final a = {for (final x in f[key] as List) jsonEncode(x)};
+            final b = {for (final x in f2[key] as List) jsonEncode(x)};
+            final onlyA = a.difference(b).toList(), onlyB = b.difference(a).toList();
+            if (onlyA.isNotEmpty || onlyB.isNotEmpty) dif[key] = {'only_short': onlyA.take(3).toList(), 'only_long': onlyB.take(3).toList(), 'na': a.length, 'nb': b.length};
+          }
+          chk = {'same': same, 'dif': dif};
         }
       }
       k++;
