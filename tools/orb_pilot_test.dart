@@ -35,11 +35,11 @@ class Dataset5 {
   Dataset5(this.sym);
 }
 
-Future<Dataset5> fetchM5(String sym) async {
+Future<Dataset5> fetchM5(String sym, {bool explicitEnd = false}) async {
   final d = Dataset5(sym);
   final rows = <List<num>>[]; // epoch,o,h,l,c (mentah, urutan diterima)
   Ws? w;
-  Object end = 'latest';
+  Object end = explicitEnd ? DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000 : 'latest';
   var prevFirst = 1 << 40;
   var reconnects = 0;
   var cnt = 5000;
@@ -527,7 +527,12 @@ void main() {
     ];
     final data = <String, Dataset5>{};
     for (final sym in [xauS, btcS]) {
-      data[sym] = await fetchM5(sym);
+      for (var at = 0; at < 4; at++) {
+        data[sym] = await fetchM5(sym, explicitEnd: at.isOdd);
+        if (data[sym]!.bars.length > 20000) break;
+        stdout.writeln('fetch $sym percobaan ${at + 1} gagal: ${data[sym]!.fetchNote}');
+        await Future<void>.delayed(const Duration(seconds: 90));
+      }
     }
     sb.writeln('## 1. Data M5 dan karantina (timestamp tidak dibulatkan)');
     for (final sym in [xauS, btcS]) {
