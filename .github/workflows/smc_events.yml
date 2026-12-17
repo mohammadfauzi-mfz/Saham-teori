@@ -1,11 +1,9 @@
 name: SMC Phase1 ekstraksi event (riset)
 # Riset saja: memanggil lib/smc.dart apa adanya (read-only). Tanpa APK/Release/secret.
 on:
-  workflow_dispatch:
-    inputs:
-      stride: {description: 'stride', default: '1'}
-      limit: {description: 'batas snapshot (0=semua)', default: '0'}
-      inst: {description: 'instrumen', default: 'XAUUSD,BTCUSD'}
+  push:
+    branches: [research/smc-phase1]
+    paths: ['tools/smc_data/run.cfg', 'tools/smc_events_test.dart', '.github/workflows/smc_events.yml']
 permissions:
   contents: read
 jobs:
@@ -27,8 +25,6 @@ jobs:
           channel: stable
       - run: flutter pub get
       - name: Event SMC
-        env:
-          SMC_STRIDE: ${{ inputs.stride }}
-          SMC_LIMIT: ${{ inputs.limit }}
-          SMC_INST: ${{ inputs.inst }}
-        run: flutter test tools/smc_events_test.dart --reporter expanded
+        run: |
+          set -a; . tools/smc_data/run.cfg; set +a
+          flutter test tools/smc_events_test.dart --reporter expanded
