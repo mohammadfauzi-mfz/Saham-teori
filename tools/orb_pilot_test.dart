@@ -42,20 +42,22 @@ Future<Dataset5> fetchM5(String sym) async {
   Object end = 'latest';
   var prevFirst = 1 << 40;
   var reconnects = 0;
+  var cnt = 5000;
   try {
     w = await Ws.open();
     for (var pg = 0; pg < 80; pg++) {
       Map j;
       try {
-        j = await w!.req({'ticks_history': sym, 'adjust_start_time': 1, 'count': 5000, 'end': end, 'start': 1, 'style': 'candles', 'granularity': g5}, timeoutS: 45);
+        j = await w!.req({'ticks_history': sym, 'adjust_start_time': 1, 'count': cnt, 'end': end, 'start': 1, 'style': 'candles', 'granularity': g5}, timeoutS: 60);
       } catch (e) {
-        if (reconnects >= 3) {
+        if (reconnects >= 8) {
           d.fetchNote = 'berhenti di halaman $pg: $e';
           break;
         }
         reconnects++;
+        if ('$e'.toLowerCase().contains('timed out') && cnt > 1000) cnt = cnt ~/ 2;
         await w!.close();
-        await Future<void>.delayed(const Duration(seconds: 5));
+        await Future<void>.delayed(Duration(seconds: 15 * reconnects));
         w = await Ws.open();
         pg--;
         continue;
@@ -76,6 +78,7 @@ Future<Dataset5> fetchM5(String sym) async {
       }
       prevFirst = first;
       end = first - 1;
+      if (cnt < 5000) cnt = math.min(5000, cnt * 2);
       await Future<void>.delayed(const Duration(milliseconds: 2200));
     }
   } catch (e) {
