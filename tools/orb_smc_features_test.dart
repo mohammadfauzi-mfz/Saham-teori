@@ -77,7 +77,7 @@ void main() {
     final d = loadCandles();
     final pos = <int, int>{for (var i = 0; i < d.length; i++) ep(d[i]): i};
     final lines = File('tools/orb_data/hasil_3h_smc/triggers.csv').readAsLinesSync().skip(1).where((l) => l.trim().isNotEmpty);
-    var mism = 0, checked = 0, nul = 0;
+    var mism24 = 0, mism = 0, checked = 0, nul = 0;
     final out = StringBuffer();
     var k = 0;
     for (final l in lines) {
@@ -112,6 +112,16 @@ void main() {
               jsonEncode(f['fvgs'].map((b) => [b['t'], b['bull']]).toList()) == jsonEncode(f2['fvgs'].map((b) => [b['t'], b['bull']]).toList()) &&
               jsonEncode(f['sweeps'].map((b) => [b['t'], b['conf'], b['revBull']]).toList()) == jsonEncode(f2['sweeps'].map((b) => [b['t'], b['conf'], b['revBull']]).toList());
           if (!same) mism++;
+          // pembandingan terbatas: hanya fitur dalam 24 candle terakhir sebelum 'last' (rentang yang pasti dipertahankan mesin, lookback sweep 60 candle)
+          final cut = last - 24 * g;
+          bool inCut(x) => (x['t'] as int) >= cut;
+          int rd = 0;
+          for (final key in ['breaks', 'fvgs', 'sweeps']) {
+            final a = {for (final x in f[key] as List) if (inCut(x)) jsonEncode(x)};
+            final b = {for (final x in f2[key] as List) if (inCut(x)) jsonEncode(x)};
+            if (a.length != b.length || a.difference(b).isNotEmpty) rd++;
+          }
+          if (rd > 0) mism24++;
           Map<String, dynamic> dif = {};
           for (final key in ['breaks', 'fvgs', 'sweeps']) {
             final a = {for (final x in f[key] as List) jsonEncode(x)};
@@ -125,7 +135,7 @@ void main() {
       k++;
       out.writeln('FEAT|${jsonEncode({'date': date, 'trig': trig, 'dir': dir, 'last': last, 'orStart': orStart, 'n': sl.length, 'f': f, 'chk': chk})}');
     }
-    stdout.writeln('FEATSUMMARY|checked=$checked|mismatch=$mism|nullSmc=$nul');
+    stdout.writeln('FEATSUMMARY|checked=$checked|mismatch=$mism|mismatch24=$mism24|nullSmc=$nul');
     stdout.write(out.toString());
     stdout.writeln('FEATEND');
   }, timeout: const Timeout(Duration(minutes: 30)));
