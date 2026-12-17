@@ -1,0 +1,31 @@
+name: ORB 3h + SMC fitur (riset)
+# Riset saja: memanggil lib/smc.dart apa adanya (read-only). Tanpa APK/Release/secret.
+on:
+  workflow_dispatch:
+  push:
+    branches: [research/orb-3h-smc]
+    paths:
+      - 'tools/orb_smc_features_test.dart'
+      - '.github/workflows/orb_smc.yml'
+permissions:
+  contents: read
+jobs:
+  feat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Penjaga ruang lingkup
+        run: |
+          git fetch origin main --depth=50 || true
+          BAD=$(git diff --name-only origin/main HEAD | grep -v -E '^(tools/orb_[a-z_0-9]+\.(dart|py)|tools/orb_py/.*|tools/orb_data/.*|\.github/workflows/orb_[a-z_]+\.yml|pubspec\.yaml)$' || true)
+          if [ -n "$BAD" ]; then echo "$BAD"; exit 1; fi
+          git diff --quiet origin/main HEAD -- lib pubspec.lock android .github/workflows/build.yml
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - name: Fitur SMC
+        run: flutter test tools/orb_smc_features_test.dart --reporter expanded
