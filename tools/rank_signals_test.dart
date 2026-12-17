@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:saham_teori/data.dart';
 import 'package:saham_teori/smc.dart';
 import 'package:saham_teori/theories.dart';
+import 'package:saham_teori/store.dart' show Fund;
 import 'package:saham_teori/indicators.dart';
 import 'package:saham_teori/bollinger.dart';
 import 'package:saham_teori/harmonic.dart';
