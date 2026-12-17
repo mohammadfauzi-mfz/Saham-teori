@@ -1,0 +1,47 @@
+name: ORB 4a retest (tick historis + spread)
+# HANYA riset/inventaris data. Tidak membangun APK, tidak membuat Release, tanpa secret/keystore. Berjalan di branch research/orb-stage4a atau manual.
+on:
+  workflow_dispatch:
+  push:
+    branches: [research/orb-stage4a]
+    paths:
+      - 'tools/orb_retest_test.dart'
+      - '.github/workflows/orb_retest.yml'
+permissions:
+  contents: read
+concurrency:
+  group: orb-retest
+  cancel-in-progress: true
+jobs:
+  inventaris:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Penjaga ruang lingkup (hanya berkas riset ORB yang boleh berbeda dari main)
+        run: |
+          git fetch origin main --depth=50 || true
+          git diff --name-status origin/main HEAD
+          BAD=$(git diff --name-only origin/main HEAD | grep -v -E '^(tools/orb_[a-z_0-9]+\.dart|tools/orb_data/.*|\.github/workflows/orb_[a-z_]+\.yml)$' || true)
+          if [ -n "$BAD" ]; then echo "Berkas di luar lingkup Tahap 4a:"; echo "$BAD"; exit 1; fi
+          git diff --quiet origin/main HEAD -- lib pubspec.yaml pubspec.lock android .github/workflows/build.yml
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: flutter pub get
+      - name: Inventaris data
+        run: flutter test tools/orb_retest_test.dart --reporter expanded
+      - name: Cetak laporan ke log
+        if: always()
+        run: |
+          echo '=====REPORT-BEGIN====='
+          cat backtest_out/orb_4a_retest.md 2>/dev/null || echo 'tidak ada laporan'
+          echo '=====REPORT-END====='
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: orb-4a-retest-out
+          path: backtest_out/
+          retention-days: 30
