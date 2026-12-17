@@ -122,7 +122,7 @@ Future<Inv> pageAll(Ws w, String sym, int gran, int maxPages) async {
     prevFirst = first;
     end = first - 1;
     if (pg == maxPages - 1) inv.capped = true;
-    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    await Future<void>.delayed(const Duration(milliseconds: 900));
   }
   return inv;
 }
@@ -154,7 +154,9 @@ void analyse(Inv inv, StringBuffer sb, Map<String, dynamic> js) {
   } else {
     sb.writeln('- Awal riwayat TIDAK tercapai: dibatasi jumlah halaman (cap). Angka di atas adalah batas bawah, bukan total $kT');
   }
-  sb.writeln('- Epoch tidak sejajar granularitas: $misaligned; OHLC tidak konsisten: $bad; candle datar (H=L): $flat $kV');
+  sb.writeln('- Epoch tidak sejajar granularitas: $misaligned; OHLC tidak konsisten: $bad; candle datar (H=L): $flat; rata-rata candle per halaman: ${inv.pages == 0 ? 0 : (inv.raw / inv.pages).round()} $kV');
+  final mis = [for (final e in es) if (e % inv.gran != 0) e];
+  if (mis.isNotEmpty) sb.writeln('  - contoh epoch tak sejajar: ${mis.take(6).map(utc).join(', ')}');
   // gap
   final gb = {'<=60m': [0, 0], '<=6j': [0, 0], '<=30j': [0, 0], '>30j': [0, 0]};
   final gaps = <List<int>>[];
@@ -243,6 +245,35 @@ void analyse(Inv inv, StringBuffer sb, Map<String, dynamic> js) {
       }
     }
   }
+  // jadwal turunan dari data (UTC)
+  String sea(int m) => (m == 12 || m <= 2) ? 'DINGIN' : ((m >= 6 && m <= 8) ? 'PANAS' : 'LAIN');
+  String hm(DateTime d) => '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+  final wOpen = <String, int>{}, wClose = <String, int>{}, dRe = <String, int>{};
+  for (var i = 0; i < n; i++) {
+    final dt = DateTime.fromMillisecondsSinceEpoch(es[i] * 1000, isUtc: true);
+    final pg = i == 0 ? 0 : es[i] - es[i - 1];
+    final ng = i == n - 1 ? 0 : es[i + 1] - es[i];
+    if (i > 0 && pg >= 24 * 3600) {
+      final k = '${sea(dt.month)} ${wdName[dt.weekday - 1]} ${hm(dt)}';
+      wOpen[k] = (wOpen[k] ?? 0) + 1;
+    }
+    if (i < n - 1 && ng >= 24 * 3600) {
+      final k = '${sea(dt.month)} ${wdName[dt.weekday - 1]} ${hm(dt)}';
+      wClose[k] = (wClose[k] ?? 0) + 1;
+    }
+    if (i > 0 && pg >= 1800 && pg < 24 * 3600) {
+      final k = '${sea(dt.month)} ${hm(dt)}';
+      dRe[k] = (dRe[k] ?? 0) + 1;
+    }
+  }
+  String top(Map<String, int> m) {
+    final l = m.entries.toList()..sort((a, b) => b.value.compareTo(a.value));
+    return l.take(10).map((e) => '${e.key}×${e.value}').join('; ');
+  }
+
+  sb.writeln('- Jadwal turunan dari data (UTC; candle = waktu OPEN). Buka pekan (candle pertama setelah jeda ≥24j): ${top(wOpen)} $kT');
+  sb.writeln('- Candle terakhir pekan (open time) sebelum jeda ≥24j: ${top(wClose)} $kT');
+  sb.writeln('- Buka-ulang harian (candle pertama setelah jeda 30m–24j): ${top(dRe)} $kT');
   js[tag] = {
     'n': n,
     'raw': inv.raw,
@@ -357,18 +388,22 @@ Future<void> tsTest(Ws w, String sym, StringBuffer sb, Map<String, dynamic> js) 
 }
 
 Future<void> tickDepth(Ws w, String sym, StringBuffer sb, Map<String, dynamic> js) async {
-  sb.writeln('\n### Ketersediaan tick historis: $sym');
+  sb.writeln('\n### Ketersediaan tick historis: $sym (permintaan dengan start+end; tick dianggap ADA hanya bila waktunya berada di dalam jendela yang diminta)');
   final now = DateTime.now().toUtc().millisecondsSinceEpoch ~/ 1000;
-  for (final d in [1, 7, 30, 90, 180, 365, 730, 1460]) {
+  for (final d in [1, 3, 7, 14, 30, 90, 180, 365, 366, 400, 730]) {
     final want = now - d * 86400;
     try {
-      final j = await w.req({'ticks_history': sym, 'count': 5, 'end': want, 'style': 'ticks'});
+      final j = await w.req({'ticks_history': sym, 'start': want - 3600, 'end': want, 'count': 10, 'style': 'ticks'});
       final ts = ((j['history'] as Map?)?['times'] as List?) ?? const [];
       if (ts.isEmpty) {
         sb.writeln('- $d hari lalu: kosong $kV');
       } else {
-        final last = (ts.last as num).toInt();
-        sb.writeln('- $d hari lalu: ada; tick terakhir ≤ target = ${utc(last)} (selisih ${((want - last) / 3600).toStringAsFixed(1)} jam dari target) $kV');
+        final inWin = [for (final x in ts) if ((x as num).toInt() >= want - 3600 && x.toInt() <= want) x.toInt()];
+        if (inWin.isNotEmpty) {
+          sb.writeln('- $d hari lalu: ADA ${inWin.length} tick di jendela ${utc(want - 3600)}…${utc(want)} $kV');
+        } else {
+          sb.writeln('- $d hari lalu: respons berisi ${ts.length} tick tetapi di LUAR jendela (${utc((ts.first as num).toInt())}…${utc((ts.last as num).toInt())}) ⇒ dianggap TIDAK tersedia $kV');
+        }
       }
     } catch (e) {
       sb.writeln('- $d hari lalu: ERROR "$e" $kV');
@@ -571,7 +606,7 @@ void main() {
           sb.writeln('\n### $s M5\n- ERROR "$e" $kN');
         }
         try {
-          final i1 = await pageAll(w, s, 60, 100);
+          final i1 = await pageAll(w, s, 60, 420);
           m1[s] = i1;
           analyse(i1, sb, js);
         } catch (e) {
