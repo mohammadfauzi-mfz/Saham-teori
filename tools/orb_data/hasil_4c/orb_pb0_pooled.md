@@ -1,0 +1,26 @@
+
+## D. PB0 pada sampel independen gabungan (XAU: XLO+XNY tanpa tumpang-tindih waktu, greedy kronologis) dan daya uji
+- XAU S 2h semua: n_independen=420; rata-rata d·r=-0.175 poin (-0.0044% Open); hit 48.1% (Wilson [43.4; 52.9]); p-permutasi=0.9015; efek minimum terdeteksi (daya 80%, α=0,05) ≈ 3.90 poin
+- XAU S 2h OOS: n_independen=171; rata-rata d·r=0.330 poin (0.0100% Open); hit 48.0% (Wilson [40.6; 55.4]); p-permutasi=0.8101; efek minimum terdeteksi (daya 80%, α=0,05) ≈ 3.80 poin
+- XAU S 3h semua: n_independen=402; rata-rata d·r=-0.636 poin (-0.0125% Open); hit 49.5% (Wilson [44.6; 54.4]); p-permutasi=0.6861; efek minimum terdeteksi (daya 80%, α=0,05) ≈ 4.32 poin
+- XAU S 3h OOS: n_independen=166; rata-rata d·r=-0.479 poin (-0.0077% Open); hit 50.0% (Wilson [42.5; 57.5]); p-permutasi=0.7925; efek minimum terdeteksi (daya 80%, α=0,05) ≈ 4.98 poin
+- BTC S 2h semua: n=335; rata-rata d·r=3.66 poin (-0.0023% Open); hit 46.6%; p-permutasi=0.9025; efek minimum terdeteksi ≈ 84 poin (0.124% Open)
+- BTC S 2h OOS: n=133; rata-rata d·r=24.03 poin (0.0424% Open); hit 46.6%; p-permutasi=0.5884; efek minimum terdeteksi ≈ 126 poin (0.194% Open)
+- BTC S 3h semua: n=332; rata-rata d·r=-11.34 poin (-0.0228% Open); hit 47.0%; p-permutasi=0.7524; efek minimum terdeteksi ≈ 100 poin (0.146% Open)
+- BTC S 3h OOS: n=131; rata-rata d·r=-0.12 poin (0.0116% Open); hit 46.6%; p-permutasi=0.9987; efek minimum terdeteksi ≈ 162 poin (0.241% Open)
+- XAU A15 2h semua: n_independen=381; rata-rata d·r=1.435 poin (0.0309% Open); hit 49.9% (Wilson [44.9; 54.9]); p-permutasi=0.3240; efek minimum terdeteksi (daya 80%, α=0,05) ≈ 4.01 poin
+- XAU A15 2h OOS: n_independen=157; rata-rata d·r=-1.037 poin (-0.0182% Open); hit 49.0% (Wilson [41.3; 56.8]); p-permutasi=0.4918; efek minimum terdeteksi (daya 80%, α=0,05) ≈ 4.20 poin
+- XAU A15 3h semua: n_independen=351; rata-rata d·r=1.164 poin (0.0230% Open); hit 49.3% (Wilson [44.1; 54.5]); p-permutasi=0.5263; efek minimum terdeteksi (daya 80%, α=0,05) ≈ 5.05 poin
+- XAU A15 3h OOS: n_independen=147; rata-rata d·r=-1.457 poin (-0.0285% Open); hit 50.3% (Wilson [42.4; 58.3]); p-permutasi=0.5063; efek minimum terdeteksi (daya 80%, α=0,05) ≈ 6.13 poin
+- BTC A15 2h semua: n=327; rata-rata d·r=3.57 poin (0.0066% Open); hit 46.8%; p-permutasi=0.9059; efek minimum terdeteksi ≈ 83 poin (0.119% Open)
+- BTC A15 2h OOS: n=132; rata-rata d·r=-10.23 poin (-0.0078% Open); hit 44.7%; p-permutasi=0.8227; efek minimum terdeteksi ≈ 129 poin (0.186% Open)
+- BTC A15 3h semua: n=324; rata-rata d·r=-8.21 poin (-0.0040% Open); hit 47.2%; p-permutasi=0.8278; efek minimum terdeteksi ≈ 107 poin (0.152% Open)
+- BTC A15 3h OOS: n=130; rata-rata d·r=-0.71 poin (0.0138% Open); hit 45.4%; p-permutasi=0.9902; efek minimum terdeteksi ≈ 166 poin (0.239% Open)
+- XAU F 2h semua: n_independen=443; rata-rata d·r=-0.008 poin (-0.0023% Open); hit 46.0% (Wilson [41.5; 50.7]); p-permutasi=0.9954; efek minimum terdeteksi (daya 80%, α=0,05) ≈ 3.58 poin
+- XAU F 2h OOS: n_independen=180; rata-rata d·r=0.226 poin (0.0052% Open); hit 48.3% (Wilson [41.1; 55.6]); p-permutasi=0.8573; efek minimum terdeteksi (daya 80%, α=0,05) ≈ 3.55 poin
+- XAU F 3h semua: n_independen=440; rata-rata d·r=-0.499 poin (-0.0140% Open); hit 47.5% (Wilson [42.9; 52.2]); p-permutasi=0.7041; efek minimum terdeteksi (daya 80%, α=0,05) ≈ 3.66 poin
+- XAU F 3h OOS: n_independen=179; rata-rata d·r=-1.832 poin (-0.0427% Open); hit 46.9% (Wilson [39.8; 54.2]); p-permutasi=0.2454; efek minimum terdeteksi (daya 80%, α=0,05) ≈ 4.39 poin
+- BTC F 2h semua: n=344; rata-rata d·r=1.11 poin (-0.0078% Open); hit 49.4%; p-permutasi=0.9689; efek minimum terdeteksi ≈ 79 poin (0.113% Open)
+- BTC F 2h OOS: n=137; rata-rata d·r=12.72 poin (0.0182% Open); hit 54.7%; p-permutasi=0.7604; efek minimum terdeteksi ≈ 116 poin (0.170% Open)
+- BTC F 3h semua: n=342; rata-rata d·r=-20.16 poin (-0.0388% Open); hit 47.1%; p-permutasi=0.5119; efek minimum terdeteksi ≈ 86 poin (0.125% Open)
+- BTC F 3h OOS: n=136; rata-rata d·r=-32.28 poin (-0.0394% Open); hit 49.3%; p-permutasi=0.5311; efek minimum terdeteksi ≈ 142 poin (0.212% Open)

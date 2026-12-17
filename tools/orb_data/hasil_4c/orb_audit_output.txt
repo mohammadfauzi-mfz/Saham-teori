@@ -1,0 +1,74 @@
+QUARANTINE {'XAU': {'raw': 71403, 'dup_same': 1338, 'dup_conflict': 1, 'misaligned': 26, 'bad': 0}, 'BTC': {'raw': 107075, 'dup_same': 1990, 'dup_conflict': 1, 'misaligned': 14, 'bad': 0}}
+XLO sesi 263 valid 260 tradable 241 IS 144 OOS 97
+XNY sesi 263 valid 251 tradable 209 IS 125 OOS 84
+BU sesi 364 valid 363 tradable 353 IS 211 OOS 142
+
+== 1. KONSISTENSI TRADE-BY-TRADE Python vs CSV Dart ==
+('A', 'XLO') py 236 dart 236 hanya_py [] 0 hanya_dart 0 beda_field 0 maks|selisih gross| 0.00e+00
+('A', 'XNY') py 188 dart 188 hanya_py [] 0 hanya_dart 0 beda_field 0 maks|selisih gross| 0.00e+00
+('A', 'BU') py 329 dart 329 hanya_py [] 0 hanya_dart 0 beda_field 0 maks|selisih gross| 0.00e+00
+('B', 'XLO') py 241 dart 241 hanya_py [] 0 hanya_dart 0 beda_field 0 maks|selisih gross| 0.00e+00
+('B', 'XNY') py 209 dart 209 hanya_py [] 0 hanya_dart 0 beda_field 0 maks|selisih gross| 0.00e+00
+('B', 'BU') py 346 dart 346 hanya_py [] 0 hanya_dart 0 beda_field 0 maks|selisih gross| 0.00e+00
+== 2. STATISTIK (hitung ulang) vs LAPORAN ==
+('A', 'XLO') COCOK [0, 0.0, -0.0004, 0.0, -0.0037, -0.002, -0.0002, -0.0001]
+('A', 'XNY') BEDA [0, 0.0, -0.0112, -0.0003, -0.0009, 1.956, -0.0001, -0.0257]
+('A', 'BU') COCOK [0, 0.0, 0.0, -0.0, -0.0048, -0.0003, 0.0003, 0.0005]
+('B', 'XLO') COCOK [0, 0.0, 0.0001, 0.0, -0.0005, 0.0008, -0.0005, 0.0004]
+('B', 'XNY') BEDA [0, 0.0, -0.0097, -0.0003, 0.0005, 0.0018, -0.0004, -0.0245]
+('B', 'BU') COCOK [0, 0.0, -0.0003, 0.0, 0.0029, -0.0009, 0.0003, 0.0001]
+maks |selisih| = 1.9560000000005289
+
+== 3. EQUITY/MAXDD (metode lain: running max pada kurva, bukan puncak-lembah) ==
+('A', 'XLO') MDD 286.51 vs 286.51 akhir 1234.9 jumlah 1234.9
+('A', 'XNY') MDD 417.52 vs 417.52 akhir 342.49 jumlah 342.49
+('A', 'BU') MDD 32692.94 vs 32692.94 akhir 14452.64 jumlah 14452.64
+('B', 'XLO') MDD 667.0 vs 667.0 akhir 544.2 jumlah 544.2
+('B', 'XNY') MDD 1103.91 vs 1103.91 akhir -101.93 jumlah -101.93
+('B', 'BU') MDD 49314.0 vs 49314.0 akhir -18682.72 jumlah -18682.72
+
+== 4. BIAYA: net = gross - cost, satu kali per transaksi ==
+OK (selisih rata-rata gross-net == cost untuk semua sel)
+('A', 'XLO') median R0 (stop-to-stop/trigger-spread) 36.08 CM= 0.5 rasio 0.0139
+('A', 'XNY') median R0 (stop-to-stop/trigger-spread) 40.9 CM= 0.5 rasio 0.0122
+('A', 'BU') median R0 (stop-to-stop/trigger-spread) 1150.31 CM= 15.0 rasio 0.013
+('B', 'XLO') median R0 (stop-to-stop/trigger-spread) 17.49 CM= 0.5 rasio 0.0286
+('B', 'XNY') median R0 (stop-to-stop/trigger-spread) 17.62 CM= 0.5 rasio 0.0284
+('B', 'BU') median R0 (stop-to-stop/trigger-spread) 727.1 CM= 15.0 rasio 0.0206
+
+== 5. GAP DAN STOP (keluarga A) ==
+XLO trade 236 isi-gap 1 stop-out 66 keluar lebih buruk dari stop (gap) 0 ambigu 0
+   rugi > 1R: []
+XNY trade 188 isi-gap 2 stop-out 27 keluar lebih buruk dari stop (gap) 1 ambigu 0
+   rugi > 1R: [np.float64(-1.0)]
+BU trade 329 isi-gap 0 stop-out 120 keluar lebih buruk dari stop (gap) 0 ambigu 0
+   rugi > 1R: []
+== 6. INDEPENDENSI ==
+XAU A total {'XLO': 236, 'XNY': 188} ketat(independen) {'XLO': 128, 'XNY': 80} greedy-waktu (tanpa tumpang-tindih sama sekali) {'XLO': 236, 'XNY': 80} OOS greedy {'XNY': 43, 'XLO': 95}
+   hari UTC dengan transaksi di XLO dan XNY: 185 arah sama: 94 (51%)
+XAU B total {'XLO': 241, 'XNY': 209} ketat(independen) {'XLO': 33, 'XNY': 1} greedy-waktu (tanpa tumpang-tindih sama sekali) {'XLO': 241, 'XNY': 1} OOS greedy {'XLO': 97, 'XNY': 1}
+   hari UTC dengan transaksi di XLO dan XNY: 209 arah sama: 97 (46%)
+BTC A hanya dataset BU -> tidak ada tumpang-tindih lintas dataset; n = 329
+BTC B hanya dataset BU -> tidak ada tumpang-tindih lintas dataset; n = 346
+
+== 7. DEFINISI FAILURE YANG SERAGAM (A dan B) + MAE/MFE batas ==
+('A', 'XLO') n=236 | sentuh Open lagi (setelah bar isi) 56.8% | sentuh trigger lawan 28.0% | tutup rugi (bruto) 49.6% | MAE median atas/bawah 22.71/0.02 | MFE median atas/bawah 23.82/0.00
+('A', 'XNY') n=188 | sentuh Open lagi (setelah bar isi) 43.6% | sentuh trigger lawan 14.4% | tutup rugi (bruto) 54.3% | MAE median atas/bawah 17.46/0.00 | MFE median atas/bawah 17.26/0.11
+('A', 'BU') n=329 | sentuh Open lagi (setelah bar isi) 61.1% | sentuh trigger lawan 36.5% | tutup rugi (bruto) 56.8% | MAE median atas/bawah 817.23/0.00 | MFE median atas/bawah 699.95/1.14
+('B', 'XLO') n=241 | sentuh Open lagi (setelah bar isi) 82.2% | sentuh trigger lawan 62.2% | tutup rugi (bruto) 47.3% | MAE median atas/bawah 25.92/0.03 | MFE median atas/bawah 25.48/0.00
+('B', 'XNY') n=209 | sentuh Open lagi (setelah bar isi) 78.0% | sentuh trigger lawan 60.3% | tutup rugi (bruto) 50.2% | MAE median atas/bawah 21.74/0.00 | MFE median atas/bawah 23.27/0.45
+('B', 'BU') n=346 | sentuh Open lagi (setelah bar isi) 76.3% | sentuh trigger lawan 60.1% | tutup rugi (bruto) 53.2% | MAE median atas/bawah 889.12/0.00 | MFE median atas/bawah 773.15/5.40
+
+== 8. DEKOMPOSISI A vs B: masuk vs keluar (CM, semua sampel, poin; INDIKATIF) ==
+XLO A.ST.O15 + XPS (baseline A) n=236 exp=5.233 exp%=0.1155 PF=1.40 WR=50.4%
+XLO A.ST.O15 + XCL (masuk A, keluar tanpa stop) n=236 exp=4.766 exp%=0.1036 PF=1.34 WR=52.5%
+XLO B.FP + XCL (baseline B) n=241 exp=2.258 exp%=0.0329 PF=1.13 WR=51.9%
+XLO B.FP + XPS (masuk B, stop di trigger lawan) n=241 exp=3.785 exp%=0.0783 PF=1.33 WR=33.6%
+XNY A.ST.O15 + XPS (baseline A) n=188 exp=1.822 exp%=0.0333 PF=1.16 WR=45.2%
+XNY A.ST.O15 + XCL (masuk A, keluar tanpa stop) n=188 exp=-0.095 exp%=-0.0151 PF=0.99 WR=45.7%
+XNY B.FP + XCL (baseline B) n=209 exp=-0.488 exp%=-0.0209 PF=0.97 WR=48.8%
+XNY B.FP + XPS (masuk B, stop di trigger lawan) n=209 exp=-0.131 exp%=-0.0075 PF=0.99 WR=33.0%
+BU A.ST.O15 + XPS (baseline A) n=329 exp=43.929 exp%=0.0795 PF=1.09 WR=42.6%
+BU A.ST.O15 + XCL (masuk A, keluar tanpa stop) n=329 exp=125.889 exp%=0.1842 PF=1.25 WR=48.3%
+BU B.FP + XCL (baseline B) n=346 exp=-53.996 exp%=-0.1063 PF=0.91 WR=46.8%
+BU B.FP + XPS (masuk B, stop di trigger lawan) n=346 exp=-24.789 exp%=-0.0494 PF=0.95 WR=30.6%
