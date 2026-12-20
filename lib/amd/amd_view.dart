@@ -190,7 +190,9 @@ class AmdPanel extends StatelessWidget {
               Expanded(child: Text(r.text, style: TextStyle(fontSize: 11, color: r.active ? r.color : Colors.white38, fontWeight: r.active ? FontWeight.w600 : FontWeight.w400))),
             ]),
           ),
-        Theme(
+        Material(
+          type: MaterialType.transparency,
+          child: Theme(
           data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
           child: ExpansionTile(
             key: const ValueKey('amdDetail'),
@@ -206,7 +208,7 @@ class AmdPanel extends StatelessWidget {
                       style: const TextStyle(fontSize: 10, color: Colors.white54, fontFamily: 'monospace'))),
             ],
           ),
-        ),
+        )),
       ]),
     );
   }
