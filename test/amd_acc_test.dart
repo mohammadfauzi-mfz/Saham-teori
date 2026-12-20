@@ -120,7 +120,7 @@ void main() {
       for (final k in ['driftMax', 'minMidCross', 'maxBars', 'developMaxBars', 'minBars', 'sweepSlowMax']) {
         expect(f, contains('$k='), reason: k);
       }
-      expect(const AmdParams().toMap().length, 16);
+      expect(const AmdParams().toMap().length, 17); // version + 16 parameter
     });
     test('sidik konfigurasi stabil dan berubah bila parameter berubah', () {
       expect(const AmdParams().fingerprint, const AmdParams().fingerprint);
