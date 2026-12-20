@@ -104,20 +104,34 @@ void main() {
       expect(p.baseBars, 50);
       expect(p.edgeStabilityAtr, 0.5);
       expect(p.eqBonusAtr, 0.5);
+      // tambahan penelitian (diakui)
+      expect(p.driftMax, 0.5);
+      expect(p.minMidCross, 2);
+      expect(p.maxBars, 200);
+      expect(p.developMaxBars, 40);
+      expect(p.developMaxBars, 2 * p.minBars); // a priori
       expect(p.validate(), isEmpty);
     });
     test('sweepSlowMax selaras SmcParams.sweepSlowMax', () {
       expect(const AmdParams().sweepSlowMax, SmcParams.sweepSlowMax);
     });
+    test('sidik memuat SEMUA parameter (termasuk tambahan penelitian)', () {
+      final f = const AmdParams().fingerprint;
+      for (final k in ['driftMax', 'minMidCross', 'maxBars', 'developMaxBars', 'minBars', 'sweepSlowMax']) {
+        expect(f, contains('$k='), reason: k);
+      }
+      expect(const AmdParams().toMap().length, 16);
+    });
     test('sidik konfigurasi stabil dan berubah bila parameter berubah', () {
       expect(const AmdParams().fingerprint, const AmdParams().fingerprint);
-      expect(const AmdParams().fingerprint, contains('version=amd-p1'));
+      expect(const AmdParams().fingerprint, contains('version=amd-p2'));
       expect(const AmdParams(minBars: 25).fingerprint, isNot(const AmdParams().fingerprint));
     });
     test('validate menangkap konfigurasi tidak valid', () {
       expect(const AmdParams(minBars: 2).validate(), isNotEmpty);
       expect(const AmdParams(widthAtrMin: 5, widthAtrMax: 2).validate(), isNotEmpty);
       expect(const AmdParams(maxBars: 5).validate(), isNotEmpty);
+      expect(const AmdParams(developMaxBars: 0).validate(), isNotEmpty);
     });
   });
 
@@ -317,6 +331,72 @@ void main() {
 
     test('hasil membawa sidik parameter', () {
       expect(_run(f1).paramsFingerprint, const AmdParams().fingerprint);
+    });
+  });
+
+  group('Accumulation: DEVELOPING tidak boleh memblokir deteksi berikutnya', () {
+    // sempit-palsu (40) -> noise volatil (70) -> range nyata lebar (70)
+    final a = [...base, ..._ranging(base, 40, half: 0.6)];
+    final b = [...a, ..._noise(a, 70)];
+    final g2 = [...b, ..._ranging(b, 70, half: 4.5, seed: 17)];
+
+    test('tanpa batas waktu (perilaku lama): range DEVELOPING palsu menahan sampai akhir data', () {
+      final r = amdAccumulation(g2, tf: '5m', p: const AmdParams(developMaxBars: 100000));
+      expect(r.active, isNotNull);
+      expect(r.active!.status, AmdAccStatus.developing);
+      expect(r.active!.confirmedIdx, isNull);
+    });
+
+    test('dengan developMaxBars: yang tak terkonfirmasi dilepas dan range nyata terdeteksi + CONFIRMED', () {
+      final r = _run(g2);
+      final unconf = [for (final x in r.ended) if (x.endReason == 'unconfirmed') x];
+      expect(unconf, isNotEmpty);
+      for (final x in unconf) {
+        expect(x.endIdx! - x.detectedIdx, const AmdParams().developMaxBars);
+        expect(x.confirmedIdx, isNull);
+        expect(x.status, AmdAccStatus.invalidated);
+        expect(x.events.last.type, 'INVALIDATED');
+      }
+      expect(r.active, isNotNull);
+      expect(r.active!.status, AmdAccStatus.confirmed);
+      expect(r.active!.startIdx, greaterThanOrEqualTo(200)); // range nyata ada di akhir rangkaian
+    });
+
+    test('INVARIAN: pada setiap asOf tidak ada range DEVELOPING yang lebih tua dari developMaxBars', () {
+      for (var t = 60; t < g2.length; t++) {
+        final x = _run(g2, asOf: t).active;
+        if (x != null && x.status == AmdAccStatus.developing) {
+          expect(t - x.detectedIdx, lessThan(const AmdParams().developMaxBars), reason: 't=$t');
+        }
+      }
+    });
+
+    test('tracker bebas penuh: range berikutnya mulai SESUDAH akhir/breach range sebelumnya (tanpa status tertinggal)', () {
+      final r = _run(g2);
+      final all = [...r.ended, if (r.active != null) r.active!]..sort((p, q) => p.startIdx.compareTo(q.startIdx));
+      for (var k = 1; k < all.length; k++) {
+        final prev = all[k - 1];
+        expect(all[k].startIdx, greaterThan(prev.breachIdx ?? prev.endIdx!), reason: '${prev.id} -> ${all[k].id}');
+      }
+    });
+
+    test('CONFIRMED tidak terpengaruh batas DEVELOPING (hasil F1 sama dengan developMaxBars sangat besar)', () {
+      final x = amdAccumulation(f1, tf: '5m', p: const AmdParams(developMaxBars: 100000)).toMap();
+      final y = _run(f1).toMap();
+      expect((x['active'] as Map)['status'], (y['active'] as Map)['status']);
+      expect((x['active'] as Map)['confirmedIdx'], (y['active'] as Map)['confirmedIdx']);
+      expect((x['active'] as Map)['startIdx'], (y['active'] as Map)['startIdx']);
+    });
+
+    test('kausal: PREFIX dan POISON pada rangkaian dengan pelepasan unconfirmed', () {
+      for (var t = 60; t < g2.length; t += 2) {
+        expect(_run(g2.sublist(0, t + 1)).toMap(), _run(g2, asOf: t).toMap(), reason: 'prefix t=$t');
+        final poisoned = [
+          ...g2.sublist(0, t + 1),
+          for (var i = t + 1; i < g2.length; i++) Candle(g2[i].t, 5000, 9000, 1, 5000, 1),
+        ];
+        expect(_run(poisoned, asOf: t).toMap(), _run(g2, asOf: t).toMap(), reason: 'poison t=$t');
+      }
     });
   });
 }

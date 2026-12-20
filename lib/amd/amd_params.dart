@@ -19,10 +19,11 @@ class AmdParams {
     this.driftMax = 0.5,
     this.minMidCross = 2,
     this.maxBars = 200,
+    this.developMaxBars = 40,
   });
 
   /// Versi skema parameter (naik bila arti parameter berubah).
-  static const version = 'amd-p1';
+  static const version = 'amd-p2';
 
   // ---- parameter pada dokumen rancangan (bagian 3.2) ----
   /// Durasi minimum (candle TF analisis) jendela range.
@@ -54,7 +55,7 @@ class AmdParams {
   /// Close kembali ke dalam lebih cepat = bukan invalidasi (kandidat sweep).
   final int sweepSlowMax;
 
-  // ---- TAMBAHAN Tahap 1 (di luar tabel dokumen; perlu diakui bersama pembekuan parameter) ----
+  // ---- TAMBAHAN Tahap 1 (di luar tabel dokumen; diakui sebagai parameter awal penelitian, dibekukan bersama D4) ----
   /// Penyaring tren: |close akhir - close awal| / lebar <= driftMax.
   final double driftMax;
 
@@ -63,6 +64,10 @@ class AmdParams {
 
   /// Umur maksimum range (candle) sebelum dinyatakan basi (INVALIDATED, alasan 'stale').
   final int maxBars;
+
+  /// Batas waktu DEVELOPING: range yang belum CONFIRMED dalam [developMaxBars] candle sejak terdeteksi dilepas (INVALIDATED, alasan
+  /// 'unconfirmed') agar tidak memblokir deteksi range berikutnya. Dipilih a priori = 2 x minBars; tidak dituning dari hasil uji.
+  final int developMaxBars;
 
   Map<String, Object> toMap() => {
         'version': version,
@@ -81,6 +86,7 @@ class AmdParams {
         'driftMax': driftMax,
         'minMidCross': minMidCross,
         'maxBars': maxBars,
+        'developMaxBars': developMaxBars,
       };
 
   /// Sidik konfigurasi deterministik (untuk dicatat bersama hasil riset/log).
@@ -96,6 +102,7 @@ class AmdParams {
     if (minTouchGap < 1) e.add('minTouchGap < 1');
     if (sweepSlowMax < 1) e.add('sweepSlowMax < 1');
     if (maxBars < minBars) e.add('maxBars < minBars');
+    if (developMaxBars < 1) e.add('developMaxBars < 1');
     if (!(compression > 0)) e.add('compression <= 0');
     if (!(driftMax > 0)) e.add('driftMax <= 0');
     return e;

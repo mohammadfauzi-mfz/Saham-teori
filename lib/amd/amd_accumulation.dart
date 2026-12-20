@@ -7,10 +7,13 @@ import 'amd_params.dart';
 ///
 /// Definisi status (bukan status trading):
 /// - DEVELOPING : jendela [minBars] candle memenuhi lebar (relatif ATR), anti-tren (drift), sideways (penyeberangan garis tengah),
-///                dan kompresi volatilitas. Batas belum cukup diuji. Bukti struktural saja; BUKAN konfirmasi.
+///                dan kompresi volatilitas. Batas belum cukup diuji. Bukti struktural saja; BUKAN konfirmasi. Batas waktu
+///                [AmdParams.developMaxBars] candle sejak terdeteksi; lewat itu dilepas (INVALIDATED 'unconfirmed').
 /// - CONFIRMED  : DEVELOPING + batas atas DAN bawah masing-masing diuji >= [AmdParams.minTouches] kali. Batas dibekukan.
 /// - INVALIDATED: range berakhir. Alasan: 'breakout' (close tetap di luar batas+buffer sampai candle ke-sweepSlowMax sesudah breach),
-///                'gap' (candle tidak berurutan), 'width' (melebar melewati batas), 'stale' (melewati maxBars).
+///                'gap' (candle tidak berurutan), 'width' (melebar melewati batas), 'unconfirmed' (DEVELOPING melewati developMaxBars),
+///                'stale' (melewati maxBars). Setelah berakhir, tracker bebas penuh: range baru hanya perlu jendela yang seluruhnya sesudah
+///                candle akhir/breach (tidak ada status yang tertinggal).
 ///
 /// Kausalitas: hasil pada [asOf] hanya bergantung pada d[0..asOf]. Awal range dikunci saat DEVELOPING pertama (id tidak bergeser).
 /// Close kembali ke dalam sebelum batas waktu BUKAN invalidasi (kandidat sweep); hanya dicatat sebagai [AmdRange.probes].
@@ -264,6 +267,10 @@ AmdAccResult amdAccumulation(List<Candle> d,
       r.status = AmdAccStatus.confirmed;
       r.confirmedIdx = i;
       r.events.add(ev(r, 'CONFIRMED', i));
+    }
+    if (r.status == AmdAccStatus.developing && i - r.detectedIdx >= p.developMaxBars) {
+      end(i, 'unconfirmed', i);
+      continue;
     }
     if (i - r.startIdx + 1 > p.maxBars) {
       end(i, 'stale', i);
