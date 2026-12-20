@@ -287,6 +287,7 @@ AmdDistResult amdDistribution(List<Candle> d,
       return c != 0 ? c : pr(x.value).compareTo(pr(y.value));
     });
     final term = terms.isEmpty ? null : terms.first;
+    if (term != null && devIdx > term.key) continue; // bukti struktur datang sesudah asal gugur: bukan Distribution
 
     int? weakIdx;
     String? weakWhy;
@@ -296,6 +297,11 @@ AmdDistResult amdDistribution(List<Candle> d,
     } else if (midIdx != null) {
       weakIdx = midIdx;
       weakWhy = 'midRange';
+    }
+    if (weakIdx != null && weakIdx < devIdx) {
+      if (!isMan) continue; // breakout: struktur baru muncul SESUDAH bukti berlawanan = bukan Distribution
+      weakIdx = null;
+      weakWhy = null;
     }
     if (term != null && weakIdx != null && weakIdx > term.key) {
       weakIdx = null;

@@ -28,6 +28,7 @@ List<Candle> _load(String key, [int? n]) {
 String _tfOf(String key) => key.endsWith('M5') ? '5m' : (key.endsWith('M15') ? '15m' : (key.endsWith('H1') ? '1h' : '4h'));
 
 class _Step {
+  List<dynamic> brk = const [];
   final AmdAccResult acc;
   final AmdManipResult man;
   final AmdDistResult dist;
@@ -40,7 +41,7 @@ _Step? _run(List<Candle> dd, String tf) {
   final acc = amdAccumulation(dd, tf: tf);
   final man = amdManipulationFromSmc(dd, sm, tf: tf, acc: acc);
   final dist = amdDistribution(dd, tf: tf, acc: acc, man: man, breaks: sm.allBreaks);
-  return _Step(acc, man, dist);
+  return _Step(acc, man, dist)..brk = sm.allBreaks;
 }
 
 void _invariants(_Step s, int a) {
@@ -98,14 +99,20 @@ void main() {
             final o = cm[x.id];
             if (o == null) {
               bad++;
-              viol.add('${x.id} hilang asOf=$a');
+              viol.add('${x.id} hilang asOf=$a asal=${x.origin} a0=${x.anchorIdx} bos=${x.bosIdx} events=${[for (final e in x.events) "${e.status.code}@${e.knownIdx}"]} '
+                  'brkPrev=${[for (final b in prev.brk) if (b.to >= x.anchorIdx - 3 && b.to <= x.anchorIdx + 40) "${b.kind.name}${b.bull ? "U" : "D"}@${b.to}"]} '
+                  'brkNow=${[for (final b in s.brk) if (b.to >= x.anchorIdx - 3 && b.to <= x.anchorIdx + 40) "${b.kind.name}${b.bull ? "U" : "D"}@${b.to}"]} '
+                  'distNow=${[for (final y in s.dist.distributions) if ((y.anchorIdx - x.anchorIdx).abs() < 60) "${y.id}:${y.origin}:${y.direction}:a0=${y.anchorIdx}"]}');
               continue;
             }
             final oe = {for (final e in o.events) e.id: e.knownIdx};
             for (final e in x.events) {
               if (oe[e.id] != e.knownIdx) {
                 bad++;
-                viol.add('${e.id} dulu=${e.knownIdx} kini=${oe[e.id]} asOf=$a');
+                viol.add('${e.id} dulu=${e.knownIdx} kini=${oe[e.id]} asOf=$a events_dulu=${[for (final e2 in x.events) "${e2.status.code}@${e2.knownIdx}"]} '
+                    'events_kini=${[for (final e2 in o.events) "${e2.status.code}@${e2.knownIdx}"]} bosPrev=${x.bosIdx} bosNow=${o.bosIdx} '
+                    'brkPrev=${[for (final b in prev.brk) if (b.to >= x.anchorIdx - 3 && b.to <= x.anchorIdx + 40) "${b.kind.name}${b.bull ? "U" : "D"}@${b.to}"]} '
+                    'brkNow=${[for (final b in s.brk) if (b.to >= x.anchorIdx - 3 && b.to <= x.anchorIdx + 40) "${b.kind.name}${b.bull ? "U" : "D"}@${b.to}"]}');
               }
             }
           }
@@ -114,7 +121,7 @@ void main() {
       }
       // ignore: avoid_print
       print('DIST-PREFIX $key langkah=$steps bukti_berubah=$bad');
-      for (final v in viol.take(5)) {
+      for (final v in viol.take(3)) {
         // ignore: avoid_print
         print('  BEDA-PREFIX $key $v');
       }
