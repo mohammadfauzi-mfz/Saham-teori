@@ -35,7 +35,7 @@ jobs:
           rm -rf tmp_app
           flutter pub get
       - name: flutter analyze (lib/amd dan test AMD; error = gagal)
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/amd test/amd_acc_test.dart test/amd_parity_test.dart test/amd_manip_test.dart test/amd_manip_real_test.dart test/amd_dist_test.dart test/amd_dist_real_test.dart test/amd_view_test.dart test/amd_view_phone_test.dart
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/amd test/amd_acc_test.dart test/amd_parity_test.dart test/amd_manip_test.dart test/amd_manip_real_test.dart test/amd_dist_test.dart test/amd_dist_real_test.dart test/amd_view_test.dart
       - name: Uji AMD Accumulation
         run: flutter test --reporter expanded test/amd_acc_test.dart
       - name: Uji AMD Manipulation (sintetis)
@@ -55,9 +55,6 @@ jobs:
         env:
           AMD_SHOTS_B64: '1'
         run: flutter test --reporter expanded test/amd_view_test.dart
-      - name: Diagnostik visual ukuran HP (hanya mencetak)
-        if: ${{ !cancelled() }}
-        run: flutter test --reporter expanded test/amd_view_phone_test.dart
       - name: Unggah hasil render
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4
