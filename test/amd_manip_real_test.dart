@@ -4,7 +4,6 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:saham_teori/amd/amd_accumulation.dart';
 import 'package:saham_teori/amd/amd_manipulation.dart';
-import 'package:saham_teori/amd/amd_params.dart';
 import 'package:saham_teori/data.dart' show Candle;
 import 'package:saham_teori/smc.dart' show SmcParams, analyzeSmc;
 
