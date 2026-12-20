@@ -221,6 +221,15 @@ void main() {
         File('${dir.path}/amd_off.png').writeAsBytesSync(off1);
         File('${dir.path}/amd_on.png').writeAsBytesSync(on);
         File('${dir.path}/amd_on_arsip.png').writeAsBytesSync(onH);
+        if (Platform.environment['AMD_SHOTS_B64'] == '1') {
+          for (final e in {'off': off1, 'on': on, 'arsip': onH}.entries) {
+            final b = base64Encode(e.value);
+            for (var i = 0; i < b.length; i += 3000) {
+              // ignore: avoid_print
+              print('PNGB64 ${e.key} ${i ~/ 3000} ${b.substring(i, i + 3000 > b.length ? b.length : i + 3000)}');
+            }
+          }
+        }
         File('${dir.path}/info.txt').writeAsStringSync(
             '${pick.key} n=${pick.d.length} score=${pick.score}\n${[for (final r in amdRows(pick.v, history: true)) '${r.phase} ${r.active ? 'AKTIF' : 'arsip'} ${r.text}'].join('\n')}\n');
       });

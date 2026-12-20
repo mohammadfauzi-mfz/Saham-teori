@@ -52,6 +52,8 @@ jobs:
         run: flutter test --reporter expanded test/amd_dist_real_test.dart
       - name: Uji AMD visualisasi (Tahap 4) + render PNG
         if: ${{ !cancelled() }}
+        env:
+          AMD_SHOTS_B64: '1'
         run: flutter test --reporter expanded test/amd_view_test.dart
       - name: Unggah hasil render
         if: ${{ !cancelled() }}
