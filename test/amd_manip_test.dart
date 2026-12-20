@@ -136,6 +136,12 @@ _Sc _d2() {
   return _Sc(d, [_ev(d, 140, true, _hi - 0.1, 992.0)], []);
 }
 
+_Sc _shared() {
+  // dua sweep atas (candle 140 dan 141) memakai SATU CHoCH bearish (candle 143)
+  final d = [..._f1, _up(140), _c(141, 990.0, 993.5, 989.0, 990.5), _dDn(142), ..._fill(143, 8, 984.3)];
+  return _Sc(d, [_ev(d, 140, true, _hi - 0.1, 993.0), _ev(d, 141, true, _hi - 0.05, 993.5)], [_bk(143, false)]);
+}
+
 _Sc _e() {
   final d = [..._f1, _dn(140), _dUp(141), ..._fill(142, 9, 988.7)];
   return _Sc(d, [_ev(d, 140, false, _lo + 0.1, 980.0)], [_bk(141, true)]);
@@ -178,6 +184,14 @@ void _subset(AmdManipResult a, AmdManipResult b, String why) {
       expect(oe[e.id], e.knownIdx, reason: '$why: ${e.id}');
     }
   }
+  final bc = {for (final c in b.confirmations) c.id: c};
+  for (final c in a.confirmations) {
+    final o = bc[c.id];
+    expect(o, isNotNull, reason: '$why: konfirmasi ${c.id} hilang');
+    expect(o!.breakIdx, c.breakIdx, reason: why);
+    expect(o.primarySweepId, c.primarySweepId, reason: '$why: primer berubah');
+    expect(o.sweepIds.toSet().containsAll(c.sweepIds), isTrue, reason: '$why: sweep terkait berkurang');
+  }
   final bb = {for (final x in b.breakouts) x.id: x};
   for (final x in a.breakouts) {
     expect(bb[x.id]?.knownIdx, x.knownIdx, reason: '$why: ${x.id}');
@@ -206,7 +220,7 @@ void main() {
       expect(mp.validate(), isEmpty);
       expect(const AmdManipParams(edgeTolAtr: 0, confirmWindow: 0).validate().length, 2);
       final f = mp.fingerprint;
-      for (final k in ['version=amd-m1', 'edgeTolAtr=', 'confirmWindow=', 'smc.sweepSlowMax=', 'smc.sweepLookback=', 'smc.mssBodyAtr=', 'sweep.rejWick=']) {
+      for (final k in ['version=amd-m2', 'edgeTolAtr=', 'confirmWindow=', 'smc.sweepSlowMax=', 'smc.sweepLookback=', 'smc.mssBodyAtr=', 'sweep.rejWick=']) {
         expect(f, contains(k));
       }
       expect(SweepParams.rejWick, 0.5);
@@ -288,6 +302,81 @@ void main() {
       final s = _Sc(d, [_ev(d, 140, true, _hi - 0.1, 993.0)], [_bk(141, true)]);
       final m = _man(s).manips.single;
       expect(m.confirmed, isFalse);
+    });
+  });
+
+  group('Hubungan sweep <-> CHoCH/MSS (tanpa penghitungan ganda)', () {
+    test('dua sweep memakai satu CHoCH: ID sweep berbeda, SATU konfirmasi, satu primer', () {
+      final s = _shared();
+      expect(_acc(s.d).active!.status, AmdAccStatus.confirmed); // range tetap sah
+      final r = _man(s);
+      expect(r.manips.length, 2);
+      final m1 = r.manips[0], m2 = r.manips[1];
+      expect(m1.id == m2.id, isFalse);
+      expect(m1.liqId == m2.liqId, isFalse);
+      expect(m1.confirmed && m2.confirmed, isTrue);
+      expect(m1.confirmId, isNotNull);
+      expect(m1.confirmId, m2.confirmId);
+      expect(m1.primary, isTrue);
+      expect(m1.sharedWith, isNull);
+      expect(m2.primary, isFalse);
+      expect(m2.sharedWith, m1.id);
+      expect(r.confirmations.length, 1);
+      expect(r.independentConfirmations, 1);
+      final c = r.confirmations.single;
+      expect(c.id, m1.confirmId);
+      expect(c.sweepIds, [m1.id, m2.id]);
+      expect(c.primarySweepId, m1.id);
+      expect(c.independentCount, 1);
+      expect(c.bull, isFalse);
+      expect(c.breakIdx, 143);
+      expect(c.id, 'AMD:CNF:5m:${s.d[143].t.toUtc().millisecondsSinceEpoch ~/ 1000}:D');
+      expect(c.knownT, s.d[143].t.add(const Duration(minutes: 5)));
+      // sweep terkonfirmasi = 2, tetapi bukti independen = 1
+      expect(r.manips.where((m) => m.confirmed).length, 2);
+      expect(r.manips.where((m) => m.confirmed && m.primary).length, r.independentConfirmations);
+    });
+
+    test('CHoCH berbeda (arah/waktu) = konfirmasi berbeda, masing-masing independen', () {
+      final a = _a();
+      final d = a.d;
+      final s = _Sc(d, [_ev(d, 140, true, _hi - 0.1, 993.0), _ev(d, 140, false, _lo + 0.1, _lo - 1.0)], [_bk(141, false), _bk(142, true)]);
+      final r = _man(s);
+      expect(r.manips.length, 2);
+      expect(r.confirmations.length, 2);
+      expect(r.confirmations.map((c) => c.id).toSet().length, 2);
+      expect(r.manips.every((m) => m.primary && m.sharedWith == null), isTrue);
+      for (final c in r.confirmations) {
+        expect(c.sweepIds.length, 1);
+      }
+    });
+
+    test('sweep tanpa konfirmasi tidak membuat konfirmasi; sweep yang kemudian gagal tetap tercatat satu konfirmasi', () {
+      expect(_man(_d2()).confirmations, isEmpty);
+      final d = _f().d;
+      final s = _Sc(d, [_ev(d, 140, true, _hi - 0.1, 993.0)], [_bk(141, false)]);
+      final r = _man(s);
+      expect(r.manips.single.failReason, 'invalidated');
+      expect(r.confirmations.length, 1);
+    });
+
+    test('mss vs choch: grade konfirmasi naik tanpa mengubah id', () {
+      final s = _a(mss: true, confAt: 146);
+      final early = _man(s, asOf: 143).confirmations.single, late = _man(s, asOf: 150).confirmations.single;
+      expect(early.id, late.id);
+      expect(early.grade, 'choch');
+      expect(late.grade, 'mss');
+    });
+
+    test('primer ditentukan di tingkat AMD (tidak bergantung bendera Confluence)', () {
+      // sweep di candle 139 tidak relevan (level jauh) tetapi memakai CHoCH yang sama dan lebih awal; sweep AMD pertama tetap primer
+      final base = _shared();
+      final d = base.d;
+      final s = _Sc(d, [_ev(d, 139, true, _hi - 3.0, _hi + 2.0), ...base.ev], base.br);
+      final r = _man(s);
+      expect(r.manips.length, 2);
+      expect(r.manips.first.primary, isTrue);
+      expect(r.confirmations.single.primarySweepId, r.manips.first.id);
     });
   });
 
@@ -442,6 +531,7 @@ void main() {
       'breakout-tanpa-sweep': _g(),
       'gap': _gap(),
       'sweep-bawah': _e(),
+      'dua-sweep-satu-choch': _shared(),
     };
     scs.forEach((name, s) {
       test('prefix: $name', () {

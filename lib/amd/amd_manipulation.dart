@@ -32,7 +32,7 @@ import 'amd_params.dart';
 /// berasal dari analisis SMC atas data yang sama dengan [d] (idealnya d[0..asOf]); fungsi ini tidak membaca candle sesudah asOf.
 class AmdManipParams {
   /// Versi skema (naik bila arti parameter berubah).
-  static const version = 'amd-m1';
+  static const version = 'amd-m2';
 
   /// Level sweep dianggap "di batas range" bila jaraknya ke batas <= edgeTolAtr x ATR acuan range (a priori = AmdParams.eqBonusAtr).
   final double edgeTolAtr;
@@ -86,12 +86,17 @@ class AmdManip {
   final bool rejection;
   final int? dispIdx, breakIdx;
   final String grade; // SweepGrade pada asOf (choch dapat naik menjadi mss bila kriteria displacement baru diketahui)
-  final bool primary; // false = konfirmasi dipakai bersama kejadian sebelumnya (bukan bukti independen)
-  final String? sharedWith, failReason;
+  /// Tingkat AMD: false = CHoCH/MSS yang sama ([confirmId]) sudah dipakai sweep AMD sebelumnya (bukan bukti independen); [sharedWith] = id
+  /// AmdManip primernya. Sweep tanpa konfirmasi: primary=true, sharedWith=null.
+  bool primary;
+  String? sharedWith;
+  final String? failReason;
+  /// ID event CHoCH/MSS yang mengonfirmasi (lihat [AmdConfirmation]); null bila belum terkonfirmasi.
+  final String? confirmId;
   final List<AmdManipEvent> events;
   AmdManip(this.id, this.rangeId, this.tf, this.liqId, this.high, this.level, this.edge, this.extreme, this.wickDepthAtr, this.eventIdx,
       this.confirmedIdx, this.kind, this.rejection, this.dispIdx, this.breakIdx, this.grade, this.primary, this.sharedWith, this.failReason,
-      this.events);
+      this.confirmId, this.events);
 
   AmdManipStatus get status => events.last.status;
   bool get bullReversal => !high;
@@ -118,8 +123,33 @@ class AmdManip {
         'primary': primary,
         'sharedWith': sharedWith,
         'failReason': failReason,
+        'confirmId': confirmId,
         'status': status.code,
         'events': [for (final e in events) e.toMap()],
+      };
+}
+
+/// SATU event CHoCH/MSS = SATU bukti, berapa pun sweep yang memakainya. ID = waktu candle break + arah (bukan indeks), jadi stabil.
+/// Evaluasi statistik/backtest harus menghitung KONFIRMASI ini (bukan jumlah sweep terkonfirmasi) agar tidak terjadi penghitungan ganda.
+class AmdConfirmation {
+  final String id, tf;
+  final bool bull; // arah reversal yang dikonfirmasi (true = naik)
+  final int breakIdx; // candle penembus = saat bukti diketahui
+  final DateTime knownT;
+  final String grade; // 'choch' | 'mss' pada asOf (naik ke mss tidak mengubah id/waktu bukti)
+  final List<String> sweepIds; // semua AmdManip yang memakai konfirmasi ini (urut eventIdx)
+  final String primarySweepId; // sweep pertama = satu-satunya yang dihitung sebagai bukti independen
+  const AmdConfirmation(this.id, this.tf, this.bull, this.breakIdx, this.knownT, this.grade, this.sweepIds, this.primarySweepId);
+  int get independentCount => 1;
+  Map<String, Object?> toMap() => {
+        'id': id,
+        'tf': tf,
+        'bull': bull,
+        'breakIdx': breakIdx,
+        'knownT': knownT.toUtc().millisecondsSinceEpoch,
+        'grade': grade,
+        'sweepIds': sweepIds,
+        'primarySweepId': primarySweepId,
       };
 }
 
@@ -150,13 +180,17 @@ class AmdManipResult {
   final DateTime? asOfT;
   final List<AmdManip> manips; // urut eventIdx
   final List<AmdBreakout> breakouts; // urut breachIdx
+  final List<AmdConfirmation> confirmations; // satu per event CHoCH/MSS yang memakai sweep AMD
   final String paramsFingerprint;
-  const AmdManipResult(this.asOf, this.asOfT, this.manips, this.breakouts, this.paramsFingerprint);
+  const AmdManipResult(this.asOf, this.asOfT, this.manips, this.breakouts, this.confirmations, this.paramsFingerprint);
+  /// Jumlah bukti konfirmasi INDEPENDEN (bukan jumlah sweep terkonfirmasi).
+  int get independentConfirmations => confirmations.length;
   Map<String, Object?> toMap() => {
         'asOf': asOf,
         'asOfT': asOfT?.toUtc().millisecondsSinceEpoch,
         'manips': [for (final m in manips) m.toMap()],
         'breakouts': [for (final b in breakouts) b.toMap()],
+        'confirmations': [for (final c in confirmations) c.toMap()],
         'params': paramsFingerprint,
       };
 }
@@ -188,7 +222,7 @@ AmdManipResult amdManipulation(List<Candle> d,
     AmdManipParams mp = const AmdManipParams(),
     AmdParams ap = const AmdParams()}) {
   final fp = '${mp.fingerprint}|${acc.paramsFingerprint}';
-  if (d.isEmpty || acc.asOf < 0) return AmdManipResult(-1, null, const [], const [], fp);
+  if (d.isEmpty || acc.asOf < 0) return AmdManipResult(-1, null, const [], const [], const [], fp);
   final at = math.min(acc.asOf, d.length - 1);
   final dur = ivDur(tf);
   final w = mp.confirmWindow;
@@ -242,6 +276,7 @@ AmdManipResult amdManipulation(List<Candle> d,
 
     final id = 'AMD:MAN:${r.id.substring('AMD:ACC:'.length)}:${e.id}';
     final ev = <AmdManipEvent>[];
+    String? cid;
     void add(AmdManipStatus s, int idx) => ev.add(AmdManipEvent('$id:${s.code}', s, idx, kt(idx)));
 
     add(AmdManipStatus.sweepDetected, e.confirmedAt);
@@ -251,6 +286,7 @@ AmdManipResult amdManipulation(List<Candle> d,
     int? confKnown;
     final conf = sg.grade == SweepGrade.choch || sg.grade == SweepGrade.mss;
     if (conf && sg.breakIdx != null && sg.breakIdx! <= limit) {
+      cid = 'AMD:CNF:$tf:${d[sg.breakIdx!].t.toUtc().millisecondsSinceEpoch ~/ 1000}:${sg.bullReversal ? 'U' : 'D'}';
       confKnown = sg.breakIdx; // CHoCH = bukti; upgrade ke MSS hanya mengubah [grade], bukan waktu bukti
       add(AmdManipStatus.manipulationConfirmed, confKnown!);
     }
@@ -290,7 +326,7 @@ AmdManipResult amdManipulation(List<Candle> d,
       return c != 0 ? c : a.status.index.compareTo(b.status.index);
     });
     manips.add(AmdManip(id, r.id, tf, e.id, e.high, e.level, e.high ? r.hi : r.lo, e.extreme, e.wickDepthAtr, e.eventIdx, e.confirmedAt,
-        e.kind.name, rej, sg.dispIdx, sg.breakIdx, sg.grade.name, sg.primary, sg.sharedWith, failReason, ev));
+        e.kind.name, rej, sg.dispIdx, sg.breakIdx, sg.grade.name, true, null, failReason, cid, ev));
   }
 
   final breakouts = <AmdBreakout>[];
@@ -307,7 +343,26 @@ AmdManipResult amdManipulation(List<Candle> d,
     }
     breakouts.add(AmdBreakout('AMD:BRK:${r.id.substring('AMD:ACC:'.length)}', r.id, tf, up, bi, ei, kt(ei), prior, after));
   }
-  return AmdManipResult(at, kt(at), manips, breakouts, fp);
+
+  // Hubungan sweep <-> CHoCH/MSS: satu konfirmasi = satu bukti. Primer = sweep AMD pertama (urut eventIdx, id) yang memakainya; sisanya
+  // berbagi (primary=false). Dihitung di tingkat AMD, bukan memakai bendera Confluence (sweep primer Confluence bisa bukan sweep range).
+  final groups = <String, List<AmdManip>>{};
+  for (final m in manips) {
+    final c = m.confirmId;
+    if (c != null) (groups[c] ??= []).add(m);
+  }
+  final confs = <AmdConfirmation>[];
+  groups.forEach((cid, ms) {
+    for (var i = 1; i < ms.length; i++) {
+      ms[i].primary = false;
+      ms[i].sharedWith = ms.first.id;
+    }
+    final f = ms.first;
+    confs.add(AmdConfirmation(cid, tf, f.bullReversal, f.breakIdx!, kt(f.breakIdx!), ms.any((m) => m.grade == 'mss') ? 'mss' : 'choch',
+        [for (final m in ms) m.id], f.id));
+  });
+  confs.sort((a, b) => a.breakIdx != b.breakIdx ? a.breakIdx.compareTo(b.breakIdx) : a.id.compareTo(b.id));
+  return AmdManipResult(at, kt(at), manips, breakouts, confs, fp);
 }
 
 /// Pembungkus: memakai hasil analisis SMC yang sudah ada (hanya dibaca). [sm] harus dihitung atas data yang sama dengan [d].

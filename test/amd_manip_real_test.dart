@@ -38,6 +38,7 @@ void main() {
       final sw = Stopwatch()..start();
       final latest = <String, AmdManip>{}; // id -> instance pada asOf terakhir ia terlihat
       final brk = <String, AmdBreakout>{};
+      final confAll = <String, AmdConfirmation>{};
       AmdManipResult? prev;
       var steps = 0, subsetViol = 0;
       final viol = <String>[];
@@ -72,6 +73,22 @@ void main() {
           if (m.confirmed) expect(m.grade == 'choch' || m.grade == 'mss', isTrue, reason: m.id);
           latest[m.id] = m;
         }
+        // hubungan sweep <-> konfirmasi: 1 sweep terkonfirmasi tepat di 1 konfirmasi; 1 primer per konfirmasi; tidak ada hitung ganda
+        final mById = {for (final m in res.manips) m.id: m};
+        final inConf = <String>[];
+        for (final c in res.confirmations) {
+          expect(c.sweepIds.isNotEmpty && c.sweepIds.first == c.primarySweepId, isTrue, reason: c.id);
+          for (final sid in c.sweepIds) {
+            final m = mById[sid]!;
+            expect(m.confirmId, c.id);
+            expect(m.primary, sid == c.primarySweepId, reason: sid);
+            expect(m.sharedWith, sid == c.primarySweepId ? null : c.primarySweepId, reason: sid);
+            inConf.add(sid);
+          }
+          confAll[c.id] = c;
+        }
+        expect(inConf.toSet().length, inConf.length, reason: 'sweep di >1 konfirmasi');
+        expect(inConf.toSet(), {for (final m in res.manips) if (m.confirmed) m.id}, reason: 'asOf=$a');
         for (final b in res.breakouts) {
           expect(b.knownIdx <= a, isTrue);
           brk[b.id] = b;
@@ -110,7 +127,7 @@ void main() {
       final upBrk = brk.values.where((b) => b.up).length;
       // ignore: avoid_print
       print('REAL $key n=${d.length} langkah=$steps sweep_relevan=${latest.length} status_akhir=$st gagal=$fr pernah_terkonfirmasi=$conf '
-          'rejection=$rej konfirmasi_bersama=$shared breakout=${brk.length}(atas=$upBrk bawah=${brk.length - upBrk}) '
+          'rejection=$rej sweep_terkonfirmasi=$conf konfirmasi_independen=${confAll.length} sweep_berbagi_konfirmasi=$shared breakout=${brk.length}(atas=$upBrk bawah=${brk.length - upBrk}) '
           'bukti_berubah=$subsetViol [${sw.elapsed.inSeconds}s]');
       var shown = 0;
       for (final m in latest.values) {
