@@ -14,6 +14,21 @@ Hanya membaca keluaran Accumulation/Manipulation/Distribution; bukan sinyal, tid
 ## Sumber data AMD vs SMC halaman (jangan dianggap identik)
 - AMD memanggil `analyzeSmc(candle_selesai)` SENDIRI (opsi default) pada maksimal **1.500** candle selesai terakhir (`kAmdMaxBars`), lalu hanya membaca `allBreaks` dan `liqEvents`. Objek `smc` milik halaman TIDAK dipakai.
 - SMC halaman dihitung pada seluruh candle selesai dengan opsi halaman (`idx` untuk non-forex, `force`, `live`, `SmcHold`). Dari pembacaan kode, `live`/`idx` memengaruhi posisi harga/entry, bukan struktur; tetapi keduanya TIDAK dijamin identik.
-- Uji diagnostik (data Deriv beku, 532 jendela): struktur (`allBreaks` + `liqEvents`) berbeda pada 4 jendela (0,75%). Penyebab belum diselidiki. Karena itu zona/struktur AMD dan SMC di chart bisa berbeda tipis; AMD bukan cerminan SMC halaman.
+- Uji diagnostik (data Deriv beku, 532 jendela): lihat bagian "Temuan: 4 jendela struktur berbeda" di bawah. AMD bukan cerminan SMC halaman.
 - Timestamp: 43.312 objek AMD (event Accumulation/Manipulation/Distribution, breakout, konfirmasi) diuji pada 4 seri; 0 ketidaksesuaian antara `knownT` dan candle yang digambar.
-- Zona waktu: `Candle.t` aplikasi adalah waktu lokal perangkat dan sumbu chart menampilkan jam lokal, sedangkan panel Detail menulis waktu UTC (berlabel). Selisih = offset perangkat.
+
+## Temuan: 4 dari 532 jendela struktur AMD ≠ SMC halaman
+Dibandingkan empat varian pada candle yang sama: (a) irisan ≤1.500 + opsi default (= AMD), (b) seluruh candle + default, (c) seluruh candle + `idx` + `live` (= halaman), (d) irisan + `idx` + `live`.
+- Keempat jendela (BTC M5 ×3, XAU M5 ×1) berbeda **hanya** pada pasangan "irisan vs seluruh candle". Varian (b), (c), dan (d) tidak berbeda satu sama lain pada irisan yang sama: opsi `idx` dan `live` tidak mengubah struktur.
+- `allBreaks` (BOS/CHoCH/MSS) **identik** pada keempat kasus (40/40, 44/44, 41/41, 40/40). `trend` juga sama.
+- Perbedaannya hanya di `liqEvents` (peristiwa likuiditas): selisih 1 event pada setiap kasus (11 vs 10, 8 vs 9, 5 vs 6, 4 vs 5), yaitu satu event ada di satu sisi dan tidak ada di sisi lain, atau event berbeda pada urutan yang sama. Ketiga kasus BTC berada ±35–50 candle di dalam jendela 600 candle; satu kasus XAU memiliki event hanya di sisi halaman (candle 31.290, 10 candle sebelum candle terakhir).
+- Dugaan penyebab (belum dibuktikan, kode SMC tidak diubah): `analyzeSmc` menurunkan sebagian nilai dari seluruh array (mis. ATR/EMA atau level likuiditas dengan pemanasan di luar 600 candle), sehingga nilainya sedikit bergeser bila array dipotong. Konsekuensi praktis: sweep di tepi jendela bisa muncul/hilang antara AMD dan halaman, sedangkan struktur BOS/CHoCH tetap sama.
+- Tidak ada upaya menyamakan hasil. Bila diperlukan, opsi di tahap lain: memanggil AMD dengan seluruh candle (biaya hitung lebih besar) atau memakai `smc` halaman sebagai masukan (tanpa mengubah SMC).
+
+## Perbaikan visual terbatas (setelah pemeriksaan)
+- V1: label bertingkat — lengkap (6 percobaan geser) → ringkas/simbol (6 percobaan) → ringkas dipaksa di posisi awal. Status tidak hilang; status lengkap selalu ada di panel dan Detail.
+- V2: DEV/CNF/WKN/INV pada label chart; legenda tampil tetap di panel.
+- B3: waktu Detail memakai waktu lokal perangkat, berlabel "Waktu lokal". Hanya presentasi; timestamp internal dan ID tidak berubah.
+- V4: item arsip (INVALIDATED) tidak menggambar vektor; panah + label tetap. Vektor item aktif tidak berubah.
+- V5: isi kotak Accumulation dipotong di sekitar garis crosshair (±1 px) sehingga crosshair tidak tertint; `charts.dart` dan urutan gambar crosshair/MA tidak diubah. Pada jendela uji, piksel garis crosshair yang berubah: 100% (sebelum) → 2,1% (sesudah, hanya piksel tepi/label).
+- V3: ukuran font 9 dipertahankan setelah uji dengan Roboto asli pada skala 2,75× (lihat laporan). Label tidak ikut skala font sistem (sama dengan label chart lain).

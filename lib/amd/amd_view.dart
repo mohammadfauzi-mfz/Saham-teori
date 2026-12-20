@@ -287,14 +287,14 @@ void _label(Canvas c, String full, String short, Offset o, Color col, List<Rect>
   if (short.isNotEmpty) tryDraw(short, force: true);
 }
 
-/// Isi kotak tanpa menutupi garis crosshair (celah 1 px di tiap sisi garis); tanpa crosshair = satu persegi biasa.
+/// Isi kotak tanpa menutupi garis crosshair (celah ±1 px di sekitar garis); tanpa crosshair = satu persegi biasa.
 @visibleForTesting
 void amdFillExcept(Canvas c, Rect r, Paint p, {double? cx, double? cy}) {
   List<List<double>> cut(double a, double b, double? m) {
     if (m == null || m <= a || m >= b) return [[a, b]];
     return [
-      [a, math.max(a, m - 1.5)],
-      [math.min(b, m + 1.5), b]
+      [a, math.max(a, m - 1.0)],
+      [math.min(b, m + 1.0), b]
     ];
   }
 
