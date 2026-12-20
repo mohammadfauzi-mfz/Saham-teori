@@ -38,7 +38,8 @@ final _cache = <String, _Data>{};
 _Data _load(String key) => _cache.putIfAbsent(key, () {
       final m = (_manifest['series'] as Map<String, dynamic>)[key] as Map<String, dynamic>;
       final raw = _gunzip('$_dir/$key.csv.gz');
-      final chk = _fnv(raw).toUnsigned(64).toRadixString(16).padLeft(16, '0');
+      final h = _fnv(raw);
+      final chk = ((h >>> 32) & 0xFFFFFFFF).toRadixString(16).padLeft(8, '0') + (h & 0xFFFFFFFF).toRadixString(16).padLeft(8, '0');
       expect(chk, m['fnv1a64'], reason: 'checksum data $key');
       final d = <Candle>[];
       for (final line in utf8.decode(raw).split('\n')) {
