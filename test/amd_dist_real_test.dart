@@ -91,6 +91,9 @@ void main() {
           final cm = {for (final x in s.dist.distributions) x.id: x};
           final mi = {for (final m in prev.man.manips) m.id: m};
           for (final x in prev.dist.distributions) {
+            // analyzeSmc hanya memakai 600 candle terakhir: struktur di awal jendela (break lama / klasifikasi init) berubah ketika jendela
+            // bergeser. Itu ketergantungan jendela (retensi), bukan look-ahead: hanya bandingkan asal yang >= 150 candle di dalam jendela.
+            if (x.anchorIdx < (a + 1 - 600) + 150) continue;
             if (x.origin == 'manipulation') {
               // sweep asal harus masih dalam jendela pencatatan SMC pada asOf berikutnya (bukan look-ahead)
               final inWin = x.manipulationIds.every((id) => mi[id] != null && mi[id]!.eventIdx >= a - SmcParams.sweepLookback + 1);
