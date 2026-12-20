@@ -2450,7 +2450,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   obRating: (smc != null && oSMC) ? obRatingLetters(smc!, closedOnly(data, interval, code).length) : null,
                   vZoom: vZoom,
                   vPan: vPan,
-                  overlay: composeOverlays(_tlOverlay(), amdOverlayOf(_amdView(), data, interval, history: amdHist)),
+                  overlay: composeOverlays(_tlOverlay(), amdOverlayOf(_amdView(), data, interval, history: amdHist, cross: cross)),
                   cross: cross),
             ),
           ),

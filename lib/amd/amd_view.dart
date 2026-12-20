@@ -21,6 +21,9 @@ const Color kAmdDis = Color(0xFFBA68C8); // ungu
 /// Candle terbaru yang dipakai AMD (batas biaya hitung). SMC sendiri hanya memakai 600 candle terakhir.
 const int kAmdMaxBars = 1500;
 
+/// Ukuran font label chart (dp). Dipertahankan 9 setelah uji tampilan HP; lihat docs/amd/AMD_STAGE4_VISUALISASI.md.
+const double kAmdLabelFont = 9;
+
 /// Hasil AMD untuk satu (kode, TF, candle terakhir). Indeks di semua objek sudah DIGESER ke indeks data penuh (`off`).
 class AmdView {
   final String tf;
@@ -73,11 +76,19 @@ PriceOverlay? composeOverlays(PriceOverlay? a, PriceOverlay? b) {
 
 String _p(double v) => v.abs() >= 10 ? v.toStringAsFixed(2) : v.toStringAsFixed(5);
 
+/// Waktu lokal perangkat (sama dengan sumbu chart). Hanya untuk tampilan: timestamp internal dan ID tidak berubah.
 String _ts(DateTime t) {
-  final u = t.toUtc();
+  final u = t.toLocal();
   String z(int v) => v.toString().padLeft(2, '0');
-  return '${u.year}-${z(u.month)}-${z(u.day)} ${z(u.hour)}:${z(u.minute)} UTC';
+  return '${u.year}-${z(u.month)}-${z(u.day)} ${z(u.hour)}:${z(u.minute)}';
 }
+
+/// Singkatan status (dijelaskan di legenda panel): DEV / CNF / WKN / INV.
+String _abbr(String full) =>
+    const {'DEVELOPING': 'DEV', 'CONFIRMED': 'CNF', 'WEAKENING': 'WKN', 'INVALIDATED': 'INV'}[full] ?? full;
+
+const String kAmdLegend = 'DEV=Developing • CNF=Confirmed • WKN=Weakening • INV=Invalidated • M=asal manipulation • B=asal breakout\n'
+    'SWP=sweep • REJ=rejection • REV=reversal potential • ✓=terkonfirmasi • ✕=gagal/invalid • label ringkas: S=sweep, R=rejection, V=reversal, A=accumulation';
 
 String _accCode(AmdAccStatus s) => const {AmdAccStatus.developing: 'DEVELOPING', AmdAccStatus.confirmed: 'CONFIRMED', AmdAccStatus.invalidated: 'INVALIDATED'}[s]!;
 
@@ -190,6 +201,9 @@ class AmdPanel extends StatelessWidget {
               Expanded(child: Text(r.text, style: TextStyle(fontSize: 11, color: r.active ? r.color : Colors.white38, fontWeight: r.active ? FontWeight.w600 : FontWeight.w400))),
             ]),
           ),
+        const Padding(
+            padding: EdgeInsets.only(top: 2),
+            child: Text(kAmdLegend, key: ValueKey('amdLegend'), style: TextStyle(fontSize: 9, color: Colors.white38, height: 1.25))),
         Material(
           type: MaterialType.transparency,
           child: Theme(
@@ -204,7 +218,8 @@ class AmdPanel extends StatelessWidget {
               Align(
                   alignment: Alignment.centerLeft,
                   child: SelectableText(
-                      [for (final r in rows) if (r.detail.isNotEmpty) '${r.phase}\n  ${r.detail.join('\n  ')}'].join('\n'),
+                      'Waktu lokal perangkat (sama dengan sumbu chart)\n' +
+                          [for (final r in rows) if (r.detail.isNotEmpty) '${r.phase}\n  ${r.detail.join('\n  ')}'].join('\n'),
                       style: const TextStyle(fontSize: 10, color: Colors.white54, fontFamily: 'monospace'))),
             ],
           ),
@@ -218,9 +233,14 @@ class AmdPanel extends StatelessWidget {
 
 /// Overlay AMD, atau null bila [v] tidak cocok dengan data yang digambar (TF berbeda / candle terakhir berbeda) atau tidak ada.
 /// Semua posisi memakai x()/y() PERSIS yang dipakai candle, jadi ikut pan/zoom dan selalu selaras dengan timestamp.
-PriceOverlay? amdOverlayOf(AmdView? v, List<Candle> d, String iv, {bool history = false}) {
+///
+/// [cross]: indeks crosshair aktif (bila ada). Isi kotak Accumulation TIDAK menimpa garis crosshair (dipotong, bukan digambar ulang).
+/// [fontSize]/[fontFamily]/[fontFallback]: untuk pengujian tampilan; nilai bawaan = tampilan produksi (9, font sistem).
+PriceOverlay? amdOverlayOf(AmdView? v, List<Candle> d, String iv,
+    {bool history = false, int? cross, double fontSize = kAmdLabelFont, String? fontFamily, List<String>? fontFallback}) {
   if (v == null || v.tf != iv || d.length < v.n || v.n == 0 || d[v.n - 1].t != v.lastT) return null;
-  return (canvas, size, x, y, st, end) => _paintAmd(canvas, size, v, d, history, x, y, st, end);
+  final ts = TextStyle(fontSize: fontSize, fontWeight: FontWeight.w600, fontFamily: fontFamily, fontFamilyFallback: fontFallback);
+  return (canvas, size, x, y, st, end) => _paintAmd(canvas, size, v, d, history, x, y, st, end, cross, ts);
 }
 
 void _dashed(Canvas c, Offset a, Offset b, Paint p, {double on = 4, double off = 4}) {
@@ -234,26 +254,60 @@ void _dashed(Canvas c, Offset a, Offset b, Paint p, {double on = 4, double off =
   }
 }
 
-void _label(Canvas c, String s, Offset o, Color col, List<Rect> taken, Size size) {
-  final tp = TextPainter(
-      text: TextSpan(text: s, style: TextStyle(color: col, fontSize: 9, fontWeight: FontWeight.w600)), textDirection: TextDirection.ltr)
-    ..layout();
-  var y = o.dy;
-  final dx = o.dx.clamp(0.0, math.max(0.0, size.width - tp.width - 2)).toDouble();
+/// Label bertingkat: (1) label lengkap, 6 percobaan geser; (2) label ringkas/simbol, 6 percobaan; (3) label ringkas dipaksa di posisi awal
+/// (boleh bertumpuk, tetapi status tidak hilang). Status lengkap selalu ada di panel Detail.
+void _label(Canvas c, String full, String short, Offset o, Color col, List<Rect> taken, Size size, TextStyle st) {
   final fixed = placedLabelRects();
-  for (var i = 0; i < 6; i++) {
-    final r = Rect.fromLTWH(dx, y, tp.width, tp.height).inflate(0.5);
-    if (!taken.any((t) => t.overlaps(r)) && !fixed.any((t) => t.overlaps(r))) {
-      if (y < 0 || y + tp.height > size.height) return;
-      tp.paint(c, Offset(dx, y));
-      taken.add(r);
-      return;
+  bool tryDraw(String s, {bool force = false}) {
+    final tp = TextPainter(text: TextSpan(text: s, style: st.copyWith(color: col)), textDirection: TextDirection.ltr)..layout();
+    final dx = o.dx.clamp(0.0, math.max(0.0, size.width - tp.width - 2)).toDouble();
+    var y = o.dy;
+    for (var i = 0; i < 6; i++) {
+      final r = Rect.fromLTWH(dx, y, tp.width, tp.height).inflate(0.5);
+      final inside = y >= 0 && y + tp.height <= size.height;
+      if (force ? inside : (inside && !taken.any((t) => t.overlaps(r)) && !fixed.any((t) => t.overlaps(r)))) {
+        tp.paint(c, Offset(dx, y));
+        taken.add(r);
+        return true;
+      }
+      if (force) break;
+      y += tp.height + 1;
     }
-    y += tp.height + 1;
+    if (force) {
+      final yy = o.dy.clamp(0.0, math.max(0.0, size.height - tp.height)).toDouble();
+      tp.paint(c, Offset(dx, yy));
+      taken.add(Rect.fromLTWH(dx, yy, tp.width, tp.height));
+      return true;
+    }
+    return false;
+  }
+
+  if (tryDraw(full)) return;
+  if (short.isNotEmpty && tryDraw(short)) return;
+  if (short.isNotEmpty) tryDraw(short, force: true);
+}
+
+/// Isi kotak tanpa menutupi garis crosshair (celah 1 px di tiap sisi garis); tanpa crosshair = satu persegi biasa.
+@visibleForTesting
+void amdFillExcept(Canvas c, Rect r, Paint p, {double? cx, double? cy}) {
+  List<List<double>> cut(double a, double b, double? m) {
+    if (m == null || m <= a || m >= b) return [[a, b]];
+    return [
+      [a, math.max(a, m - 1.5)],
+      [math.min(b, m + 1.5), b]
+    ];
+  }
+
+  for (final xs in cut(r.left, r.right, cx)) {
+    for (final ys in cut(r.top, r.bottom, cy)) {
+      if (xs[1] > xs[0] && ys[1] > ys[0]) c.drawRect(Rect.fromLTRB(xs[0], ys[0], xs[1], ys[1]), p);
+    }
   }
 }
 
-void _paintAmd(Canvas canvas, Size size, AmdView v, List<Candle> d, bool history, double Function(int) x, double Function(double) y, int st, int end) {
+void _paintAmd(Canvas canvas, Size size, AmdView v, List<Candle> d, bool history, double Function(int) x, double Function(double) y, int st, int end, int? cross, TextStyle ts) {
+  final cxi = (cross != null && cross >= st && cross < end && cross < d.length) ? cross : null;
+  final double? cx = cxi == null ? null : x(cxi), cy = cxi == null ? null : y(d[cxi].c);
   final off = v.off, last = v.n - 1;
   final cw = x(st + 1) - x(st);
   final taken = <Rect>[];
@@ -268,7 +322,7 @@ void _paintAmd(Canvas canvas, Size size, AmdView v, List<Candle> d, bool history
     if (!vis(s, e)) continue;
     final k = inv ? 0.35 : 1.0;
     final rect = Rect.fromLTRB(x(s) - cw / 2, y(r.hi), x(e) + cw / 2, y(r.lo));
-    canvas.drawRect(rect, Paint()..color = kAmdAcc.withOpacity((r.status == AmdAccStatus.confirmed ? 0.12 : 0.07) * k));
+    amdFillExcept(canvas, rect, Paint()..color = kAmdAcc.withOpacity((r.status == AmdAccStatus.confirmed ? 0.12 : 0.07) * k), cx: cx, cy: cy);
     final bp = Paint()
       ..color = kAmdAcc.withOpacity((r.status == AmdAccStatus.confirmed ? 0.85 : 0.6) * k)
       ..strokeWidth = r.status == AmdAccStatus.confirmed ? 1.4 : 1
@@ -281,8 +335,15 @@ void _paintAmd(Canvas canvas, Size size, AmdView v, List<Candle> d, bool history
       _dashed(canvas, rect.topLeft, rect.bottomLeft, bp);
       _dashed(canvas, rect.topRight, rect.bottomRight, bp);
     }
-    _label(canvas, inv ? 'ACC ✕ ${r.endReason}' : (r.status == AmdAccStatus.confirmed ? 'ACC ✓' : 'ACC …'), Offset(math.max(0, rect.left) + 2, rect.top + 1),
-        kAmdAcc.withOpacity(inv ? 0.5 : 1), taken, size);
+    _label(
+        canvas,
+        inv ? 'ACC INV·${r.endReason}' : (r.status == AmdAccStatus.confirmed ? 'ACC CNF' : 'ACC DEV'),
+        inv ? 'A✕' : (r.status == AmdAccStatus.confirmed ? 'A✓' : 'A…'),
+        Offset(math.max(0, rect.left) + 2, rect.top + 1),
+        kAmdAcc.withOpacity(inv ? 0.5 : 1),
+        taken,
+        size,
+        ts);
   }
 
   // 2) Distribution: vektor net (close awal -> close terakhir/akhir) + panah ▲/▼ + label status & asal (M = manipulation, B = breakout).
@@ -298,10 +359,13 @@ void _paintAmd(Canvas canvas, Size size, AmdView v, List<Candle> d, bool history
       ..color = col
       ..strokeWidth = xd.status == AmdDistStatus.confirmed ? 1.6 : 1.1;
     final a = Offset(x(s), y(d[s].c)), b = Offset(x(e), y(d[e].c));
-    if (xd.status == AmdDistStatus.developing || xd.status == AmdDistStatus.weakening) {
-      _dashed(canvas, a, b, line, on: 5, off: 3);
-    } else {
-      canvas.drawLine(a, b, line);
+    if (!inv) {
+      // vektor hanya untuk Distribution aktif; arsip (INVALIDATED) cukup panah + label agar tidak menyeberangi chart
+      if (xd.status == AmdDistStatus.developing || xd.status == AmdDistStatus.weakening) {
+        _dashed(canvas, a, b, line, on: 5, off: 3);
+      } else {
+        canvas.drawLine(a, b, line);
+      }
     }
     final ty = xd.bull ? y(d[s].l) + 7 : y(d[s].h) - 7;
     final tri = Path()
@@ -310,8 +374,10 @@ void _paintAmd(Canvas canvas, Size size, AmdView v, List<Candle> d, bool history
       ..lineTo(x(s) + 4.5, xd.bull ? ty + 3 : ty - 3)
       ..close();
     canvas.drawPath(tri, Paint()..color = col);
-    final tag = 'DIS${xd.bull ? '▲' : '▼'} ${xd.status.code.substring(0, 4)}·${xd.origin == 'manipulation' ? 'M' : 'B'}${inv ? ' ✕' : ''}';
-    _label(canvas, tag, Offset(x(s) + 6, xd.bull ? ty + 4 : ty - 14), col, taken, size);
+    final org = xd.origin == 'manipulation' ? 'M' : 'B';
+    final arrow = xd.bull ? '▲' : '▼';
+    final tag = 'DIS$arrow ${_abbr(xd.status.code)}·$org';
+    _label(canvas, tag, '$arrow$org', Offset(x(s) + 6, xd.bull ? ty + 4 : ty - 14), col, taken, size, ts);
   }
 
   // 3) Manipulation: penanda sweep di ujung wick + garis level sampai candle konfirmasi. Gagal (✕) berbeda dari terkonfirmasi (✓ terisi).
@@ -348,9 +414,12 @@ void _paintAmd(Canvas canvas, Size size, AmdView v, List<Candle> d, bool history
             ..style = conf ? PaintingStyle.fill : PaintingStyle.stroke
             ..strokeWidth = 1.3);
     }
-    final short = failed
+    final full = failed
         ? 'SWP ✕'
         : (conf ? 'MAN ✓' : (m.status == AmdManipStatus.reversalPotential ? 'SWP·REV' : (m.status == AmdManipStatus.rejectionObserved ? 'SWP·REJ' : 'SWP')));
-    _label(canvas, short, Offset(x(s) + 6, m.high ? cy - 12 : cy + 3), col, taken, size);
+    final sh = failed
+        ? '✕'
+        : (conf ? '✓' : (m.status == AmdManipStatus.reversalPotential ? 'V' : (m.status == AmdManipStatus.rejectionObserved ? 'R' : 'S')));
+    _label(canvas, full, sh, Offset(x(s) + 6, m.high ? cy - 12 : cy + 3), col, taken, size, ts);
   }
 }

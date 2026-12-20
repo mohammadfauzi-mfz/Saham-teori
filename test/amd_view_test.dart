@@ -269,4 +269,54 @@ void main() {
       expect(find.textContaining('Arsip:').evaluate().length, greaterThanOrEqualTo(n0));
     });
   });
+
+  group('perbaikan visual terbatas', () {
+    testWidgets('11. isi kotak tidak menimpa crosshair (V5)', (t) async {
+      await t.runAsync(() async {
+        Future<ui.Image> r(double? cx, double? cy) async {
+          final rec = ui.PictureRecorder();
+          final c = Canvas(rec);
+          c.drawRect(const Rect.fromLTWH(0, 0, 40, 40), Paint()..color = const Color(0xFF0B1220));
+          amdFillExcept(c, const Rect.fromLTWH(2, 2, 36, 36), Paint()..color = kAmdAcc.withOpacity(0.5), cx: cx, cy: cy);
+          return rec.endRecording().toImage(40, 40);
+        }
+
+        Future<int> px(ui.Image im, int x, int y) async {
+          final b = (await im.toByteData())!;
+          final o = (y * 40 + x) * 4;
+          return (b.getUint8(o) << 16) | (b.getUint8(o + 1) << 8) | b.getUint8(o + 2);
+        }
+
+        final a = await r(20, 20), n = await r(null, null);
+        const bg = 0x0B1220;
+        expect(await px(a, 20, 10), bg, reason: 'kolom crosshair tidak tertint');
+        expect(await px(a, 10, 20), bg, reason: 'baris crosshair tidak tertint');
+        expect(await px(a, 10, 10), isNot(bg), reason: 'bagian lain tetap tertint');
+        expect(await px(n, 20, 10), isNot(bg), reason: 'tanpa crosshair: isi penuh');
+      });
+    });
+
+    testWidgets('12. panel: legenda singkatan + waktu lokal, tanpa UTC (V2, B3)', (t) async {
+      await t.pumpWidget(MaterialApp(home: Scaffold(body: SingleChildScrollView(child: AmdPanel(view: pick.v, history: true, onHistory: (_) {})))));
+      for (final k in ['DEV=Developing', 'CNF=Confirmed', 'WKN=Weakening', 'INV=Invalidated', 'M=asal manipulation', 'B=asal breakout']) {
+        expect(find.textContaining(k), findsOneWidget, reason: k);
+      }
+      await t.tap(find.text('Detail (ID & waktu)'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Waktu lokal'), findsOneWidget);
+      expect(find.textContaining('UTC'), findsNothing);
+    });
+
+    test('13. waktu Detail = waktu lokal dari timestamp asli; ID tidak berubah (B3)', () {
+      final a = pick.v.acc.active;
+      if (a == null) return;
+      final rows = amdRows(pick.v);
+      final acc = rows.firstWhere((r) => r.phase == 'ACC' && r.active);
+      final lt = a.events.first.knownT.toLocal();
+      String z(int v) => v.toString().padLeft(2, '0');
+      expect(acc.detail[0], a.id);
+      expect(acc.detail[1], 'terdeteksi ${lt.year}-${z(lt.month)}-${z(lt.day)} ${z(lt.hour)}:${z(lt.minute)}');
+      expect(a.id.startsWith('AMD:ACC:'), isTrue);
+    });
+  });
 }
