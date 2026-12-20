@@ -51,6 +51,15 @@ class AmdView {
 /// Jalankan Accumulation -> Manipulation -> Distribution pada candle SELESAI. SMC dihitung terpisah (default) dan hanya dibaca.
 /// null bila data kurang. Tidak menyentuh state SMC/rekomendasi halaman.
 AmdView? buildAmdView(List<Candle> closed, String tf) {
+  // ISOLASI: kegagalan apa pun di AMD tidak boleh merambat ke halaman/sinyal; hasilnya "tidak ada AMD" (null).
+  try {
+    return _buildAmdView(closed, tf);
+  } catch (_) {
+    return null;
+  }
+}
+
+AmdView? _buildAmdView(List<Candle> closed, String tf) {
   if (closed.length < 80) return null;
   final off = math.max(0, closed.length - kAmdMaxBars);
   final dd = off == 0 ? closed : closed.sublist(off);
@@ -171,7 +180,12 @@ class AmdPanel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final rows = amdRows(view, history: history);
+    List<AmdRow> rows;
+    try {
+      rows = amdRows(view, history: history);
+    } catch (_) {
+      rows = const [AmdRow('AMD', Colors.white54, 'AMD: ringkasan tidak tersedia', [], false)]; // ISOLASI: panel tetap tampil
+    }
     return Container(
       key: const ValueKey('amdPanel'),
       margin: const EdgeInsets.only(top: 4, bottom: 2),
@@ -240,7 +254,12 @@ PriceOverlay? amdOverlayOf(AmdView? v, List<Candle> d, String iv,
     {bool history = false, int? cross, double fontSize = kAmdLabelFont, String? fontFamily, List<String>? fontFallback}) {
   if (v == null || v.tf != iv || d.length < v.n || v.n == 0 || d[v.n - 1].t != v.lastT) return null;
   final ts = TextStyle(fontSize: fontSize, fontWeight: FontWeight.w600, fontFamily: fontFamily, fontFamilyFallback: fontFallback);
-  return (canvas, size, x, y, st, end) => _paintAmd(canvas, size, v, d, history, x, y, st, end, cross, ts);
+  return (canvas, size, x, y, st, end) {
+    // ISOLASI: error saat menggambar AMD tidak boleh mengganggu chart/overlay lain.
+    try {
+      _paintAmd(canvas, size, v, d, history, x, y, st, end, cross, ts);
+    } catch (_) {}
+  };
 }
 
 void _dashed(Canvas c, Offset a, Offset b, Paint p, {double on = 4, double off = 4}) {

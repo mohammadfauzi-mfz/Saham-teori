@@ -8,9 +8,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:saham_teori/amd/amd_accumulation.dart';
 import 'package:saham_teori/amd/amd_distribution.dart';
-import 'package:saham_teori/amd/amd_manipulation.dart';
 import 'package:saham_teori/amd/amd_view.dart';
 import 'package:saham_teori/charts.dart';
 import 'package:saham_teori/data.dart' show Candle;
@@ -317,6 +315,27 @@ void main() {
       expect(acc.detail[0], a.id);
       expect(acc.detail[1], 'terdeteksi ${lt.year}-${z(lt.month)}-${z(lt.day)} ${z(lt.hour)}:${z(lt.minute)}');
       expect(a.id.startsWith('AMD:ACC:'), isTrue);
+    });
+  });
+
+  group('isolasi kegagalan AMD (tidak boleh merambat ke sinyal/halaman)', () {
+    test('14. buildAmdView tidak melempar pada data rusak/kosong/NaN', () {
+      expect(buildAmdView(const [], '15m'), isNull);
+      final base = pick.d.sublist(pick.d.length - 400);
+      final bad = [
+        for (var i = 0; i < base.length; i++)
+          i % 7 == 0 ? Candle(base[i].t, double.nan, double.nan, double.nan, double.nan, 0) : base[i]
+      ];
+      expect(() => buildAmdView(bad, _tf(pick.key)), returnsNormally);
+      expect(() => buildAmdView(base, 'tf-ngawur'), returnsNormally);
+      final dup = [...base, ...base]; // timestamp tidak monoton
+      expect(() => buildAmdView(dup, _tf(pick.key)), returnsNormally);
+    });
+
+    test('15. overlay yang melempar saat menggambar tidak merambat', () {
+      final ov = amdOverlayOf(pick.v, pick.d, _tf(pick.key), history: true)!;
+      double bad(int i) => throw StateError('x() rusak');
+      expect(() => ov(Canvas(ui.PictureRecorder()), const Size(100, 100), bad, (v) => throw StateError('y()'), 0, 50), returnsNormally);
     });
   });
 }
