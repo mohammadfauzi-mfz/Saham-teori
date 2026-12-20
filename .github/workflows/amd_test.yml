@@ -17,9 +17,14 @@ jobs:
         run: |
           git fetch origin main
           git diff --stat origin/main
-          BAD=$(git diff --name-only origin/main | grep -vE '^(lib/amd/|test/amd_|docs/amd/|\.github/workflows/amd_test\.yml$)' || true)
+          BAD=$(git diff --name-only origin/main | grep -vE '^(lib/amd/|test/amd_|docs/amd/|lib/analysis_page\.dart$|\.github/workflows/amd_test\.yml$)' || true)
           echo "berkas di luar cakupan: [$BAD]"
           test -z "$BAD"
+          # analysis_page.dart: hanya baris tambahan AMD; baris lama yang diubah/dihapus dibatasi (satu: parameter overlay)
+          git diff -U0 origin/main -- lib/analysis_page.dart | grep -E '^-[^-]' || true
+          DEL=$(git diff -U0 origin/main -- lib/analysis_page.dart | grep -cE '^-[^-]' || true)
+          echo "baris lama diubah di analysis_page.dart: $DEL"
+          test "$DEL" -le 1
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
@@ -30,7 +35,7 @@ jobs:
           rm -rf tmp_app
           flutter pub get
       - name: flutter analyze (lib/amd dan test AMD; error = gagal)
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/amd test/amd_acc_test.dart test/amd_parity_test.dart test/amd_manip_test.dart test/amd_manip_real_test.dart test/amd_dist_test.dart test/amd_dist_real_test.dart
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/amd test/amd_acc_test.dart test/amd_parity_test.dart test/amd_manip_test.dart test/amd_manip_real_test.dart test/amd_dist_test.dart test/amd_dist_real_test.dart test/amd_view_test.dart
       - name: Uji AMD Accumulation
         run: flutter test --reporter expanded test/amd_acc_test.dart
       - name: Uji AMD Manipulation (sintetis)
@@ -45,6 +50,15 @@ jobs:
       - name: Uji AMD Distribution (SMC nyata, data beku)
         if: ${{ !cancelled() }}
         run: flutter test --reporter expanded test/amd_dist_real_test.dart
+      - name: Uji AMD visualisasi (Tahap 4) + render PNG
+        if: ${{ !cancelled() }}
+        run: flutter test --reporter expanded test/amd_view_test.dart
+      - name: Unggah hasil render
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: amd-shots
+          path: build/amd_shots/
       - name: Checksum dataset beku (sha256 isi CSV vs manifest)
         run: |
           python3 - <<'PY'

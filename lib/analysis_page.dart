@@ -21,6 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'backtest.dart';
 import 'boomcrash.dart';
+import 'amd/amd_view.dart';
 import 'charts.dart';
 import 'astro.dart';
 import 'zonealert.dart';
@@ -163,6 +164,9 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   bool klasik = false; // mode Klasik: hanya MA5/MA20, Bollinger, ADX(+DI/−DI), RSI
   Set<int> maSel = {5, 10, 20, 50, 200}; // periode MA yang ditampilkan (disimpan di 'ui_ma')
   bool oConf = false; // Phase 1.7: lapisan observasi Confluence (default OFF)
+  bool oAmd = false, amdHist = false; // AMD (Observasi) Tahap 4: murni tampilan, default OFF
+  AmdView? _amdMemo;
+  String _amdKey = '';
   final ShadowCache _shCache = ShadowCache();
   bool oMA = true, oBB = true, oSR = true, oSMC = true, oFib = false, oMoon = false;
   Smc? smc;
@@ -246,6 +250,18 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         const Text('BUKAN SINYAL', style: TextStyle(fontSize: 9, color: Colors.white38, letterSpacing: 0.5)),
       ]),
     );
+  }
+
+  /// AMD (Observasi): hanya dihitung bila chip dinyalakan; memo per (kode, TF, candle selesai terakhir). Tidak memengaruhi apa pun selain gambar/panel.
+  AmdView? _amdView() {
+    if (!oAmd || data.length < 100) return null;
+    final cl = closedOnly(data, interval, code);
+    final key = '$code|$interval|${cl.length}|${cl.isEmpty ? 0 : cl.last.t.millisecondsSinceEpoch}';
+    if (key != _amdKey) {
+      _amdKey = key;
+      _amdMemo = buildAmdView(cl, interval);
+    }
+    return _amdMemo;
   }
 
   /// Phase 1.7: ShadowView untuk overlay observasi. Nonaktif => null tanpa komputasi; di-cache per (kode, TF, candle terakhir, instans smc).
@@ -2374,6 +2390,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       Text('Geser kiri/kanan • cubit 2 jari untuk zoom • ketuk atau tahan candle untuk crosshair • seret sisi kanan untuk skala harga${oMA ? ' • ${[for (final e in const {5: 'MA5 cyan', 10: 'MA10 pink', 20: 'MA20 kuning', 50: 'MA50 biru', 200: 'MA200 oranye'}.entries) if (maSel.contains(e.key)) e.value].join(', ')}' : ''}',
           style: TextStyle(fontSize: 10, color: Colors.white38)),
       if (_confShadow() != null) _confPanel(_confShadow()!),
+      if (_amdView() != null) AmdPanel(view: _amdView()!, history: amdHist, onHistory: (v) => setState(() => amdHist = v)),
       LayoutBuilder(builder: (ctx, cons) {
         chartW = cons.maxWidth;
         return Listener(
@@ -2433,7 +2450,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   obRating: (smc != null && oSMC) ? obRatingLetters(smc!, closedOnly(data, interval, code).length) : null,
                   vZoom: vZoom,
                   vPan: vPan,
-                  overlay: _tlOverlay(),
+                  overlay: composeOverlays(_tlOverlay(), amdOverlayOf(_amdView(), data, interval, history: amdHist)),
                   cross: cross),
             ),
           ),
@@ -2975,6 +2992,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                     fc('Fib', oFib, (v) => oFib = v),
                     fc('Bulan', oMoon, (v) => oMoon = v),
                     fc('Confluence (obs.)', oConf, (v) => oConf = v),
+                    fc('AMD (obs.)', oAmd, (v) => oAmd = v),
                   ]),
                 ]),
                 if (_htfView() != null) HtfInfoStrip(insight: _htfView()!.insight),
