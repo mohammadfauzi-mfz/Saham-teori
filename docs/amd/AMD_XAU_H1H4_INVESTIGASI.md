@@ -1,6 +1,6 @@
 # Investigasi: XAUUSD H1/H4 menghasilkan 0 range (Accumulation, amd-p2)
 
-Status: temuan, TANPA perubahan parameter atau logika. Skrip: `docs/amd/parity/funnel_investigasi.py` (jalankan dari akar repo).
+Status: DITERIMA sebagai KETERBATASAN instrumen/timeframe (keputusan pengguna); TANPA perubahan parameter atau logika. Pendekatan session-aware diteliti terpisah nanti. Skrip: `docs/amd/parity/funnel_investigasi.py` (jalankan dari akar repo).
 
 ## Penyebab (terbukti dari data beku)
 Deteksi Accumulation mensyaratkan jendela range (`minBars`=20) + baseline kompresi (`baseBars`=50) + 1 candle = **71 candle berurutan tanpa celah**.
@@ -23,3 +23,6 @@ Bukan bug dan bukan soal ambang (lebar, drift, kompresi) -- XAU H1/H4 secara STR
 1. Terima: XAU hanya dianalisis di M5/M15 (M15 normal: 174 range). Tidak ada perubahan.
 2. Kalender-sadar: celah yang cocok dengan jeda sesi terjadwal (mis. 1 jam harian, akhir pekan) tidak dihitung sebagai celah. Perlu definisi sesi per instrumen + uji paritas ulang + versi parameter baru.
 3. Kurangi baseline untuk TF tinggi (mis. `baseBars` lebih kecil di H1/H4). Mengubah parameter penelitian; hanya boleh lewat keputusan terpisah dan pra-registrasi, bukan dari hasil ini.
+
+## Keterbatasan yang berlaku saat ini
+Konfigurasi `amd-p2` belum dapat mendeteksi range XAUUSD H1/H4 (kekurangan candle berurutan akibat gap sesi). XAUUSD hanya efektif di M5/M15 sampai ada riset session-aware yang disetujui. Hasil 0 range pada XAU H1/H4 BUKAN bukti tidak ada akumulasi.
