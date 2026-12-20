@@ -129,13 +129,36 @@ void main() {
           _emit('hp${w.round()}_on_f${fs.round()}', on);
         }
       }
-      // crosshair aktif: ON vs OFF pada candle tengah
+      // crosshair aktif: cari jendela dengan kotak Accumulation AKTIF yang terlihat; crosshair di tengah kotak
+      AmdView? vA;
+      List<Candle>? dA;
+      String? kA;
+      var best = -1;
+      for (final key in ['BTCUSD_M15', 'BTCUSD_M5', 'XAUUSD_M5', 'BTCUSD_H1']) {
+        final all = _load(key);
+        for (var e = 1500; e <= all.length; e += 120) {
+          final dd = all.sublist(0, e);
+          final vv = buildAmdView(dd, _tf(key));
+          final r = vv?.acc.active;
+          if (vv == null || r == null) continue;
+          final w = vv.n - (r.startIdx + vv.off);
+          if (w >= 25 && w <= 100 && w > best) {
+            best = w;
+            vA = vv;
+            dA = dd;
+            kA = key;
+          }
+        }
+      }
       final size = const Size(344, 400);
-      final cr = 100;
-      final offC = await _png(d, null, size, 120, cross: cr);
-      final onC = await _png(d, amdOverlayOf(v, d, tf, history: false, cross: cr, fontFamily: 'RobotoTest', fontFallback: const ['SymTest']), size, 120, cross: cr);
+      final r = vA!.acc.active!;
+      final cr = vA.n - 1 - ((vA.n - 1 - (r.startIdx + vA.off)) / 2).round();
+      final offC = await _png(dA!, null, size, 120, cross: cr);
+      final onC = await _png(dA, amdOverlayOf(vA, dA, _tf(kA!), history: false, cross: cr, fontFamily: 'RobotoTest', fontFallback: const ['SymTest']), size, 120, cross: cr);
+      final onN = await _png(dA, amdOverlayOf(vA, dA, _tf(kA), history: false, fontFamily: 'RobotoTest', fontFallback: const ['SymTest']), size, 120, cross: cr);
       _emit('cross_off', offC);
       _emit('cross_on', onC);
+      _emit('cross_on_tanpa_potong', onN);
       // ignore: avoid_print
       print('SHOTINFO seri=$kH item=${_items(v, 120, true)} n=${d.length}');
     });
