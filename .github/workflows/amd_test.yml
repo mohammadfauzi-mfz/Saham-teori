@@ -30,9 +30,26 @@ jobs:
           rm -rf tmp_app
           flutter pub get
       - name: flutter analyze (lib/amd dan test AMD; error = gagal)
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/amd test/amd_acc_test.dart
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings lib/amd test/amd_acc_test.dart test/amd_parity_test.dart
       - name: Uji AMD Accumulation
         run: flutter test --reporter expanded test/amd_acc_test.dart
+      - name: Checksum dataset beku (sha256 isi CSV vs manifest)
+        run: |
+          python3 - <<'PY'
+          import gzip, hashlib, json
+          m = json.load(open('test/amd_parity_data/manifest.json'))
+          bad = 0
+          for k, v in m['series'].items():
+              h = hashlib.sha256(gzip.open(f'test/amd_parity_data/{k}.csv.gz').read()).hexdigest()
+              ok = h == v['sha256']
+              bad += (not ok)
+              print(k, v['n'], h, 'OK' if ok else 'BEDA')
+          print('params', m['params'])
+          raise SystemExit(bad)
+          PY
+      - name: Uji paritas Dart vs Python (data Deriv beku)
+        if: ${{ !cancelled() }}
+        run: flutter test --reporter expanded test/amd_parity_test.dart
       - name: Suite lengkap (regresi; baseline sebelum perubahan = 629)
         if: ${{ !cancelled() }}
         run: flutter test --reporter expanded

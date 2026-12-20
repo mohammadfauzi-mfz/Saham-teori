@@ -1,0 +1,77 @@
+{
+ "params": "version=amd-p2;minBars=20;widthAtrMin=1.5;widthAtrMax=6.0;touchTolAtr=0.15;minTouches=2;minTouchGap=3;closeBufAtr=0.25;compression=1.0;baseBars=50;edgeStabilityAtr=0.5;eqBonusAtr=0.5;sweepSlowMax=3;driftMax=0.5;minMidCross=2;maxBars=200;developMaxBars=40",
+ "series": {
+  "XAUUSD_M5": {
+   "tf": "5m",
+   "n": 70037,
+   "firstT": 1765781700,
+   "lastT": 1797501300,
+   "fnv1a64": "451c7dafd4a0fe68",
+   "sha256": "a2e128d9cc8995c79aa6ce15a78acacbb0cb78af0ffc7dec83d42972b9bc67af",
+   "ranges": 902
+  },
+  "XAUUSD_M15": {
+   "tf": "15m",
+   "n": 23341,
+   "firstT": 1765782000,
+   "lastT": 1797499800,
+   "fnv1a64": "52bfb8230ffdf328",
+   "sha256": "53f64066e3f56d5cf7e04fb82ebde2ab0479b8002f1ab90f0bc55de35768e4d2",
+   "ranges": 174
+  },
+  "XAUUSD_H1": {
+   "tf": "1h",
+   "n": 5830,
+   "firstT": 1765782000,
+   "lastT": 1797494400,
+   "fnv1a64": "debd7611ff92ee1f",
+   "sha256": "a9397dc2321975e32dd1ad950d74756ac81c1baf1c5abcfb8d84c2805052700a",
+   "ranges": 0
+  },
+  "XAUUSD_H4": {
+   "tf": "4h",
+   "n": 1290,
+   "firstT": 1765785600,
+   "lastT": 1797480000,
+   "fnv1a64": "2884008803b386ca",
+   "sha256": "b800ca395624e9a9d20887f892e67f3509d58aded7230f7b14d7762af5ccaee9",
+   "ranges": 0
+  },
+  "BTCUSD_M5": {
+   "tf": "5m",
+   "n": 105069,
+   "firstT": 1765965600,
+   "lastT": 1797501000,
+   "fnv1a64": "0c3a3906b90ad050",
+   "sha256": "0939f16262de329b14a06dccd75426531fd475e17fdc7dbfe27a954352c43f83",
+   "ranges": 1583
+  },
+  "BTCUSD_M15": {
+   "tf": "15m",
+   "n": 35010,
+   "firstT": 1765965600,
+   "lastT": 1797499800,
+   "fnv1a64": "22f069e9d45f64a8",
+   "sha256": "a0008a9f619b51ff38b429c4bda8cab8441878ab1d41ed2ed22864d59070b145",
+   "ranges": 519
+  },
+  "BTCUSD_H1": {
+   "tf": "1h",
+   "n": 8742,
+   "firstT": 1765965600,
+   "lastT": 1797494400,
+   "fnv1a64": "893563965c239f7e",
+   "sha256": "b36604a3d22e21489a0477382f84c3aae2d79ad3ff007967f58faa501fd275f2",
+   "ranges": 126
+  },
+  "BTCUSD_H4": {
+   "tf": "4h",
+   "n": 2174,
+   "firstT": 1765972800,
+   "lastT": 1797480000,
+   "fnv1a64": "d35af2a9aacd97c5",
+   "sha256": "4b68a3acfd8ed57d7b9c1ac143214e695dc1e70af3d0a8e370e76cc5bf399b22",
+   "ranges": 25
+  }
+ }
+}
