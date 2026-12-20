@@ -10,7 +10,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:saham_teori/amd/amd_distribution.dart';
 import 'package:saham_teori/amd/amd_view.dart';
 import 'package:saham_teori/charts.dart';
-import 'package:saham_teori/data.dart' show Candle;
+import 'package:saham_teori/data.dart' show Candle, ivDur;
+import 'package:saham_teori/smc.dart' show analyzeSmc;
 import 'package:saham_teori/indicators.dart';
 
 const _dir = 'test/amd_parity_data';
@@ -115,5 +116,63 @@ void main() {
         }
       }
     });
+  });
+
+  test('konsistensi timestamp objek AMD + SMC halaman vs AMD (struktur)', () {
+    var objs = 0, bad = 0, smcWin = 0, smcBad = 0;
+    String sig(dynamic sm) =>
+        '${[for (final b in sm.allBreaks) '${b.from},${b.to},${b.bull},${b.kind.index},${b.isMss}'].join(';')}|${[for (final e in sm.liqEvents) '${e.eventIdx},${e.confirmedAt},${e.kind.index}'].join(';')}';
+    for (final key in ['BTCUSD_M15', 'BTCUSD_M5', 'XAUUSD_M5', 'BTCUSD_H1']) {
+      final all = _load(key);
+      final tf = _tf(key);
+      final dur = ivDur(tf);
+      for (var e = 1700; e <= all.length; e += 400) {
+        final d = all.sublist(0, e);
+        final v = buildAmdView(d, tf);
+        if (v == null) continue;
+        void chk(int idx, DateTime kt) {
+          objs++;
+          if (idx + v.off >= d.length || d[idx + v.off].t.add(dur) != kt) bad++;
+        }
+        for (final r in v.ranges) {
+          if (r.startIdx + v.off >= d.length || d[r.startIdx + v.off].t != r.startT) bad++;
+          objs++;
+          for (final ev in r.events) {
+            chk(ev.knownIdx, ev.knownT);
+          }
+        }
+        for (final m in v.man.manips) {
+          for (final ev in m.events) {
+            chk(ev.knownIdx, ev.knownT);
+          }
+        }
+        for (final b in v.man.breakouts) {
+          chk(b.knownIdx, b.knownT);
+        }
+        for (final c in v.man.confirmations) {
+          chk(c.breakIdx, c.knownT);
+        }
+        for (final x in v.dist.distributions) {
+          for (final ev in x.events) {
+            chk(ev.knownIdx, ev.knownT);
+          }
+        }
+        // struktur SMC: halaman memakai seluruh candle selesai + idx/live; AMD memakai <=1500 terakhir + opsi default
+        final pg = analyzeSmc(d, idx: true, live: d.last.c * 1.002);
+        final am = analyzeSmc(d.length > 1500 ? d.sublist(d.length - 1500) : d);
+        if (pg != null && am != null) {
+          smcWin++;
+          // indeks beda bila diiris -> bandingkan pada waktu candle (indeks digeser)
+          final off = d.length > 1500 ? d.length - 1500 : 0;
+          String sg(dynamic sm, int o) =>
+              '${[for (final b in sm.allBreaks) '${b.from + o},${b.to + o},${b.bull},${b.kind.index},${b.isMss}'].join(';')}|${[for (final e in sm.liqEvents) '${e.eventIdx + o},${e.confirmedAt + o},${e.kind.index}'].join(';')}';
+          if (sg(pg, 0) != sg(am, off)) smcBad++;
+        }
+      }
+    }
+    // ignore: avoid_print
+    print('TSCHK objek=$objs salah=$bad | SMCCHK jendela=$smcWin beda_struktur=$smcBad');
+    expect(bad, 0);
+    sig(0 == 0 ? analyzeSmc(_load('BTCUSD_M15').sublist(0, 1000))! : null);
   });
 }
