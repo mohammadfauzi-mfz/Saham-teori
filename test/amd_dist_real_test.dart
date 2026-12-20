@@ -6,7 +6,7 @@ import 'package:saham_teori/amd/amd_accumulation.dart';
 import 'package:saham_teori/amd/amd_distribution.dart';
 import 'package:saham_teori/amd/amd_manipulation.dart';
 import 'package:saham_teori/data.dart' show Candle;
-import 'package:saham_teori/smc.dart' show SmcParams, analyzeSmc;
+import 'package:saham_teori/smc.dart' show SmcBreak, SmcParams, analyzeSmc;
 
 // SMC NYATA pada data Deriv beku (test/amd_parity_data). Deskriptif + invarian; BUKAN backtest.
 // (A) prefix ketat pada 3.500 candle pertama; (B) pindai seluruh data dengan jendela bergulir (SMC dihitung pada d[w0..asOf]).
@@ -28,7 +28,7 @@ List<Candle> _load(String key, [int? n]) {
 String _tfOf(String key) => key.endsWith('M5') ? '5m' : (key.endsWith('M15') ? '15m' : (key.endsWith('H1') ? '1h' : '4h'));
 
 class _Step {
-  List<dynamic> brk = const [];
+  List<SmcBreak> brk = const [];
   final AmdAccResult acc;
   final AmdManipResult man;
   final AmdDistResult dist;
