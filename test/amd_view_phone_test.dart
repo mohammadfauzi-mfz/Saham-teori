@@ -1,11 +1,13 @@
 // DIAGNOSTIK Tahap 4 (pemeriksaan visual, ukuran HP). Tidak mengubah kode aplikasi. Mencetak PNG base64 + statistik kepadatan.
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:saham_teori/amd/amd_distribution.dart';
 import 'package:saham_teori/amd/amd_view.dart';
 import 'package:saham_teori/charts.dart';
 import 'package:saham_teori/data.dart' show Candle;
@@ -40,7 +42,7 @@ int _items(AmdView v, int cnt, bool hist) {
     if (m.eventIdx + v.off >= lo) k++;
   }
   for (final x in v.dist.distributions) {
-    if (!hist && x.status.code == 'INVALIDATED') continue;
+    if (!hist && x.status == AmdDistStatus.invalidated) continue;
     if (x.startIdx + v.off >= lo) k++;
   }
   return k;
