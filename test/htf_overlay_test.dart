@@ -464,7 +464,7 @@ void main() {
     final paintImports = RegExp(r"^import '([^']+)'", multiLine: true).allMatches(src('htf_trend_paint.dart')).map((m) => m.group(1)!).toList();
     expect(paintImports, ['dart:math', 'package:flutter/material.dart', 'data.dart', 'htf_bias.dart', 'htf_trend.dart']);
     final page = src('analysis_page.dart');
-    expect(page.contains('overlay: _tlOverlay(),'), true);
+    expect(page.contains('overlay: composeOverlays(_tlOverlay(), amdOverlayOf('), true, reason: 'overlay HTF tetap ada; AMD (OFF=null) hanya digabung lewat composeOverlays');
     final helper = page.substring(page.indexOf('// HTF Trend Line (alat bantu visual'), page.indexOf('PriceOverlay? _tlOverlay()'));
     expect(helper.contains('Timer'), false, reason: 'tanpa timer tambahan');
     expect(helper.contains('lifecycleState'), true, reason: 'lewati saat background');
