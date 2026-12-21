@@ -117,7 +117,7 @@ void main() {
     expect(page, contains('onPanUpdate: navFree'));
     expect(page, contains('onHorizontalDragUpdate: navFree'));
     expect(page, contains('physics: pinching ? const NeverScrollableScrollPhysics() : null'));
-    expect(page, contains('onLongPressStart: (d) => _crossAtX(d.localPosition.dx)'));
+    expect(page, contains('onLongPressStart: (d) => _crossAtX(d.localPosition.dx, d.localPosition.dy)')); // Price Scale: crosshair kini juga membawa y
     expect(page, contains('height: chartH,'), reason: 'tinggi grafik tidak diubah');
     // kontrol navigasi tetap tersedia lewat toolbar
     expect(page, contains("tooltip: 'Ke candle terbaru'"));
