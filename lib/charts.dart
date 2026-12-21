@@ -8,6 +8,7 @@ import 'theories.dart';
 import 'keylevel.dart';
 import 'confluence.dart' show ShadowView;
 import 'confviz.dart';
+import 'price_axis.dart';
 
 void _txt(Canvas c, String s, Offset o) {
   final tp = TextPainter(
@@ -126,6 +127,10 @@ class PricePainter extends CustomPainter {
   final bool maFast; // true: hanya MA5 & MA20 (mode Klasik)
   final List<double> sr;
   final int? cross;
+  /// Harga crosshair bebas (garis horizontal pada y(crossPrice)); null = perilaku lama (harga close candle).
+  final double? crossPrice;
+  /// Bila diisi, painter mencatat rentang y() dan level yang tergambar (untuk skala harga/snap).
+  final PriceView? view;
   final String zoneLabel;
   final Smc? smc;
   final bool oSMC, oFib, oMoon;
@@ -160,6 +165,8 @@ class PricePainter extends CustomPainter {
       this.vZoom = 1.0,
       this.vPan = 0.0,
       this.overlay,
+      this.crossPrice,
+      this.view,
       this.cross});
 
   @override
@@ -196,6 +203,13 @@ class PricePainter extends CustomPainter {
       mn = cc - hh;
       mx = cc + hh;
     }
+    final pv = view;
+    if (pv != null) {
+      pv.mn = mn;
+      pv.mx = mx;
+      pv.h = size.height;
+      pv.levels.clear();
+    }
     _placed.clear();
     _zoneRects.clear();
     final cw = size.width / cnt;
@@ -206,9 +220,11 @@ class PricePainter extends CustomPainter {
       final v = mn + (mx - mn) * k / 4;
       final yy = y(v);
       canvas.drawLine(Offset(0, yy), Offset(size.width, yy), grid);
-      _txtP(canvas, f0(v), Offset(2, yy - 12));
+      if (pv == null) _txtP(canvas, f0(v), Offset(2, yy - 12)); // dengan skala kanan (view != null) label kiri tidak dipakai
     }
     if (reco != null) {
+      pv?.levels.add(PriceLevel('Zona', reco!.buyLow, reco!.buyHigh));
+      pv?.levels.add(PriceLevel('Stop', reco!.stop));
       canvas.drawRect(Rect.fromLTRB(0, y(reco!.buyHigh), size.width, y(reco!.buyLow)),
           Paint()..color = Colors.greenAccent.withOpacity(0.15));
       canvas.drawLine(
@@ -228,6 +244,7 @@ class PricePainter extends CustomPainter {
             Paint()
               ..color = col.withOpacity(0.35)
               ..strokeWidth = 1);
+        pv?.levels.add(PriceLevel(v > last ? 'R' : 'S', v));
         _txtP(canvas, v > last ? 'R ${f0(v)}' : 'S ${f0(v)}', Offset(size.width - 62, y(v) - 11));
       }
     }
@@ -284,6 +301,9 @@ class PricePainter extends CustomPainter {
               ? (z.bull ? const Color(0xFFB388FF) : const Color(0xFFE040FB))
               : (z.bull ? const Color(0xFF40C4FF) : const Color(0xFFFFAB40));
       final shown = zs.take(6).toList(); // pilihan zona tidak berubah
+      for (final z in shown) {
+        pv?.levels.add(PriceLevel('${zoneName(z.kind, z.bull)}${z.kind == 'FVG' ? '' : (z.bull ? '+' : '−')}', z.lo, z.hi));
+      }
       double top(SmcZone z) => y(z.hi);
       double bot(SmcZone z) {
         final h = y(z.lo) - y(z.hi);
@@ -332,6 +352,7 @@ class PricePainter extends CustomPainter {
         if (b.to < st || b.from >= end) continue;
         final yy = y(b.p);
         if (yy < 0 || yy > size.height) continue;
+        pv?.levels.add(PriceLevel(b.label, b.p));
         final x0 = b.from < st ? 0.0 : x(b.from);
         final x1 = b.to >= end ? size.width : x(b.to);
         _dash(canvas, Offset(x0, yy), Offset(x1, yy), b.bull ? Colors.greenAccent : Colors.redAccent);
@@ -341,12 +362,14 @@ class PricePainter extends CustomPainter {
         final yy = y(q.p);
         if (yy < 0 || yy > size.height) continue;
         final x0 = q.i < st ? 0.0 : x(q.i);
+        pv?.levels.add(PriceLevel(q.high ? 'EQH' : 'EQL', q.p));
         _dash(canvas, Offset(x0, yy), Offset(size.width, yy), Colors.amber);
         _txtP(canvas, q.high ? 'EQH' : 'EQL', Offset(size.width - 28, yy - 12));
       }
       for (final lv in sm.lvls) {
         if (lv.p < mn || lv.p > mx) continue;
         final yy = y(lv.p);
+        pv?.levels.add(PriceLevel(lv.tag, lv.p));
         final x0 = lv.from < st ? 0.0 : x(lv.from);
         _dash(canvas, Offset(x0, yy), Offset(size.width, yy), lv.tag.startsWith('As') ? Colors.lightBlueAccent : Colors.orangeAccent);
         _txtP(canvas, '${lv.tag}${lv.swept ? '✓' : ''}', Offset(size.width - 34, yy - 12));
@@ -354,6 +377,7 @@ class PricePainter extends CustomPainter {
       if (sm.eq != null) {
         final yy = y(sm.eq!);
         if (yy >= 0 && yy <= size.height) {
+          pv?.levels.add(PriceLevel('EQ', sm.eq!));
           _dash(canvas, Offset(0, yy), Offset(size.width, yy), Colors.white54);
           _txtP(canvas, 'EQ', Offset(size.width - 16, yy - 12));
         }
@@ -367,6 +391,7 @@ class PricePainter extends CustomPainter {
         ]) {
           final yy = y(e[0] as double);
           if (yy < 0 || yy > size.height) continue;
+          pv?.levels.add(PriceLevel((e[1] as String).replaceAll(' SMC', ''), e[0] as double));
           _dash(canvas, Offset(size.width * 0.55, yy), Offset(size.width, yy), e[2] as Color);
           _txtP(canvas, e[1] as String, Offset(size.width * 0.55, yy - 12));
         }
@@ -399,14 +424,25 @@ class PricePainter extends CustomPainter {
       _txt(canvas, fd(d[idx].t), Offset(math.max(0, x(idx) - 20), size.height - 12));
     }
     final cr = cross;
-    if (cr != null && cr >= lo && cr < hi) {
-      final p = Paint()
-        ..color = Colors.white54
-        ..strokeWidth = 1;
+    final cpr = crossPrice;
+    if (cr != null && cr >= lo && cr < hi && cpr == null) {
+      final p = Paint()..color = Colors.white54..strokeWidth = 1;
       canvas.drawLine(Offset(x(cr), 0), Offset(x(cr), size.height), p);
       canvas.drawLine(Offset(0, y(d[cr].c)), Offset(size.width, y(d[cr].c)), p);
     }
     if (overlay != null) overlay!(canvas, size, x, y, st, end);
+    // crosshair bebas: digambar SETELAH overlay agar tetap terlihat; garis horizontal tepat di y(crossPrice) (y() yang sama dengan semua objek)
+    if (cr != null && cr >= lo && cr < hi && cpr != null) {
+      final p = Paint()..color = Colors.white54..strokeWidth = 1;
+      final yy = y(cpr);
+      canvas.drawLine(Offset(x(cr), 0), Offset(x(cr), size.height), p);
+      canvas.drawLine(Offset(0, yy), Offset(size.width, yy), p);
+      final tp = TextPainter(text: TextSpan(text: f0(cpr), style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700)), textDirection: TextDirection.ltr)..layout();
+      final tx = (x(cr) + 6 + tp.width > size.width) ? x(cr) - 6 - tp.width : x(cr) + 6;
+      final ty = (yy - tp.height - 3 < 0) ? yy + 3 : yy - tp.height - 3;
+      canvas.drawRect(Rect.fromLTWH(tx - 2, ty - 1, tp.width + 4, tp.height + 2), Paint()..color = const Color(0xCC0B1220));
+      tp.paint(canvas, Offset(tx, ty));
+    }
   }
 
   /// Lapisan observasi Confluence (BUKAN sinyal). Hanya menggambar rencana ter-cache; label di sisi kiri agar tidak menabrak label SMC di kanan.
