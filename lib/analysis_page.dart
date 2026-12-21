@@ -22,6 +22,7 @@ import 'package:flutter_overlay_window/flutter_overlay_window.dart';
 import 'backtest.dart';
 import 'boomcrash.dart';
 import 'amd/amd_view.dart';
+import 'price_axis.dart';
 import 'charts.dart';
 import 'astro.dart';
 import 'zonealert.dart';
@@ -76,6 +77,10 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   int count = 120;
   double off = 0;
   int? cross;
+  double? crossPrice; // harga crosshair bebas (null = harga close candle)
+  String? crossTag; // level yang ditempel (mode Snap)
+  bool crossSnap = false; // Snap ke level: opsional, default mati
+  final PriceView _pv = PriceView(); // rentang y() + level dari PricePainter terakhir
   double chartW = 300;
   final Map<int, Offset> _ptrs = {};
   double _pinchDist = 0;
@@ -670,6 +675,8 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         count = math.min(120, d.length);
         off = -(count * 0.15);
         cross = null;
+        crossPrice = null;
+        crossTag = null;
         vZoom = 1.0; // skala harga kembali otomatis untuk instrumen/timeframe baru
         vPan = 0.0;
         inWatch = w.contains(code);
@@ -2323,9 +2330,32 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     }
   }
 
-  void _crossAtX(double dx) {
+  void _crossAtX(double dx, [double? dy]) {
     final k = ChartViewport.crossIndex(dx, chartW, count, off, data.length);
+    if (dy != null) return _crossAt(k, dy);
     if (k != cross) setState(() => cross = k);
+  }
+
+  /// Crosshair bebas: y layar -> harga lewat kebalikan persis y() (rentang dari PricePainter terakhir); Snap menempel ke level tergambar.
+  void _crossAt(int k, double dy) {
+    if (!_pv.ok) {
+      setState(() => cross = k);
+      return;
+    }
+    var p = priceAtY(dy.clamp(0.0, _pv.h).toDouble(), _pv.h, _pv.mn, _pv.mx);
+    String? tag;
+    if (crossSnap) {
+      final h = snapToLevel(_pv.levels, dy, _pv.h, _pv.mn, _pv.mx);
+      if (h != null) {
+        p = h.price;
+        tag = h.level.tag;
+      }
+    }
+    setState(() {
+      cross = k;
+      crossPrice = p;
+      crossTag = tag;
+    });
   }
 
   void _goLatest() => setState(() => off = _clampOff(ChartViewport.defaultOff(count)));
@@ -2336,6 +2366,8 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         vZoom = 1.0;
         vPan = 0.0;
         cross = null;
+        crossPrice = null;
+        crossTag = null;
       });
 
   /// Status viewport pada toolbar: AUTO (mengikuti candle terbaru, skala otomatis) atau BEBAS; ketuk = ke candle terbaru.
@@ -2361,7 +2393,8 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     final r = _range(n);
     final idx = (cross ?? (r[1] - 1)).clamp(0, n - 1).toInt();
     final c = data[idx];
-    final info =
+    final cpv = (cross != null) ? crossPrice : null;
+    final info = '${cpv != null ? 'Harga ${f0(cpv)}${crossTag != null ? ' ($crossTag)' : ''}  ' : ''}'
         '${fd(c.t)}  O ${f0(c.o)}  H ${f0(c.h)}  L ${f0(c.l)}  C ${f0(c.c)}${fx ? '' : '  Vol ${rp(c.v)}'}';
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Row(children: [
@@ -2387,12 +2420,12 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
             onPressed: () => zoom(0.7),
             icon: const Icon(Icons.zoom_in)),
       ]),
-      Text('Geser kiri/kanan • cubit 2 jari untuk zoom • ketuk atau tahan candle untuk crosshair • seret sisi kanan untuk skala harga${oMA ? ' • ${[for (final e in const {5: 'MA5 cyan', 10: 'MA10 pink', 20: 'MA20 kuning', 50: 'MA50 biru', 200: 'MA200 oranye'}.entries) if (maSel.contains(e.key)) e.value].join(', ')}' : ''}',
+      Text('Geser kiri/kanan • cubit 2 jari untuk zoom • ketuk atau tahan grafik untuk crosshair (harga terbaca di skala kanan; Snap level opsional) • seret skala harga di kanan untuk zoom vertikal${oMA ? ' • ${[for (final e in const {5: 'MA5 cyan', 10: 'MA10 pink', 20: 'MA20 kuning', 50: 'MA50 biru', 200: 'MA200 oranye'}.entries) if (maSel.contains(e.key)) e.value].join(', ')}' : ''}',
           style: TextStyle(fontSize: 10, color: Colors.white38)),
       if (_confShadow() != null) _confPanel(_confShadow()!),
       if (_amdView() != null) AmdPanel(view: _amdView()!, history: amdHist, onHistory: (v) => setState(() => amdHist = v)),
       LayoutBuilder(builder: (ctx, cons) {
-        chartW = cons.maxWidth;
+        chartW = math.max(50.0, cons.maxWidth - kPriceGutter);
         return Listener(
           onPointerDown: _ptrDown,
           onPointerMove: _ptrMove,
@@ -2416,19 +2449,31 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   });
                 }
               : null,
-          onLongPressStart: (d) => _crossAtX(d.localPosition.dx),
-          onLongPressMoveUpdate: (d) => _crossAtX(d.localPosition.dx),
+          onLongPressStart: (d) => _crossAtX(d.localPosition.dx, d.localPosition.dy),
+          onLongPressMoveUpdate: (d) => _crossAtX(d.localPosition.dx, d.localPosition.dy),
           onTapUp: (d) {
             final rr = _range(n);
             final cw = chartW / count;
             final k = (rr[0] + (d.localPosition.dx / cw).floor()).clamp(0, n - 1).toInt();
-            setState(() => cross = cross == k ? null : k);
+            if (cross == k) {
+              setState(() {
+                cross = null;
+                crossPrice = null;
+                crossTag = null;
+              });
+            } else {
+              _crossAt(k, d.localPosition.dy);
+            }
           },
-          child: SizedBox(
+          child: Padding(
+            padding: const EdgeInsets.only(right: kPriceGutter),
+            child: SizedBox(
             height: chartH,
             child: CustomPaint(
               size: Size.infinite,
               painter: PricePainter(
+                  view: _pv,
+                  crossPrice: crossPrice,
                   d: data,
                   ind: i,
                   count: count,
@@ -2455,13 +2500,14 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
             ),
           ),
           ),
-          Positioned.fill(child: IgnorePointer(child: CustomPaint(painter: CrossTagPainter(data, count, off, cross)))),
+          ),
+          Positioned(left: 0, right: kPriceGutter, top: 0, bottom: 0, child: IgnorePointer(child: CustomPaint(painter: CrossTagPainter(data, count, off, cross)))),
           // skala harga: seret naik/turun di sisi kanan untuk memperbesar/memperkecil; ketuk dua kali untuk otomatis
           Positioned(
               right: 0,
               top: 0,
               bottom: 0,
-              width: 44,
+              width: kPriceGutter,
               child: GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   onVerticalDragUpdate: (d) {
@@ -2472,7 +2518,13 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                         vZoom = 1.0;
                         vPan = 0.0;
                       }),
-                  child: const Align(alignment: Alignment.centerRight, child: Icon(Icons.unfold_more, size: 14, color: Colors.white24)))),
+                  child: Stack(children: [
+                    Positioned.fill(
+                        child: IgnorePointer(
+                            child: CustomPaint(
+                                painter: _ScaleProxy(_pv, data.isEmpty ? null : data.last.c, data.isNotEmpty && data.last.c >= data.last.o,
+                                    (cross != null && _pv.ok) ? (crossPrice ?? (cross! < data.length ? data[cross!].c : null)) : null))))
+                  ]))),
         ]),
         );
       }),
@@ -2928,7 +2980,12 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                     oSR = !v;
                   }),
                     fc('Navigasi bebas', navFree, (v) => navFree = v),
-                    fc('Crosshair', cross != null, (v) => cross = (v && data.isNotEmpty) ? data.length - 1 : null),
+                    fc('Crosshair', cross != null, (v) {
+                      cross = (v && data.isNotEmpty) ? data.length - 1 : null;
+                      crossPrice = null;
+                      crossTag = null;
+                    }),
+                    fc('Snap level', crossSnap, (v) => crossSnap = v),
                     ActionChip(
                         label: const Text('Terbaru', style: TextStyle(fontSize: 12)),
                         tooltip: 'Ke candle terbaru',
@@ -3076,4 +3133,22 @@ class _PluginOverlayApi implements OverlayApi {
 
   @override
   Stream<dynamic> get messages => overlayBus.stream; // bukan overlayListener langsung: single-subscription
+}
+
+/// Pembungkus tipis: skala harga kanan membaca mn/mx dari PricePainter terakhir (sama persis dengan y()).
+class _ScaleProxy extends CustomPainter {
+  final PriceView v;
+  final double? last;
+  final bool up;
+  final double? crossPrice;
+  _ScaleProxy(this.v, this.last, this.up, this.crossPrice);
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (!v.ok) return;
+    PriceScalePainter(mn: v.mn, mx: v.mx, last: last, lastUp: up, crossY: crossPrice == null ? null : yAtPrice(crossPrice!, v.h, v.mn, v.mx), crossPrice: crossPrice)
+        .paint(canvas, Size(size.width, v.h));
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter o) => true;
 }
