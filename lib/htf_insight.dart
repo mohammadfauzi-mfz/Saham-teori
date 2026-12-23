@@ -47,7 +47,9 @@ HtfInsight buildInsight(HtfFeed feed, List<String> tfs, List<TrendLine> displaye
 /// Panel kecil di bawah toolbar. Teks ringkas; definisi lengkap ada di dialog Info pada toolbar.
 class HtfInfoStrip extends StatelessWidget {
   final HtfInsight insight;
-  const HtfInfoStrip({super.key, required this.insight});
+  /// Keterangan ATR(14) timeframe grafik yang tampil (hanya tampilan; null = tidak ditampilkan).
+  final String? atrNote;
+  const HtfInfoStrip({super.key, required this.insight, this.atrNote});
 
   Color _c(BiasState s) {
     switch (s) {
@@ -73,6 +75,7 @@ class HtfInfoStrip extends StatelessWidget {
     }
     spans.add(const TextSpan(text: '   info visual, bukan sinyal', style: TextStyle(color: Colors.white24, fontSize: 9)));
     final rows = <Widget>[Text.rich(TextSpan(children: spans), key: const ValueKey('htfBias'), style: small)];
+    if (atrNote != null) rows.add(Text(atrNote!, key: const ValueKey('htfAtr'), style: small));
     if (insight.events.isNotEmpty) {
       rows.add(Text(
         [for (final e in insight.events) '${e.text}${insight.hidden.contains(e.line.id) ? ' (garis disembunyikan)' : ''}'].join('\n'),
