@@ -348,7 +348,16 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
 
   bool get _resumed {
     final st = WidgetsBinding.instance.lifecycleState;
-    return st == null || st == AppLifecycleState.resumed; // null = belum ada status platform (awal proses): anggap foreground
+    // inactive = masih tampil tetapi tanpa fokus (mis. split layar saat MT5 dioperasikan): timer tetap jalan; berhenti hanya pada hidden/paused (background/layar mati)
+    return st == null || st == AppLifecycleState.resumed || st == AppLifecycleState.inactive; // null = belum ada status platform (awal proses): anggap foreground
+  }
+
+  /// Peringatan tampilan: data tertinggal melebihi batas (max(30, 3×interval+10) detik) saat auto-update aktif.
+  String _staleNote() {
+    final lu = lastUp;
+    if (!autoOn || !fx || lu == null) return '';
+    final lim = math.max(30, 3 * autoSec + 10);
+    return DateTime.now().difference(lu).inSeconds > lim ? ' • data tertinggal' : '';
   }
 
   bool get _wantTimer => keepRefreshTimer(autoOn: autoOn, fx: fx, resumed: _resumed, mirrorOn: _cmc.mirrorOn);
@@ -2733,8 +2742,8 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-                autoErr ?? 'Update terakhir ${lastUp == null ? '-' : hms(lastUp!)}${autoOn ? ' • otomatis tiap $autoSec dtk' : ''}',
-                style: TextStyle(fontSize: 11, color: autoErr != null ? kDown : kMuted))),
+                autoErr ?? 'Update terakhir ${lastUp == null ? '-' : hms(lastUp!)}${autoOn ? ' • otomatis tiap $autoSec dtk' : ''}${_staleNote()}',
+                style: TextStyle(fontSize: 11, color: autoErr != null ? kDown : (_staleNote().isNotEmpty ? Colors.amberAccent : kMuted)))),
     ]);
   }
 
