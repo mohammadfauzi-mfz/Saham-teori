@@ -5,6 +5,7 @@ import 'htf_confluence.dart';
 import 'htf_feed.dart';
 import 'htf_trend.dart';
 import 'smc.dart';
+import 'theories.dart' show priceDec;
 
 /// Ringkasan Tahap 4 untuk ditampilkan (bias per TF, tahapan breakout/retest/false break, konfluensi). Murni informasi:
 /// tidak masuk skor/rekomendasi/entry/SL/TP.
@@ -47,7 +48,9 @@ HtfInsight buildInsight(HtfFeed feed, List<String> tfs, List<TrendLine> displaye
 /// Panel kecil di bawah toolbar. Teks ringkas; definisi lengkap ada di dialog Info pada toolbar.
 class HtfInfoStrip extends StatelessWidget {
   final HtfInsight insight;
-  const HtfInfoStrip({super.key, required this.insight});
+  /// Keterangan ATR(14) timeframe grafik yang tampil (hanya tampilan; null = tidak ditampilkan).
+  final String? atrNote;
+  const HtfInfoStrip({super.key, required this.insight, this.atrNote});
 
   Color _c(BiasState s) {
     switch (s) {
@@ -73,6 +76,7 @@ class HtfInfoStrip extends StatelessWidget {
     }
     spans.add(const TextSpan(text: '   info visual, bukan sinyal', style: TextStyle(color: Colors.white24, fontSize: 9)));
     final rows = <Widget>[Text.rich(TextSpan(children: spans), key: const ValueKey('htfBias'), style: small)];
+    if (atrNote != null) rows.add(Text(atrNote!, key: const ValueKey('htfAtr'), style: small));
     if (insight.events.isNotEmpty) {
       rows.add(Text(
         [for (final e in insight.events) '${e.text}${insight.hidden.contains(e.line.id) ? ' (garis disembunyikan)' : ''}'].join('\n'),
@@ -95,4 +99,20 @@ class HtfInfoStrip extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: rows),
     );
   }
+}
+
+/// Keterangan ATR(14) (Wilder, sama dengan Indicators.atr) untuk timeframe grafik yang tampil, beserta 0,5×/1×/1,5× sebagai patokan jarak.
+/// Murni tampilan: hanya MEMBACA nilai ATR terakhir yang sudah dihitung; tidak mengubah analisis. Satuan = selisih harga (bukan point MT5).
+String? atrNoteOf(List<double>? atr, String tf) {
+  if (atr == null) return null;
+  double? v;
+  for (var k = atr.length - 1; k >= 0; k--) {
+    if (!atr[k].isNaN) {
+      v = atr[k];
+      break;
+    }
+  }
+  if (v == null || !(v > 0)) return null;
+  String f(double x) => x.toStringAsFixed(priceDec);
+  return 'ATR(14) $tf  ${f(v)}   0,5× ${f(v * 0.5)}  |  1× ${f(v)}  |  1,5× ${f(v * 1.5)}';
 }

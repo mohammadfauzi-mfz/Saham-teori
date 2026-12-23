@@ -3061,7 +3061,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                     fc('AMD (obs.)', oAmd, (v) => oAmd = v),
                   ]),
                 ]),
-                if (_htfView() != null) HtfInfoStrip(insight: _htfView()!.insight),
+                if (_htfView() != null) HtfInfoStrip(insight: _htfView()!.insight, atrNote: atrNoteOf(i == null ? null : i.atr, interval)),
                 if (oMA)
                   Wrap(spacing: 6, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
                     const Text('MA:', style: TextStyle(fontSize: 12, color: kMuted)),
