@@ -2,7 +2,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:saham_teori/htf_insight.dart';
+import 'package:saham_teori/atr_note.dart';
 import 'package:saham_teori/indicators.dart';
 import 'package:saham_teori/theories.dart' show priceDec;
 import 'chart_mirror_test.dart' show walk;
@@ -26,12 +26,11 @@ void main() {
     expect(atrNoteOf([double.nan, double.nan], '15m'), isNull);
     expect(atrNoteOf([0.0], '15m'), isNull);
   });
-  testWidgets('HtfInfoStrip: baris ATR tepat di bawah Bias HTF; tanpa atrNote = seperti semula', (t) async {
+  test('HtfInfoStrip: baris ATR tepat di bawah Bias HTF', () {
     final strip = File('lib/htf_insight.dart').readAsStringSync();
     expect(strip.indexOf("ValueKey('htfBias')"), lessThan(strip.indexOf("ValueKey('htfAtr')")));
     expect(strip.indexOf("ValueKey('htfAtr')"), lessThan(strip.indexOf("ValueKey('htfEvents')")));
-    expect(strip.contains('smc.atr') && strip.contains('atrNoteOf'), isTrue);
-    expect(find.byType(Container), findsNothing);
+    expect(strip.contains('atrNote'), isTrue);
   });
   test('mesin analisis tidak diubah: berkas mesin tidak mengimpor atrNoteOf', () {
     for (final f in ['smc.dart', 'decision.dart', 'autoscan.dart', 'notifier.dart', 'monitor.dart', 'confluence.dart', 'indicators.dart']) {

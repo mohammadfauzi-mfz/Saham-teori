@@ -23,6 +23,7 @@ import 'backtest.dart';
 import 'boomcrash.dart';
 import 'amd/amd_view.dart';
 import 'price_axis.dart';
+import 'atr_note.dart';
 import 'charts.dart';
 import 'astro.dart';
 import 'zonealert.dart';
