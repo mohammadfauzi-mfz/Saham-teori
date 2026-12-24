@@ -16,9 +16,10 @@ const obsCodes = ['XAUUSD', 'BTCUSD'];
 class ObsController extends ChangeNotifier {
   final ObsFetch fetch;
   final ObsLog? log;
+  final ObsLog? logM5First, logM15Fallback; // pencatatan terpisah: OB terpilih berstatus M5 FIRST vs M15 FALLBACK (tidak dicampur)
   /// Jam disuntikkan agar kesegaran data dapat diuji.
   final DateTime Function() clock;
-  ObsController({required this.fetch, this.log, DateTime Function()? clock}) : clock = clock ?? DateTime.now;
+  ObsController({required this.fetch, this.log, this.logM5First, this.logM15Fallback, DateTime Function()? clock}) : clock = clock ?? DateTime.now;
 
   bool enabled = true;
   bool useM1 = false;
@@ -30,10 +31,13 @@ class ObsController extends ChangeNotifier {
   final Map<String, ObsSnapshot> _snap = {};
   final Map<String, List<ObsSetup>> _hist = {};
   final Map<String, DateTime> _fetchedAt = {};
+  final Map<String, List<ObsSetup>> _hM5 = {}, _hM15 = {};
 
   ObsSnapshot? get snap => _snap[code];
   List<ObsSetup> get history => _hist[code] ?? const [];
   DateTime? get fetchedAt => _fetchedAt[code];
+  List<ObsSetup> get histM5First => _hM5[code] ?? const [];
+  List<ObsSetup> get histM15Fallback => _hM15[code] ?? const [];
 
   /// Kesegaran data instrumen aktif terhadap jam saat ini (null bila belum ada data).
   ObsFreshness? get freshness {
@@ -92,6 +96,15 @@ class ObsController extends ChangeNotifier {
     _snap[c] = s;
     final l = log;
     _hist[c] = l == null ? ObsLog.merge(_hist[c] ?? const [], s.setups) : await l.record(c, s.setups);
+    // OB yang dipilih hierarki dicatat di log TERPISAH menurut timeframe (M5 FIRST / M15 FALLBACK); hasilnya tidak pernah digabung.
+    final ch = s.hier?.chosen;
+    _hM5[c] = await _rec(logM5First, _hM5[c], c, ch != null && ch.tf == 'M5' ? [ch.setup] : const []);
+    _hM15[c] = await _rec(logM15Fallback, _hM15[c], c, ch != null && ch.tf == 'M15' ? [ch.setup] : const []);
+  }
+
+  Future<List<ObsSetup>> _rec(ObsLog? l, List<ObsSetup>? cur, String c, List<ObsSetup> inc) async {
+    if (l == null) return ObsLog.merge(cur ?? const [], inc);
+    return inc.isEmpty ? await l.load(c) : await l.record(c, inc);
   }
 
   /// Pratinjau nilai slider (tanpa hitung ulang).

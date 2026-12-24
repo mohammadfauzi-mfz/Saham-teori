@@ -7,6 +7,7 @@ import '../data.dart';
 import 'obs_calc.dart';
 import 'obs_controller.dart';
 import 'obs_fresh.dart';
+import 'obs_hier.dart';
 import 'obs_log.dart';
 import 'obs_snapshot.dart';
 import 'obs_summary.dart';
@@ -59,7 +60,8 @@ class _ObserverPageState extends State<ObserverPage> {
     try {
       final dir = (await getApplicationSupportDirectory()).path;
       final sp = await SharedPreferences.getInstance();
-      final c = ObsController(fetch: (code, iv) => fetchCandles(code, range: rangeFor(iv), interval: iv), log: ObsLog(dir));
+      final c = ObsController(
+          fetch: (code, iv) => fetchCandles(code, range: rangeFor(iv), interval: iv), log: ObsLog(dir), logM5First: ObsLog(dir, prefix: 'obs_m5first'), logM15Fallback: ObsLog(dir, prefix: 'obs_m15fallback'));
       c.enabled = sp.getBool('obs_on') ?? true;
       c.useM1 = sp.getBool('obs_m1') ?? false;
       c.params = ObsParams(bufM5: sp.getDouble('obs_b5') ?? 0.5, bufM15: sp.getDouble('obs_b15') ?? 0.0, rr: sp.getDouble('obs_rr') ?? 2.0, lot: sp.getDouble('obs_lot') ?? 0.01);
@@ -275,6 +277,7 @@ class _ObserverPageState extends State<ObserverPage> {
       _simCard(c, s, f),
       _histCard(c, f),
       _statCard(c),
+      _hierStatCard(c),
     ];
   }
 
@@ -311,7 +314,9 @@ class _ObserverPageState extends State<ObserverPage> {
     final pl = obsPlan(s, c.params, _planModel, fresh: _live);
     final col = pl.dir == 'BUY' ? _dir(true) : (pl.dir == 'SELL' ? _dir(false) : Colors.amberAccent);
     String na(double? v) => pl.active ? f(v) : 'N/A';
+    final up = pl.tf == 'M5' ? 'M15' : 'H1';
     return [
+      ..._hierRows(s, f),
       const Divider(height: 18),
       Row(children: [
         const Expanded(child: Text('RENCANA SIMULASI (bukan sinyal)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Colors.tealAccent))),
@@ -337,12 +342,71 @@ class _ObserverPageState extends State<ObserverPage> {
       _kv('Take Profit', na(pl.tp)),
       _kv('Jarak SL / TP', pl.active ? '${f(pl.slDist)} / ${f(pl.tpDist)}' : 'N/A'),
       _kv('Risk/Reward', pl.active ? '1 : ${_n(pl.rr, fix: 2)}' : 'N/A'),
+      if (pl.active) _kv('OB terpilih', '${pl.tf} • ${pl.mode}'),
       _kv('Entry Model', pl.active ? 'Model ${pl.model}' : 'Model ${pl.model} (tidak aktif)'),
-      _kv('Buffer SL (ATR)', pl.active ? '${pl.bufM5!.toStringAsFixed(2)}×ATR M5 (${f(pl.atr5)}) + ${pl.bufM15!.toStringAsFixed(2)}×ATR M15 (${f(pl.atr15)}) = ${f(pl.buf)}' : 'N/A'),
+      _kv('Buffer SL (ATR)', pl.active ? '${pl.bufM5!.toStringAsFixed(2)}×ATR ${pl.tf} (${f(pl.atr5)}) + ${pl.bufM15!.toStringAsFixed(2)}×ATR $up (${f(pl.atr15)}) = ${f(pl.buf)}' : 'N/A'),
       Padding(padding: const EdgeInsets.only(top: 2), child: Text('Dasar: ${pl.basis(f)}', style: const TextStyle(fontSize: 10.5, color: _muted))),
       const Text('Simulasi gross (tanpa spread/slippage/komisi/swap) dengan parameter bagian F. Tidak ada order ke MT5/Deriv; tidak memengaruhi sinyal engine.', style: TextStyle(fontSize: 10.5, color: _muted)),
     ];
   }
+
+  List<Widget> _hierRows(ObsSnapshot s, String Function(double?) f) {
+    final h = s.hier;
+    if (h == null) return const [];
+    final head = <Widget>[
+      const Divider(height: 18),
+      const Text('HIERARCHICAL OB EVALUATION', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Colors.tealAccent)),
+      const Text('Prioritas 1: OB M5 terhadap M15 dan H1. Prioritas 2 (fallback): OB M15 terhadap H1. Selain itu WAITING.', style: TextStyle(fontSize: 10.5, color: _muted)),
+    ];
+    if (!_live) {
+      return [
+        ...head,
+        _kv('Status', 'WAITING (data lama)', color: Colors.amberAccent),
+        const Text('Data lama: evaluasi OB tidak ditampilkan sebagai kondisi market aktif.', style: TextStyle(fontSize: 11.5, color: Colors.amberAccent)),
+      ];
+    }
+    final ch = h.chosen;
+    return [
+      ...head,
+      _kv('Status', h.status, color: ch == null ? Colors.amberAccent : Colors.tealAccent),
+      if (ch != null) ...[
+        _kv('Timeframe OB terpilih', ch.tf),
+        _kv('OB ${ch.setup.bull ? 'bullish' : 'bearish'} (zona bawah / atas)', '${f(ch.setup.obLo)} / ${f(ch.setup.obHi)}'),
+        _kv('Proximal / Distal', '${f(ch.setup.proximal)} / ${f(ch.setup.distal)}'),
+        _kv('Kualitas', 'Memenuhi ${ch.passed}/${ch.gates} kriteria • ${obsMitigationLabel(ch.state)} • ${ch.ageClass}'),
+        _kv('Alignment HTF (H1)', ch.htfAlignment, color: ch.htfAlignment == 'CONFLICT' ? Colors.amberAccent : null),
+        if (ch.counterTrend)
+          Text('COUNTER-TREND: OB ${ch.setup.bull ? 'bullish' : 'bearish'} melawan ${ch.opposed.join(', ')}. Tetap dievaluasi, tidak otomatis invalid.', style: const TextStyle(fontSize: 11.5, color: Colors.amberAccent, fontWeight: FontWeight.w700)),
+      ],
+      if (ch != null) _kv('Status simulasi (bukan kriteria kualitas)', ch.simNote),
+      Padding(padding: const EdgeInsets.only(top: 2), child: Text('Alasan: ${h.reason}', style: const TextStyle(fontSize: 11, color: Colors.white70))),
+      if (h.m5 != null) _candDetail('Rincian kriteria OB M5', h.m5!, f),
+      if (h.m15 != null) _candDetail('Rincian kriteria OB M15', h.m15!, f),
+    ];
+  }
+
+  Widget _candDetail(String title, ObsCand c, String Function(double?) f) => Theme(
+        data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+        child: ExpansionTile(
+          tilePadding: EdgeInsets.zero,
+          childrenPadding: const EdgeInsets.only(bottom: 6),
+          dense: true,
+          title: Text('$title • ${c.qualifies ? 'MEMENUHI' : 'DITOLAK'} (${c.passed}/${c.gates})', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+          expandedCrossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('OB ${c.setup.bull ? 'bullish' : 'bearish'} ${f(c.setup.obLo)}–${f(c.setup.obHi)} • ${_t(c.setup.obT)} • ${c.setup.kind}', style: const TextStyle(fontSize: 10.5, color: _muted)),
+            for (final e in c.crit)
+              Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text.rich(TextSpan(children: [
+                    TextSpan(text: e.gate ? (e.pass ? 'LULUS ' : 'GAGAL ') : 'INFO ', style: TextStyle(fontWeight: FontWeight.w800, color: !e.gate ? Colors.white54 : (e.pass ? Colors.tealAccent : const Color(0xFFFF7F6E)))),
+                    TextSpan(text: '${e.name}: ${e.detail}'),
+                  ]), style: const TextStyle(fontSize: 11, height: 1.25))),
+            Padding(padding: const EdgeInsets.only(top: 2), child: Text('Status simulasi Model A: ${c.simNote} (terpisah dari kualitas OB; hanya menentukan ketersediaan rencana).', style: const TextStyle(fontSize: 10.5, color: _muted))),
+            if (c.counterTrend) Text('Counter-trend: melawan ${c.opposed.join(', ')} (label, bukan penolakan).', style: const TextStyle(fontSize: 10.5, color: Colors.amberAccent)),
+          ],
+        ),
+      );
 
   Widget _h1Card(ObsSnapshot s, String Function(double?) f) {
     final h = s.h1;
@@ -556,6 +620,32 @@ class _ObserverPageState extends State<ObserverPage> {
     obsSegments(tA).forEach((k, v) => kids.addAll(_statRows(k, v, compact: true)));
     final n = obsStat(tA).n;
     return _card('H. Statistical Research Dashboard', kids, tag: 'HISTORIS • GROSS', tagColor: Colors.amberAccent, sub: '${c.code} • Model A n=$n');
+  }
+
+  Widget _hierStatCard(ObsController c) {
+    final sig = c.params.sig;
+    final kids = <Widget>[
+      _gross(),
+      const Text('HISTORIS. Hanya OB yang terpilih hierarki saat Observer dimuat yang dicatat. Log M5 FIRST dan log M15 FALLBACK adalah dua berkas terpisah dan statistiknya TIDAK digabung. Statistik tidak membuktikan keunggulan sebelum sampel memadai.',
+          style: TextStyle(fontSize: 10.5, color: _muted)),
+    ];
+    for (final (mode, tf, hist) in [('M5 FIRST', 'M5', c.histM5First), ('M15 FALLBACK', 'M15', c.histM15Fallback)]) {
+      final recs = [for (final x in hist) if (x.psig == sig) x];
+      kids.add(_sep('$mode • ${recs.length} catatan (parameter saat ini; ${hist.length} total)'));
+      for (final m in const ['A', 'B', 'C']) {
+        final t = obsTrades(hist, m, sig);
+        final all = obsStat(t);
+        final lim = tf == 'M15' && m == 'C' ? ' — opsional, stabilitas terbatas (pemilihan sweep engine bergantung jendela analisis)' : '';
+        kids.add(_kv('Model $m$lim', all.n == 0 ? 'N/A (n=0)' : all.adequacy, color: Colors.white70));
+        if (all.n > 0) {
+          kids.addAll(_statRows('  Semua', all, compact: true));
+          final sp = obsSplit(t);
+          kids.addAll(_statRows('  In-sample', obsStat(sp.inS), compact: true));
+          kids.addAll(_statRows('  Out-of-sample', obsStat(sp.outS), compact: true));
+        }
+      }
+    }
+    return _card('I. Hierarchical OB: Log & Statistik', kids, tag: 'HISTORIS • GROSS', tagColor: Colors.amberAccent, sub: '${c.code} • M5 FIRST ${c.histM5First.length} • M15 FALLBACK ${c.histM15Fallback.length}');
   }
 
   List<Widget> _statRows(String name, ObsStat s, {bool compact = false}) {

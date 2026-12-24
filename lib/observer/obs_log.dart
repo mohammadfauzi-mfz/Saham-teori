@@ -7,8 +7,9 @@ bool obsSealed(ObsSetup s) => s.models.every((m) => m.entry == null || m.outcome
 
 class ObsLog {
   final String dir;
-  ObsLog(this.dir);
-  File _f(String code) => File('$dir/observer_${code.replaceAll(RegExp(r'[^A-Za-z0-9_]'), '_')}.json');
+  final String prefix; // berkas terpisah per log (mis. log M5 FIRST dan log M15 FALLBACK)
+  ObsLog(this.dir, {this.prefix = 'observer'});
+  File _f(String code) => File('$dir/${prefix}_${code.replaceAll(RegExp(r'[^A-Za-z0-9_]'), '_')}.json');
 
   Future<List<ObsSetup>> load(String code) async {
     final f = _f(code);

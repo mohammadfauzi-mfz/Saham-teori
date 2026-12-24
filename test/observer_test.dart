@@ -10,6 +10,7 @@ import 'package:saham_teori/smc.dart';
 import 'package:saham_teori/observer/obs_calc.dart';
 import 'package:saham_teori/observer/obs_controller.dart';
 import 'package:saham_teori/observer/obs_fresh.dart';
+import 'package:saham_teori/observer/obs_hier.dart';
 import 'package:saham_teori/observer/obs_log.dart';
 import 'package:saham_teori/observer/obs_sim.dart';
 import 'package:saham_teori/observer/obs_snapshot.dart';
@@ -894,10 +895,10 @@ void main() {
                 continue;
               }
               active++;
-              final sim = s.cls.setup!.model(m)!;
+              final sim = x.setup!.model(m)!;
               expect([x.entry, x.sl, x.tp, x.slDist, x.tpDist, x.rr], [sim.entry, sim.sl, sim.tp, sim.slDist, sim.tpDist, sim.rr]);
               expect(x.rr, pp.rr);
-              expect(x.dir, s.cls.setup!.bull ? 'BUY' : 'SELL');
+              expect(x.dir, x.setup!.bull ? 'BUY' : 'SELL');
               expect(x.dir == 'BUY' ? x.sl! < x.entry! && x.entry! < x.tp! : x.sl! > x.entry! && x.entry! > x.tp!, isTrue);
               expect(sim.outcome, ObsOutcome.open);
             }
@@ -930,7 +931,7 @@ void main() {
               expect((x.tp! - x.entry!).abs() / (x.entry! - x.sl!).abs(), closeTo(pp.rr, 1e-6));
               expect(x.slDist!, closeTo((x.entry! - x.sl!).abs(), 1e-9));
               expect(x.tpDist!, closeTo((x.tp! - x.entry!).abs(), 1e-9));
-              final f = s.cls.setup!.model(m)!;
+              final f = x.setup!.model(m)!;
               expect([x.entry, x.sl, x.tp], [f.entry, f.sl, f.tp]);
             }
           }
@@ -963,6 +964,283 @@ void main() {
       await t.scrollUntilVisible(find.textContaining('rencana tidak ditampilkan sebagai kondisi market aktif'), -300, scrollable: sc);
       expect(find.text('WAITING'), findsWidgets);
       expect(find.text('N/A'), findsWidgets);
+      await t.pumpWidget(const SizedBox());
+    });
+  });
+
+  // ================================================================== HIERARCHICAL OB EVALUATION
+  group('hierarchical OB evaluation', () {
+    final t0 = DateTime.utc(2026, 1, 1);
+    ObsModelSim ms(String m, double e, double sl, double tp, {ObsOutcome o = ObsOutcome.open}) =>
+        ObsModelSim(m, entry: e, sl: sl, tp: tp, slDist: (e - sl).abs(), tpDist: (tp - e).abs(), rr: 2, riskUsd: 1, outcome: o);
+    ObsSetup hs(String id, double base, {bool bull = true, String kind = 'CONTINUATION', bool sweep = false, int ready = 100}) => ObsSetup(id, 'XAUUSD', 'p', kind, bull, t0, t0, 1, 2, ready, base - 2, base, bull ? base : base - 2, bull ? base - 2 : base, base - 1, 1.0, 2.0,
+        'London', 'Bullish', 'Bullish', sweep, null, null, null, null, 1.2, null, 'BOS', base - 1, t0, 1, 2, 1.1, 2.2, 'Fresh', 1, 0, 0, null, null, null, [ms('A', base, base - 2, base + 4), ms('B', base - 1, base - 2, base + 1), ms('C', base, base - 3, base + 6)]);
+    ObsCand cd(String tf, ObsSetup s, {String state = 'Fresh', String ageCls = 'Recent', double? poi = 100, List<String> opp = const []}) =>
+        ObsCand(tf, s, obsCriteria(tf: tf, s: s, state: state, age: 5, ageClass: ageCls, poiPct: poi), state, 5, ageCls, 'CONFLICT', opp, obsSimNote(s));
+
+    test('kriteria: semua lulus; tiap kegagalan tunggal menolak; POI H1 hanya informasi untuk M15; counter-trend bukan penolakan', () {
+      final s = hs('a', 100);
+      expect(cd('M5', s).qualifies, isTrue);
+      expect(cd('M5', s).gates, 6);
+      expect(cd('M15', s).gates, 5);
+      expect(cd('M5', s).crit.any((e) => e.name.contains('Simulasi')), isFalse, reason: 'status simulasi bukan kriteria kualitas OB');
+      for (final c in [cd('M5', s, state: 'Mitigated'), cd('M5', s, state: 'Invalid'), cd('M5', s, ageCls: 'Old'), cd('M5', s, poi: null), cd('M5', s, poi: 49.9), cd('M5', hs('r', 100, kind: 'REVERSAL'))]) {
+        expect(c.qualifies, isFalse);
+        expect(c.failures.length, 1);
+      }
+      expect(cd('M5', s, poi: 50).qualifies, isTrue);
+      expect(cd('M5', hs('r', 100, kind: 'REVERSAL', sweep: true)).qualifies, isTrue);
+      expect(cd('M15', s, poi: null).qualifies, isTrue); // POI H1 = informasi
+      expect(cd('M15', s, ageCls: 'Aging').qualifies, isTrue);
+      final ct = cd('M5', s, opp: ['H1 utama (Bearish)']);
+      expect(ct.counterTrend, isTrue);
+      expect(ct.qualifies, isTrue); // counter-trend tetap dievaluasi, tidak otomatis invalid
+    });
+    test('pemilihan: M5 dahulu; M15 hanya bila tidak ada M5 yang memenuhi; selain itu WAITING', () {
+      var called = false;
+      final m5 = cd('M5', hs('m5', 100));
+      final m15 = cd('M15', hs('m15', 200));
+      final a = obsSelectHier([m5], () {
+        called = true;
+        return [m15];
+      });
+      expect([a.status, a.chosen!.tf, called], ['M5 FIRST', 'M5', false]); // M15 tidak dievaluasi sama sekali
+      final bad5 = cd('M5', hs('m5b', 100), state: 'Mitigated', ageCls: 'Old');
+      final b = obsSelectHier([bad5], () => [m15]);
+      expect([b.status, b.chosen!.tf], ['M15 FALLBACK', 'M15']);
+      expect(b.reason, allOf(contains('OB M5: ditolak'), contains('Freshness'), contains('Usia OB'), contains('Prioritas 2')));
+      final c = obsSelectHier([bad5], () => [cd('M15', hs('x', 200), state: 'Mitigated')]);
+      expect([c.status, c.chosen], ['WAITING', null]);
+      expect(c.reason, allOf(contains('OB M5: ditolak'), contains('OB M15: ditolak'), contains('tidak dipaksakan')));
+      final d = obsSelectHier(const [], () => const []);
+      expect([d.status, d.chosen, d.m5, d.m15], ['WAITING', null, null, null]);
+      expect(d.reason, allOf(contains('tidak ada setup M5 aktif'), contains('tidak ada setup M15 aktif')));
+      final e = obsSelectHier([cd('M5', hs('old', 100, ready: 10)), cd('M5', hs('new', 101, ready: 90)), bad5], () => []);
+      expect(e.chosen!.setup.id, 'new'); // yang memenuhi dan paling baru
+      final f = obsSelectHier([cd('M5', hs('ct', 100), opp: ['H1 internal (Bearish)'])], () => [m15]);
+      expect([f.status, f.chosen!.counterTrend], ['M5 FIRST', true]);
+    });
+    test('rencana mengikuti OB terpilih saja: harga M5 dan M15 tidak dicampur; WAITING bila hierarki tidak memilih', () {
+      const p = ObsParams(bufM5: 0.5, bufM15: 0.25);
+      final m5s = hs('m5', 100), m15s = hs('m15', 200, bull: false);
+      m15s.models[0] = ms('A', 200, 202, 196);
+      ObsSnapshot sn(ObsHier h, ObsSetup cls5) => ObsSnapshot('XAUUSD', t0, 100, ObsH1('Bearish', 'Bearish', const [], null, null, null, null, 1, 100, const []), 2, 1, const [], const [], const [], const [], [cls5],
+          ObsClassification(ObsClass.continuation, 'ok', cls5), const {}, const {}, hier: h);
+      final fb = obsSelectHier([cd('M5', m5s, state: 'Mitigated')], () => [cd('M15', m15s)]);
+      final x = obsPlan(sn(fb, m5s), p, 'A', fresh: true);
+      expect([x.dir, x.tf, x.mode, x.entry, x.sl, x.tp], ['SELL', 'M15', 'M15 FALLBACK', 200, 202, 196]); // BUKAN harga M5 (100/98/104)
+      expect(x.setup!.id, 'm15');
+      expect(x.basis((v) => '$v'), contains('OB M15'));
+      final first = obsPlan(sn(obsSelectHier([cd('M5', m5s)], () => [cd('M15', m15s)]), m5s), p, 'A', fresh: true);
+      expect([first.dir, first.tf, first.mode, first.entry], ['BUY', 'M5', 'M5 FIRST', 100]);
+      expect(first.warnings.where((e) => e.startsWith('COUNTER-TREND')).length, 2); // label counter-trend, tetap ada rencana
+      final w = obsPlan(sn(obsSelectHier([cd('M5', m5s, ageCls: 'Old')], () => []), m5s), p, 'A', fresh: true); // cls.setup M5 aktif, tetapi hierarki menolak
+      expect(w.dir, 'WAITING');
+      expect([w.entry, w.sl, w.tp], everyElement(isNull));
+      expect(obsPlan(sn(fb, m5s), p, 'A', fresh: false).dir, 'WAITING'); // data lama
+    });
+    test('data nyata: status konsisten, tidak ada pencampuran, ID/waktu siap benar, tanpa look-ahead pada OB M15', () {
+      final cnt = <String, int>{};
+      for (final code in ['XAUUSD', 'BTCUSD']) {
+        for (var e = 12000; e <= 66000; e += 1500) {
+          final data = window(code, e);
+          final s = buildObsSnapshot(data, const ObsParams())!;
+          final h = s.hier;
+          if (h == null) continue;
+          cnt[h.status] = (cnt[h.status] ?? 0) + 1;
+          final close = data.m5.last.t.add(const Duration(minutes: 5));
+          if (h.status == 'WAITING') {
+            expect(h.chosen, isNull);
+            expect([h.m5, h.m15].where((c) => c != null && c.qualifies), isEmpty);
+          } else {
+            final ch = h.chosen!;
+            expect(ch.qualifies, isTrue);
+            expect(ch.setup.id, contains(ch.tf == 'M5' ? ':M5:' : ':M15:'));
+            expect(ch.tf, h.status == 'M5 FIRST' ? 'M5' : 'M15');
+            if (h.status == 'M15 FALLBACK') expect(h.m5?.qualifies ?? false, isFalse, reason: 'fallback hanya bila tidak ada OB M5 yang memenuhi');
+            expect(ch.setup.readyT.isAfter(close), isFalse, reason: 'setup tidak boleh siap setelah waktu data');
+            for (final m in ['A', 'B', 'C']) {
+              final x = obsPlan(s, const ObsParams(), m, fresh: true);
+              if (!x.active) continue;
+              expect(x.tf, ch.tf);
+              expect(x.setup!.id, ch.setup.id);
+              final sim = ch.setup.model(m)!;
+              expect([x.entry, x.sl, x.tp], [sim.entry, sim.sl, sim.tp]);
+            }
+          }
+          // OB M15: waktu siap = penutupan candle M15 siap; isi tidak mendahului waktu siap
+          final h1 = obsFrame('60m', data.h1), m15 = obsFrame('15m', data.m15);
+          for (final st in obsDetectSetups(data, h1, h1, m15, const ObsParams(), tf: '15m')) {
+            expect(st.readyT.toUtc(), data.m15[st.readyIdx].t.add(const Duration(minutes: 15)).toUtc());
+            expect(st.readyT.isAfter(close), isFalse);
+            for (final m in st.models) {
+              if (m.fillT != null) expect(m.fillT!.isBefore(st.readyT), isFalse, reason: st.id);
+            }
+          }
+        }
+      }
+      // ignore: avoid_print
+      print('HIER_STATUS $cnt');
+      expect(cnt.values.fold<int>(0, (a, b) => a + b), greaterThan(10));
+    });
+    test('M15 stabil terhadap data masa depan: setup yang sama pada jendela yang lebih panjang memiliki harga dan waktu siap identik', () {
+      var compared = 0;
+      for (final code in ['XAUUSD', 'BTCUSD']) {
+        for (final e in [24000, 36000, 48000]) {
+          List<ObsSetup> det(int end) {
+            final d = window(code, end);
+            final h1 = obsFrame('60m', d.h1);
+            return obsDetectSetups(d, h1, h1, obsFrame('15m', d.m15), const ObsParams(), tf: '15m');
+          }
+
+          final a = det(e), b = det(e + 300);
+          for (final x in a) {
+            final y = b.where((z) => z.id == x.id);
+            if (y.isEmpty) continue;
+            compared++;
+            expect([y.first.readyT, y.first.proximal, y.first.distal, y.first.atr5, y.first.atr15], [x.readyT, x.proximal, x.distal, x.atr5, x.atr15]);
+            // Model A/B hanya bergantung pada OB dan ATR. Model C bergantung pada pemilihan sweep oleh engine yang dihitung pada jendela analisis 600 candle,
+            // sehingga tidak dibandingkan di sini (sifat engine yang sudah ada, bukan look-ahead).
+            for (final m in x.models.where((m) => m.model != 'C')) {
+              final o = y.first.model(m.model)!;
+              if (m.entry != null) expect([o.entry, o.sl, o.tp], [m.entry, m.sl, m.tp]);
+            }
+          }
+        }
+      }
+      expect(compared, greaterThan(0));
+    });
+    test('status simulasi terpisah dari kualitas: OB tetap memenuhi walau simulasi selesai/expired/tidak terisi; hanya rencana yang tidak tersedia; tidak turun ke M15', () {
+      const p = ObsParams();
+      for (final o in [ObsOutcome.tp, ObsOutcome.sl, ObsOutcome.expired, ObsOutcome.noFill]) {
+        final st = hs('m5', 100);
+        st.models[0] = ms('A', 100, 98, 104, o: o);
+        final c5 = cd('M5', st);
+        expect(c5.qualifies, isTrue, reason: '$o');
+        expect(c5.simNote, isNot(contains('menunggu')));
+        var called = false;
+        final h = obsSelectHier([c5], () {
+          called = true;
+          return [cd('M15', hs('m15', 200))];
+        });
+        expect([h.status, h.chosen!.tf, called], ['M5 FIRST', 'M5', false]);
+        final sn = ObsSnapshot('XAUUSD', t0, 100, null, 2, 1, const [], const [], const [], const [], [st], ObsClassification(ObsClass.continuation, 'ok', st), const {}, const {}, hier: h);
+        final x = obsPlan(sn, p, 'A', fresh: true);
+        expect(x.dir, 'WAITING');
+        expect([x.entry, x.sl, x.tp], everyElement(isNull));
+        expect(x.status, contains('Kualitas OB tidak berubah'));
+      }
+      final open = hs('o', 100);
+      expect(obsSimNote(open), contains('menunggu'));
+    });
+    test('Model C pada OB M15: peringatan stabilitas terbatas, tidak memengaruhi pemilihan', () {
+      const p = ObsParams();
+      final m15s = hs('m15', 200);
+      final h = obsSelectHier(const [], () => [cd('M15', m15s)]);
+      ObsSnapshot sn() => ObsSnapshot('XAUUSD', t0, 100, null, 2, 1, const [], const [], const [], const [], const [], ObsClassification(ObsClass.noSetup, 'x', null), const {}, const {}, hier: h);
+      expect(h.status, 'M15 FALLBACK');
+      final c = obsPlan(sn(), p, 'C', fresh: true);
+      expect(c.active, isTrue);
+      expect(c.warnings.any((e) => e.contains('stabilitas terbatas') && e.contains('Tidak memengaruhi pemilihan OB')), isTrue);
+      for (final m in ['A', 'B']) {
+        expect(obsPlan(sn(), p, m, fresh: true).warnings.any((e) => e.contains('stabilitas terbatas')), isFalse);
+      }
+      expect(obsPlan(sn(), p, 'C', fresh: true).tf, 'M15');
+      final m5 = obsSelectHier([cd('M5', hs('m5', 100))], () => []);
+      final sm5 = ObsSnapshot('XAUUSD', t0, 100, null, 2, 1, const [], const [], const [], const [], const [], ObsClassification(ObsClass.noSetup, 'x', null), const {}, const {}, hier: m5);
+      expect(obsPlan(sm5, p, 'C', fresh: true).warnings.any((e) => e.contains('stabilitas terbatas')), isFalse); // label hanya untuk M15
+    });
+    test('log terpisah: M5 FIRST dan M15 FALLBACK di dua berkas, tidak tercampur; bertahan setelah dimuat ulang; nonaktif tidak menulis', () async {
+      final dir = Directory.systemTemp.createTempSync('obs_hier_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      var end = 15000; // jendela uji: M5 FIRST pada 15000, M15 FALLBACK pada 34500 (XAUUSD, parameter bawaan)
+      ObsController mk() => ObsController(
+          log: ObsLog(dir.path),
+          logM5First: ObsLog(dir.path, prefix: 'obs_m5first'),
+          logM15Fallback: ObsLog(dir.path, prefix: 'obs_m15fallback'),
+          fetch: (code, iv) async {
+            final w = window(code, end);
+            return iv == '60m' ? w.h1 : (iv == '15m' ? w.m15 : w.m5);
+          });
+      final c = mk();
+      await c.load();
+      expect(c.snap!.hier!.status, 'M5 FIRST');
+      end = 34500;
+      await c.load();
+      expect(c.snap!.hier!.status, 'M15 FALLBACK');
+      expect(c.histM5First, isNotEmpty);
+      expect(c.histM15Fallback, isNotEmpty);
+      expect(c.histM5First.every((x) => x.id.contains(':M5:')), isTrue);
+      expect(c.histM15Fallback.every((x) => x.id.contains(':M15:')), isTrue);
+      expect({...c.histM5First.map((x) => x.id)}.intersection({...c.histM15Fallback.map((x) => x.id)}), isEmpty);
+      for (final f in ['obs_m5first_XAUUSD.json', 'obs_m15fallback_XAUUSD.json', 'observer_XAUUSD.json']) {
+        expect(File('${dir.path}/$f').existsSync(), isTrue, reason: f);
+      }
+      // dimuat ulang dari berkas: sama, tanpa duplikat
+      final n5 = c.histM5First.length, n15 = c.histM15Fallback.length;
+      final c2 = mk();
+      await c2.load();
+      expect([c2.histM5First.length, c2.histM15Fallback.length], [n5, n15]);
+      await c2.load();
+      expect([c2.histM5First.length, c2.histM15Fallback.length], [n5, n15]);
+      // statistik terpisah: obsTrades hanya memakai log masing-masing
+      for (final m in ['A', 'B', 'C']) {
+        expect(obsTrades(c.histM5First, m, const ObsParams().sig).every((t) => t.s.id.contains(':M5:')), isTrue);
+        expect(obsTrades(c.histM15Fallback, m, const ObsParams().sig).every((t) => t.s.id.contains(':M15:')), isTrue);
+      }
+      // nonaktif: tidak ada fetch/tulis
+      final d2 = Directory.systemTemp.createTempSync('obs_hier_off_');
+      addTearDown(() => d2.deleteSync(recursive: true));
+      var fetched = 0;
+      final off = ObsController(logM5First: ObsLog(d2.path, prefix: 'obs_m5first'), logM15Fallback: ObsLog(d2.path, prefix: 'obs_m15fallback'), fetch: (a, b) async {
+        fetched++;
+        return <Candle>[];
+      })..enabled = false;
+      await off.load();
+      expect([fetched, d2.listSync().length], [0, 0]);
+    });
+    testWidgets('UI: kartu log/statistik hierarki memisahkan M5 FIRST dan M15 FALLBACK; label Model C M15', (t) async {
+      final w = window('BTCUSD', 60000);
+      final c = ObsController(fetch: (code, iv) async => iv == '60m' ? w.h1 : (iv == '15m' ? w.m15 : w.m5));
+      await c.setCode('BTCUSD');
+      await t.pumpWidget(MaterialApp(home: ObserverPage(key: const ValueKey('hs'), controller: c)));
+      await t.pump();
+      final sc = find.byType(Scrollable).first;
+      await t.scrollUntilVisible(find.textContaining('I. Hierarchical OB: Log'), 300, scrollable: sc);
+      await t.ensureVisible(find.textContaining('I. Hierarchical OB: Log'));
+      await t.pumpAndSettle();
+      await t.tap(find.textContaining('I. Hierarchical OB: Log'));
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(find.textContaining('M5 FIRST •'), 100, scrollable: sc);
+      expect(find.textContaining('M5 FIRST •'), findsWidgets);
+      await t.scrollUntilVisible(find.textContaining('M15 FALLBACK •'), 100, scrollable: sc);
+      expect(find.textContaining('M15 FALLBACK •'), findsWidgets);
+      await t.scrollUntilVisible(find.textContaining('stabilitas terbatas'), 100, scrollable: sc);
+      expect(find.textContaining('stabilitas terbatas'), findsWidgets);
+      expect(t.takeException(), isNull);
+      await t.pumpWidget(const SizedBox());
+    });
+    testWidgets('UI: blok Hierarchical OB Evaluation tampil (status, alasan, rincian) dan menjadi WAITING saat data lama', (t) async {
+      final w = window('BTCUSD', 60000);
+      final close = w.m5.last.t.add(const Duration(minutes: 5));
+      var now = close.add(const Duration(minutes: 1));
+      final c = ObsController(clock: () => now, fetch: (code, iv) async => iv == '60m' ? w.h1 : (iv == '15m' ? w.m15 : w.m5));
+      await c.setCode('BTCUSD');
+      await t.pumpWidget(MaterialApp(home: ObserverPage(key: const ValueKey('h1'), controller: c)));
+      await t.pump();
+      final sc = find.byType(Scrollable).first;
+      await t.scrollUntilVisible(find.text('HIERARCHICAL OB EVALUATION'), 200, scrollable: sc);
+      await t.scrollUntilVisible(find.text('Status'), 100, scrollable: sc);
+      expect(find.text(c.snap!.hier!.status), findsWidgets);
+      await t.scrollUntilVisible(find.textContaining('Alasan: '), 100, scrollable: sc);
+      expect(find.textContaining('Alasan: '), findsWidgets);
+      expect(t.takeException(), isNull);
+      now = close.add(const Duration(hours: 3));
+      await t.pump(const Duration(seconds: 31));
+      await t.drag(sc, const Offset(0, 20000));
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(find.text('WAITING (data lama)'), 200, scrollable: sc);
+      expect(find.text('WAITING (data lama)'), findsOneWidget);
       await t.pumpWidget(const SizedBox());
     });
   });
