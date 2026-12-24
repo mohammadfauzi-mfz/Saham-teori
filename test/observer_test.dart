@@ -374,7 +374,8 @@ void main() {
         expect(find.textContaining(s), findsWidgets);
       }
       await c.setEnabled(false);
-      await t.pump();
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(find.text('Observer dinonaktifkan'), -300, scrollable: find.byType(Scrollable).first);
       expect(find.text('Observer dinonaktifkan'), findsOneWidget);
       expect(t.takeException(), isNull);
       final e = ObsController(fetch: (a, b) async => <Candle>[]);
