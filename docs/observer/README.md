@@ -20,3 +20,10 @@ Model A = limit di proximal; B = di 50% OB; C = proximal, wajib ada sweep, retes
 
 ## Log dan statistik
 Satu berkas JSON per instrumen; identitas = waktu OB + arah + jenis + tanda tangan parameter (tanpa duplikat). Statistik hanya dari trade yang selesai; in-sample = 70% pertama (kronologis), out-of-sample = 30% terakhir. Statistik bukan bukti keunggulan strategi.
+
+## Tinjauan pra-produksi (tambahan)
+
+- **Kesegaran data**: kartu di bagian atas menampilkan waktu pembaruan terakhir, waktu buka/tutup candle tertutup terakhir per timeframe, dan status FRESH/STALE. FRESH bila candle tertutup terakhir sudah tutup <= 1 durasi candle + 3 menit yang lalu (M5 <= 8 mnt, M15 <= 18 mnt, H1 <= 63 mnt). Status diperbarui tiap 30 detik tanpa memuat ulang. Bagian A–F berlabel LIVE (FRESH) atau DATA LAMA (STALE); bagian G–H berlabel HISTORIS.
+- **HTF Alignment**: struktur internal (Bias H1), struktur utama, dan pembacaan swing terakhir ditampilkan terpisah. Alignment = ALIGNED BULLISH / ALIGNED BEARISH (internal dan utama searah), CONFLICT (berlawanan), NEUTRAL (salah satu netral). Konflik tidak diringkas menjadi satu arah. Tidak memengaruhi klasifikasi, hanya peringatan tampilan.
+- **OB**: Freshness (Unmitigated/Mitigated), usia (jumlah candle + durasi), dan Age Classification dipisahkan. Batas usia M5: Recent <= 36, Aging <= 144 candle; M15: <= 32 / <= 96. Heuristik observasi, bukan aturan trading. OB tua tidak dianggap POI berkualitas hanya karena belum termitigasi.
+- **Simulasi**: GROSS (tanpa spread, slippage, komisi, swap). Aturan sama untuk Model A/B/C (isi = sentuh harga limit; candle isi hanya dievaluasi untuk SL; SL dan TP satu candle = SL kecuali M1 menunjukkan urutan). Dashboard menghitung berapa trade yang ambigu.
