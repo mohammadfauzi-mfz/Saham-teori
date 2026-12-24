@@ -7,6 +7,7 @@ import 'package:saham_teori/data.dart';
 import 'package:saham_teori/smc.dart';
 import 'package:saham_teori/observer/obs_calc.dart';
 import 'package:saham_teori/observer/obs_controller.dart';
+import 'package:saham_teori/observer/obs_fresh.dart';
 import 'package:saham_teori/observer/obs_log.dart';
 import 'package:saham_teori/observer/obs_sim.dart';
 import 'package:saham_teori/observer/obs_snapshot.dart';
@@ -423,6 +424,390 @@ void main() {
       expect(kids.indexOf('NotifLogView('), lessThan(kids.indexOf('ScreenerPage(')));
       expect(kids.indexOf('ScreenerPage('), lessThan(kids.indexOf('InfoPage()')));
       expect(m.contains('obsOpened ? const ObserverPage()'), isTrue); // lazy: tidak memuat data sebelum tab dibuka
+    });
+  });
+
+  // ================================================================== FINAL PRE-PRODUCTION REVIEW
+  group('review: kesegaran data', () {
+    final base = DateTime.utc(2026, 3, 4, 12, 0);
+    Map<String, DateTime> last({int h1 = 0, int m15 = 0, int m5 = 0}) => {
+          'H1': base.subtract(Duration(minutes: h1 + 60)), // candle H1 yang tutup pada [base - h1]
+          'M15': base.subtract(Duration(minutes: m15 + 15)),
+          'M5': base.subtract(Duration(minutes: m5 + 5)),
+        };
+    test('batas FRESH = 1 durasi candle + 3 menit; salah satu TF STALE -> keseluruhan STALE', () {
+      final ok = obsFreshness(code: 'BTCUSD', lastT: last(h1: 63, m15: 18, m5: 8), fetchedAt: base, now: base);
+      expect(ok.fresh, isTrue);
+      expect(ok.label, 'LIVE • FRESH');
+      expect(ok.staleNote, isNull);
+      final bad = obsFreshness(code: 'BTCUSD', lastT: last(m5: 9), fetchedAt: base, now: base);
+      expect(bad.fresh, isFalse);
+      expect(bad.label, 'DATA LAMA • STALE');
+      expect(bad.tfs.firstWhere((e) => e.tf == 'M5').fresh, isFalse);
+      expect(bad.tfs.firstWhere((e) => e.tf == 'H1').fresh, isTrue);
+      expect(obsFreshness(code: 'BTCUSD', lastT: last(h1: 64), fetchedAt: base, now: base).fresh, isFalse);
+      expect(obsFreshness(code: 'BTCUSD', lastT: {}, fetchedAt: base, now: base).fresh, isFalse); // tanpa data bukan FRESH
+    });
+    test('stale pada akhir pekan: catatan pasar tutup hanya untuk XAUUSD, tidak untuk BTCUSD', () {
+      final sat = DateTime.utc(2026, 3, 7, 10); // Sabtu
+      final l = {'M5': sat.subtract(const Duration(hours: 20))};
+      expect(obsFreshness(code: 'XAUUSD', lastT: l, fetchedAt: sat, now: sat).staleNote, contains('pasar XAUUSD sedang tutup'));
+      expect(obsFreshness(code: 'BTCUSD', lastT: l, fetchedAt: sat, now: sat).staleNote, isNot(contains('tutup')));
+      final tue = DateTime.utc(2026, 3, 3, 10);
+      expect(obsFreshness(code: 'XAUUSD', lastT: {'M5': tue.subtract(const Duration(hours: 5))}, fetchedAt: tue, now: tue).staleNote, isNot(contains('tutup')));
+    });
+    test('controller: freshness mengikuti jam; data historis tidak pernah tampak FRESH; pindah instrumen memakai data instrumen itu', () async {
+      final w = window('BTCUSD', 60000);
+      final close = w.m5.last.t.add(const Duration(minutes: 5));
+      var now = close.add(const Duration(minutes: 1));
+      final c = ObsController(clock: () => now, fetch: (code, iv) async {
+        final x = window(code, code == 'XAUUSD' ? 30000 : 60000);
+        return iv == '60m' ? x.h1 : (iv == '15m' ? x.m15 : x.m5);
+      });
+      await c.setCode('BTCUSD');
+      expect(c.freshness!.fresh, isTrue);
+      expect(c.fetchedAt, now);
+      now = close.add(const Duration(hours: 3));
+      expect(c.freshness!.fresh, isFalse); // waktu berjalan tanpa muat ulang -> STALE
+      expect(c.freshness!.tfs.every((e) => !e.fresh), isTrue);
+    });
+    testWidgets('UI: LIVE/FRESH vs DATA LAMA/STALE, peringatan, tag LIVE/HISTORIS, timer dibersihkan saat ditutup', (t) async {
+      final w = window('BTCUSD', 60000);
+      final close = w.m5.last.t.add(const Duration(minutes: 5));
+      var now = close.add(const Duration(minutes: 1));
+      final c = ObsController(clock: () => now, fetch: (code, iv) async => iv == '60m' ? w.h1 : (iv == '15m' ? w.m15 : w.m5));
+      await c.setCode('BTCUSD');
+      await t.pumpWidget(MaterialApp(home: ObserverPage(key: const ValueKey('f1'), controller: c)));
+      await t.pump();
+      expect(find.text('LIVE • FRESH'), findsOneWidget);
+      expect(find.textContaining('HISTORIS (log tersimpan)'), findsOneWidget);
+      expect(find.textContaining('DATA LAMA: klasifikasi'), findsNothing);
+      expect(find.textContaining('candle terakhir buka'), findsWidgets);
+      expect(find.text('FRESH'), findsWidgets);
+      now = close.add(const Duration(hours: 3));
+      await t.pump(const Duration(seconds: 31)); // timer 30 dtk menyegarkan tampilan tanpa muat ulang
+      expect(find.text('DATA LAMA • STALE'), findsOneWidget);
+      expect(find.textContaining('bukan kondisi market saat ini'), findsWidgets);
+      expect(find.textContaining('DATA LAMA: klasifikasi'), findsOneWidget);
+      expect(find.text('STALE'), findsWidgets);
+      await t.pumpWidget(const SizedBox()); // tab ditutup/dibuang: tidak ada timer tertinggal
+      await t.pump(const Duration(seconds: 61));
+      expect(t.takeException(), isNull);
+    });
+  });
+
+  group('review: struktur H1 dan HTF Alignment', () {
+    test('9 kombinasi internal x utama; konflik tidak disederhanakan', () {
+      const v = ['Bullish', 'Bearish', 'Netral'];
+      final exp = {
+        'Bullish/Bullish': 'ALIGNED BULLISH',
+        'Bearish/Bearish': 'ALIGNED BEARISH',
+        'Bullish/Bearish': 'CONFLICT',
+        'Bearish/Bullish': 'CONFLICT',
+      };
+      for (final a in v) {
+        for (final b in v) {
+          expect(obsHtfAlignment(a, b), exp['$a/$b'] ?? 'NEUTRAL', reason: '$a/$b');
+        }
+      }
+    });
+    test('contoh pengguna: urutan LH LH LL HL HH + bias bullish + utama bearish -> pembacaan swing bullish tetapi alignment CONFLICT', () {
+      expect(obsSwingRead('HH', 'HL'), 'Bullish (HH + HL)');
+      expect(obsHtfAlignment('Bullish', 'Bearish'), 'CONFLICT');
+      expect(obsSwingRead('LH', 'LL'), 'Bearish (LH + LL)');
+      expect(obsSwingRead('HH', 'LL'), startsWith('Melebar'));
+      expect(obsSwingRead('LH', 'HL'), startsWith('Menyempit'));
+      expect(obsSwingRead(null, 'HL'), 'N/A');
+    });
+    test('data nyata: alignment selalu konsisten dengan trend/trendMajor engine dan tidak mengubah keduanya', () {
+      var conflicts = 0;
+      for (final code in ['XAUUSD', 'BTCUSD']) {
+        for (var e = 12000; e <= 60000; e += 6000) {
+          final s = buildObsSnapshot(window(code, e), const ObsParams());
+          final h = s?.h1;
+          if (h == null) continue;
+          expect(h.alignment, obsHtfAlignment(h.trend, h.trendMajor));
+          if (h.alignment == 'CONFLICT') {
+            conflicts++;
+            expect(h.trend, isNot(h.trendMajor));
+          }
+        }
+      }
+      expect(conflicts, greaterThanOrEqualTo(0));
+    });
+    testWidgets('UI: tiga pembacaan struktur ditampilkan terpisah beserta HTF Alignment', (t) async {
+      final c = ObsController(fetch: (code, iv) async {
+        final w = window('XAUUSD', 30000);
+        return iv == '60m' ? w.h1 : (iv == '15m' ? w.m15 : w.m5);
+      });
+      await c.load();
+      await t.pumpWidget(MaterialApp(home: ObserverPage(controller: c)));
+      await t.pump();
+      for (final k in ['Bias H1 (struktur internal)', 'Struktur utama (swing 10)', 'Swing terakhir (pembacaan)', 'HTF Alignment']) {
+        await t.scrollUntilVisible(find.text(k), 200, scrollable: find.byType(Scrollable).first);
+        expect(find.text(k), findsOneWidget);
+      }
+      final h = c.snap!.h1!;
+      expect(find.text(h.alignment), findsWidgets);
+    });
+  });
+
+  group('review: OB freshness dan usia', () {
+    test('batas usia M5 (36/144 candle) dan M15 (32/96 candle)', () {
+      expect([for (final a in [0, 36, 37, 144, 145, 900]) obsAgeClass(a, '5m')], ['Recent', 'Recent', 'Aging', 'Aging', 'Old', 'Old']);
+      expect([for (final a in [0, 32, 33, 96, 97]) obsAgeClass(a, '15m')], ['Recent', 'Recent', 'Aging', 'Aging', 'Old']);
+    });
+    test('Unmitigated dan Mitigated dipisahkan dari usia; OB tua tidak otomatis berkualitas', () {
+      expect(obsMitigationLabel('Fresh'), 'Unmitigated');
+      expect(obsMitigationLabel('Mitigated'), 'Mitigated');
+      expect(obsPoiNote('Fresh', 'Old'), contains('tidak dianggap POI berkualitas'));
+      expect(obsPoiNote('Mitigated', 'Old'), contains('tidak dianggap POI berkualitas'));
+      expect(obsPoiNote('Fresh', 'Recent'), 'Baru dan belum termitigasi');
+      expect(obsPoiNote('Mitigated', 'Recent'), contains('menurun'));
+      expect(obsPoiNote('Invalid', 'Recent'), contains('Gugur'));
+      expect(obsAgeText(180, '5m'), '180 candle (15 jam)');
+      expect(obsAgeText(6, '5m'), '6 candle (30 menit)');
+    });
+    testWidgets('UI: Freshness, OB Age, Age Classification tampil terpisah', (t) async {
+      final c = ObsController(fetch: (code, iv) async {
+        final w = window('XAUUSD', 30000);
+        return iv == '60m' ? w.h1 : (iv == '15m' ? w.m15 : w.m5);
+      });
+      await c.load();
+      await t.pumpWidget(MaterialApp(home: ObserverPage(controller: c)));
+      await t.pump();
+      await t.scrollUntilVisible(find.textContaining('E. M5 Order Block Quality'), 300, scrollable: find.byType(Scrollable).first);
+      await t.tap(find.textContaining('E. M5 Order Block Quality'));
+      await t.pumpAndSettle();
+      if (c.snap!.obs.isNotEmpty) {
+        await t.scrollUntilVisible(find.text('OB Age').first, 200, scrollable: find.byType(Scrollable).first);
+        expect(find.text('OB Age'), findsWidgets);
+        expect(find.text('Age Classification'), findsWidgets);
+        expect(find.text('Freshness'), findsWidgets);
+      }
+    });
+  });
+
+  group('review: validasi simulasi', () {
+    List<Candle> path() => [c(0, 101, 101, 100.5, 100.8), c(1, 100.8, 101, 99.5, 100.5), c(2, 100.5, 104.5, 100.2, 104), c(3, 104, 105, 103, 104)];
+    test('Model A dan C memakai aturan isi/SL/TP/hold yang sama: dengan SL identik hasilnya identik', () {
+      final a = sim(path(), model: 'A');
+      final cc = sim(path(), model: 'C', sw: 98.5); // ekstrem sweep di dalam zona -> basis SL = distal, sama dengan A
+      for (final x in [a, cc]) {
+        expect([x.entry, x.sl, x.tp, x.outcome, x.r, x.mfe, x.mae, x.fillT, x.exitT], [100, 98, 104, ObsOutcome.tp, 2.0, a.mfe, a.mae, a.fillT, a.exitT]);
+      }
+    });
+    test('Model B: entry di midpoint, jarak SL lebih pendek, hasil R konsisten (TP = rr x jarak)', () {
+      final b = sim([c(0, 101, 101, 100.5, 100.8), c(1, 100.8, 101, 98.9, 99.5), c(2, 99.5, 102, 99.2, 101.8)], model: 'B');
+      expect(b.entry, 99);
+      expect(b.slDist, 1);
+      expect(b.tp, 101);
+      expect(b.outcome, ObsOutcome.tp);
+      expect(b.r, 2.0);
+    });
+    test('tanpa look-ahead: memotong atau merusak candle SESUDAH keluar tidak mengubah hasil', () {
+      final full = path();
+      final ref = sim(full);
+      final cut = sim(full.sublist(0, 3));
+      final junk = sim([...full.sublist(0, 3), c(3, 1, 1000, 0.001, 5)]);
+      for (final x in [cut, junk]) {
+        expect([x.outcome, x.r, x.exitT, x.mfe, x.mae], [ref.outcome, ref.r, ref.exitT, ref.mfe, ref.mae]);
+      }
+    });
+    test('SL dan TP satu candle: SL (konservatif); candle isi hanya SL; M1 menentukan urutan', () {
+      final d = [c(0, 101, 101, 100.5, 100.8), c(1, 100.8, 101, 99.5, 100.5), c(2, 100.5, 104.5, 97, 100)];
+      final r = sim(d);
+      expect(r.outcome, ObsOutcome.sl);
+      expect(r.r, -1.0);
+      expect(r.note, startsWith('SL dan TP pada candle yang sama'));
+      final t2 = d[2].t;
+      final m1 = [Candle(t2, 100.5, 104.5, 100.5, 104, 0), Candle(t2.add(const Duration(minutes: 1)), 104, 104, 97, 98, 0)];
+      final r2 = sim(d, m1: m1);
+      expect(r2.outcome, ObsOutcome.tp);
+      expect(r2.note, startsWith('urutan SL/TP ditentukan'));
+      final fillBoth = sim([c(0, 101, 101, 100.5, 100.8), c(1, 100.8, 105, 97, 100)]);
+      expect(fillBoth.outcome, ObsOutcome.sl); // candle isi menyentuh TP dan SL: hanya SL yang dievaluasi
+    });
+    test('spesifikasi kontrak dan risiko USD: XAUUSD 100 unit/lot, BTCUSD 1 unit/lot', () {
+      expect(contractSize('XAUUSD'), 100);
+      expect(contractSize('BTCUSD'), 1);
+      final x = sim(path(), code: 'XAUUSD', p: tp().copy(lot: 0.03));
+      expect(x.riskUsd, closeTo(2 * 100 * 0.03, 1e-9)); // jarak SL 2 USD x 100 oz x 0.03 lot = 6 USD
+      final b = sim(path(), code: 'BTCUSD', prox: 100, distal: 90, p: tp().copy(lot: 0.5));
+      expect(b.riskUsd, closeTo(10 * 1 * 0.5, 1e-9));
+    });
+    test('data nyata: invarian semua setup/model (SL-entry-TP, rr, risiko, urutan waktu, MFE/MAE tidak negatif, hasil konsisten dengan R)', () {
+      var n = 0, ambiguous = 0;
+      for (final code in ['XAUUSD', 'BTCUSD']) {
+        for (var e = 12000; e <= 66000; e += 6000) {
+          final p = ObsParams(lot: 0.03);
+          for (final su in buildObsSnapshot(window(code, e), p)!.setups) {
+            for (final m in su.models) {
+              if (m.entry == null) continue;
+              n++;
+              final bull = su.bull;
+              expect(bull ? m.sl! < m.entry! && m.entry! < m.tp! : m.sl! > m.entry! && m.entry! > m.tp!, isTrue, reason: su.id);
+              expect(m.tpDist, closeTo(p.rr * m.slDist!, 1e-6));
+              expect(m.riskUsd, closeTo(m.slDist! * contractSize(code) * p.lot, 1e-6));
+              if (m.note.startsWith('SL dan TP pada candle yang sama')) ambiguous++;
+              if (m.resolved) {
+                expect(m.fillT!.isBefore(su.readyT), isFalse, reason: 'isi tidak boleh sebelum setup siap: ${su.id}');
+                expect(m.exitT!.isBefore(m.fillT!), isFalse);
+                expect(m.mfe!, greaterThanOrEqualTo(0));
+                expect(m.mae!, greaterThanOrEqualTo(0));
+                if (m.outcome == ObsOutcome.tp) {
+                  expect(m.r, p.rr);
+                  expect(m.mfe!, greaterThanOrEqualTo(p.rr - 1e-9));
+                }
+                if (m.outcome == ObsOutcome.sl) {
+                  expect(m.r, -1.0);
+                  expect(m.mae!, greaterThanOrEqualTo(1.0 - 1e-9));
+                }
+              }
+            }
+          }
+        }
+      }
+      expect(n, greaterThan(20));
+      expect(ambiguous, greaterThanOrEqualTo(0));
+    });
+    testWidgets('UI: label GROSS SIMULATION di Simulasi, Log, dan Statistik; log/statistik berlabel HISTORIS', (t) async {
+      final c = ObsController(fetch: (code, iv) async {
+        final w = window('XAUUSD', 30000);
+        return iv == '60m' ? w.h1 : (iv == '15m' ? w.m15 : w.m5);
+      });
+      await c.load();
+      await t.pumpWidget(MaterialApp(home: ObserverPage(controller: c)));
+      await t.pump();
+      for (final k in ['F. Simulasi', 'G. Historical', 'H. Statistical']) {
+        await t.scrollUntilVisible(find.textContaining(k), 300, scrollable: find.byType(Scrollable).first);
+        await t.tap(find.textContaining(k));
+        await t.pumpAndSettle();
+        expect(find.textContaining('GROSS SIMULATION: tanpa spread, slippage, komisi, dan swap'), findsWidgets, reason: k);
+      }
+      expect(find.textContaining('HISTORIS'), findsWidgets);
+    });
+  });
+
+  group('review: layar HP', () {
+    ObsController mk2(List<String> calls) => ObsController(fetch: (code, iv) async {
+          calls.add('$code/$iv');
+          if (iv == '1m') return <Candle>[];
+          final w = window(code, code == 'XAUUSD' ? 30000 : 60000);
+          return iv == '60m' ? w.h1 : (iv == '15m' ? w.m15 : w.m5);
+        });
+    Widget app(ObsController c, Key k, double scale) => MaterialApp(
+        builder: (ctx, child) => MediaQuery(data: MediaQuery.of(ctx).copyWith(textScaler: TextScaler.linear(scale)), child: child!), home: ObserverPage(key: k, controller: c));
+    const titles = ['B. M15 POI', 'C. M5 Liquidity', 'D. M5 Displacement', 'E. M5 Order Block', 'F. Simulasi', 'G. Historical', 'H. Statistical'];
+
+    testWidgets('tanpa overflow/exception di 320x568, 360x640, 411x891 dan teks besar 1.3x/2.0x; semua bagian dibuka dan digulir', (t) async {
+      final calls = <String>[];
+      final c = mk2(calls);
+      await c.load();
+      var i = 0;
+      for (final (w, h, dpr, sc) in [(320.0, 568.0, 2.0, 1.0), (360.0, 640.0, 2.0, 1.3), (411.0, 891.0, 2.625, 1.0), (320.0, 568.0, 2.0, 2.0)]) {
+        t.view.physicalSize = Size(w * dpr, h * dpr);
+        t.view.devicePixelRatio = dpr;
+        await t.pumpWidget(app(c, ValueKey('m${i++}'), sc));
+        await t.pump();
+        expect(t.takeException(), isNull, reason: 'awal $w x $h x$sc');
+        final sc0 = find.byType(Scrollable).first;
+        for (final k in titles) {
+          await t.scrollUntilVisible(find.textContaining(k), 300, scrollable: sc0);
+          await t.tap(find.textContaining(k));
+          await t.pumpAndSettle();
+          expect(t.takeException(), isNull, reason: '$k @ $w x $h x$sc');
+        }
+        await t.drag(sc0, const Offset(0, -3000));
+        await t.pumpAndSettle();
+        await t.drag(sc0, const Offset(0, 6000));
+        await t.pumpAndSettle();
+        expect(t.takeException(), isNull, reason: 'gulir $w x $h x$sc');
+      }
+      addTearDown(t.view.reset);
+    });
+
+    testWidgets('slider dapat digeser (di layar 320 px), ganti XAUUSD/BTCUSD, M1 opsional, nonaktif/aktif, tab dibuka-ditutup-dibuka lagi', (t) async {
+      t.view.physicalSize = const Size(640, 1136);
+      t.view.devicePixelRatio = 2;
+      addTearDown(t.view.reset);
+      final calls = <String>[];
+      final c = mk2(calls);
+      await t.pumpWidget(app(c, const ValueKey('s1'), 1.0));
+      await t.pumpAndSettle();
+      expect(c.code, 'XAUUSD');
+      expect(calls.where((e) => e.endsWith('/1m')), isEmpty); // M1 hanya bila diaktifkan
+      final sc0 = find.byType(Scrollable).first;
+      await t.scrollUntilVisible(find.textContaining('F. Simulasi'), 300, scrollable: sc0);
+      await t.tap(find.textContaining('F. Simulasi'));
+      await t.pumpAndSettle();
+      await t.scrollUntilVisible(find.byType(Slider).first, 200, scrollable: sc0);
+      final before = c.params.bufM5;
+      await t.drag(find.byType(Slider).first, const Offset(40, 0));
+      await t.pumpAndSettle();
+      expect(c.params.bufM5, isNot(before));
+      expect(t.takeException(), isNull);
+      await t.drag(sc0, const Offset(0, 6000));
+      await t.pumpAndSettle();
+      await t.tap(find.text('BTCUSD'));
+      await t.pumpAndSettle();
+      expect(c.code, 'BTCUSD');
+      expect(c.snap!.code, 'BTCUSD');
+      expect(calls.any((e) => e.startsWith('BTCUSD/')), isTrue);
+      await t.tap(find.text('XAUUSD'));
+      await t.pumpAndSettle();
+      expect(c.snap!.code, 'XAUUSD');
+      await t.drag(sc0, const Offset(0, 6000));
+      await t.pumpAndSettle();
+      await t.tap(find.byType(Switch).last); // M1
+      await t.pumpAndSettle();
+      expect(c.useM1, isTrue);
+      expect(calls.any((e) => e.endsWith('/1m')), isTrue);
+      expect(c.snap, isNotNull); // M1 kosong tidak menggagalkan observasi
+      await t.tap(find.byType(Switch).first); // nonaktif
+      await t.pumpAndSettle();
+      expect(c.status, ObsStatus.disabled);
+      final n = calls.length;
+      await t.tap(find.byType(Switch).first); // aktif lagi
+      await t.pumpAndSettle();
+      expect(calls.length, greaterThan(n));
+      await t.pumpWidget(const SizedBox()); // tab ditutup
+      await t.pump(const Duration(seconds: 40));
+      await t.pumpWidget(app(c, const ValueKey('s2'), 1.0)); // dibuka lagi
+      await t.pumpAndSettle();
+      expect(find.text('SMC Observer'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+
+    testWidgets('loading dan error: indikator progres lalu pesan galat; data lama tetap tampil bila pembaruan gagal', (t) async {
+      t.view.physicalSize = const Size(640, 1136);
+      t.view.devicePixelRatio = 2;
+      addTearDown(t.view.reset);
+      var fail = false;
+      final c = ObsController(fetch: (code, iv) async {
+        if (fail) throw Exception('jaringan putus');
+        final w = window('XAUUSD', 30000);
+        return iv == '60m' ? w.h1 : (iv == '15m' ? w.m15 : w.m5);
+      });
+      await t.pumpWidget(app(c, const ValueKey('l1'), 1.0));
+      await t.pump();
+      expect(find.byType(CircularProgressIndicator), findsWidgets); // sebelum data
+      await t.pumpAndSettle();
+      expect(c.status, ObsStatus.ready);
+      fail = true;
+      await c.load();
+      await t.pumpAndSettle();
+      expect(c.status, ObsStatus.error);
+      expect(find.textContaining('Pembaruan terakhir gagal'), findsOneWidget);
+      expect(find.textContaining('Klasifikasi:'), findsOneWidget);
+      expect(t.takeException(), isNull);
+    });
+
+    test('ikon: hanya ikon Material bawaan (tanpa aset/font kustom) sehingga tampil benar di perangkat', () {
+      final src = File('lib/observer/observer_page.dart').readAsStringSync();
+      expect(RegExp(r'Icons\.\w+').allMatches(src).length, greaterThan(3));
+      expect(src.contains('IconData('), isFalse);
+      expect(src.contains('fontFamily'), isFalse);
     });
   });
 }

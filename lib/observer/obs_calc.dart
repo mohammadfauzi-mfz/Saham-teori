@@ -112,6 +112,28 @@ class ObsH1 {
   final double? atr, price;
   final List<ObsLiqPool> pools;
   const ObsH1(this.trend, this.trendMajor, this.swings, this.lastHigh, this.lastLow, this.lastBos, this.lastMss, this.atr, this.price, this.pools);
+
+  /// HTF Alignment: struktur internal (Bias H1) vs struktur utama. Konflik TIDAK disederhanakan menjadi satu arah.
+  String get alignment => obsHtfAlignment(trend, trendMajor);
+
+  /// Pembacaan urutan swing terakhir (label swing high & swing low terakhir) — pembacaan ketiga, terpisah.
+  String get swingRead => obsSwingRead(lastHigh?.label, lastLow?.label);
+}
+
+String obsHtfAlignment(String internal, String major) {
+  if (internal == 'Bullish' && major == 'Bullish') return 'ALIGNED BULLISH';
+  if (internal == 'Bearish' && major == 'Bearish') return 'ALIGNED BEARISH';
+  if ((internal == 'Bullish' && major == 'Bearish') || (internal == 'Bearish' && major == 'Bullish')) return 'CONFLICT';
+  return 'NEUTRAL';
+}
+
+String obsSwingRead(String? highLabel, String? lowLabel) {
+  if (highLabel == null || lowLabel == null) return 'N/A';
+  if (highLabel == 'HH' && lowLabel == 'HL') return 'Bullish (HH + HL)';
+  if (highLabel == 'LH' && lowLabel == 'LL') return 'Bearish (LH + LL)';
+  if (highLabel == 'HH' && lowLabel == 'LL') return 'Melebar (HH + LL)';
+  if (highLabel == 'LH' && lowLabel == 'HL') return 'Menyempit (LH + HL)';
+  return 'Belum jelas ($highLabel + $lowLabel)';
 }
 
 ObsBreakRow _row(ObsFrame f, SmcBreak b) => ObsBreakRow(b.typeName, b.bull, b.p, b.to, f.d[b.to].t);

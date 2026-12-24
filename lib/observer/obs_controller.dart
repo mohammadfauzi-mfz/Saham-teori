@@ -2,6 +2,7 @@
 // peta sendiri (tidak ada kebocoran antar-instrumen). Bila dinonaktifkan: tidak ada fetch, tidak ada kalkulasi, tidak ada tulis log.
 import 'package:flutter/foundation.dart';
 import '../data.dart' show Candle, closedOnly;
+import 'obs_fresh.dart';
 import 'obs_log.dart';
 import 'obs_snapshot.dart';
 import 'obs_types.dart';
@@ -15,7 +16,9 @@ const obsCodes = ['XAUUSD', 'BTCUSD'];
 class ObsController extends ChangeNotifier {
   final ObsFetch fetch;
   final ObsLog? log;
-  ObsController({required this.fetch, this.log});
+  /// Jam disuntikkan agar kesegaran data dapat diuji.
+  final DateTime Function() clock;
+  ObsController({required this.fetch, this.log, DateTime Function()? clock}) : clock = clock ?? DateTime.now;
 
   bool enabled = true;
   bool useM1 = false;
@@ -26,9 +29,18 @@ class ObsController extends ChangeNotifier {
   final Map<String, ObsData> _data = {};
   final Map<String, ObsSnapshot> _snap = {};
   final Map<String, List<ObsSetup>> _hist = {};
+  final Map<String, DateTime> _fetchedAt = {};
 
   ObsSnapshot? get snap => _snap[code];
   List<ObsSetup> get history => _hist[code] ?? const [];
+  DateTime? get fetchedAt => _fetchedAt[code];
+
+  /// Kesegaran data instrumen aktif terhadap jam saat ini (null bila belum ada data).
+  ObsFreshness? get freshness {
+    final s = snap, f = fetchedAt;
+    if (s == null || f == null) return null;
+    return obsFreshness(code: code, lastT: s.lastT, fetchedAt: f, now: clock());
+  }
 
   Future<List<Candle>> _tf(String c, String iv) async => closedOnly(await fetch(c, iv), iv, c);
 
@@ -59,6 +71,7 @@ class ObsController extends ChangeNotifier {
         return;
       }
       _data[c] = ObsData(c, r[0], r[1], r[2], m1: m1);
+      _fetchedAt[c] = clock();
       await _recompute(c);
       status = ObsStatus.ready;
     } catch (e) {

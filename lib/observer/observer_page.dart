@@ -1,9 +1,12 @@
 // Tab "SMC Observer": tampilan observasi numerik + log historis + statistik. Hanya tampilan; tidak mengirim order dan tidak menulis state trading.
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data.dart';
+import 'obs_calc.dart';
 import 'obs_controller.dart';
+import 'obs_fresh.dart';
 import 'obs_log.dart';
 import 'obs_snapshot.dart';
 import 'obs_types.dart';
@@ -19,13 +22,26 @@ class ObserverPage extends StatefulWidget {
 }
 
 class _ObserverPageState extends State<ObserverPage> {
+  bool _live = false; // hasil terakhir kesegaran data (dipakai tag bagian A-F)
+  String get _liveTag => _live ? 'LIVE' : 'DATA LAMA';
+  Color get _liveCol => _live ? Colors.tealAccent : Colors.amberAccent;
   ObsController? _c;
   String? _initErr;
+  Timer? _tick; // menyegarkan status FRESH/STALE seiring waktu tanpa memuat ulang data
 
   @override
   void initState() {
     super.initState();
+    _tick = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (mounted) setState(() {});
+    });
     _init();
+  }
+
+  @override
+  void dispose() {
+    _tick?.cancel();
+    super.dispose();
   }
 
   Future<void> _init() async {
@@ -156,10 +172,46 @@ class _ObserverPageState extends State<ObserverPage> {
       ]),
       if (s != null)
         Text(
-            'Data: ${s.counts.entries.map((e) => '${e.key} ${e.value}').join(' • ')} • candle M5 terakhir ${_t(s.asOf)} (waktu lokal) • sumber ${dataSrc[c.code] ?? '-'}\n'
+            'Sumber ${dataSrc[c.code] ?? '-'} • ${s.counts.entries.map((e) => '${e.key} ${e.value}').join(' • ')} candle\n'
             'Hanya observasi: bukan sinyal BUY/SELL, tidak mengirim order. Semua angka berasal dari candle tertutup; "N/A" = data tidak tersedia.',
             style: const TextStyle(fontSize: 10.5, color: _muted, height: 1.3)),
+      if (c.freshness != null) _freshCard(c.freshness!),
     ]);
+  }
+
+  // ---------------------------------------------------------------- kesegaran data
+  String _ago(int m) => m < 1 ? 'baru saja' : (m < 120 ? '$m mnt lalu' : '${(m / 60).toStringAsFixed(1)} jam lalu');
+
+  Widget _freshCard(ObsFreshness fr) {
+    final col = fr.fresh ? Colors.tealAccent : Colors.amberAccent;
+    return Container(
+      key: const ValueKey('obsFresh'),
+      width: double.infinity,
+      margin: const EdgeInsets.only(top: 8),
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(color: col.withOpacity(0.08), borderRadius: BorderRadius.circular(8), border: Border.all(color: col.withOpacity(0.4))),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Icon(fr.fresh ? Icons.sensors : Icons.warning_amber_rounded, size: 16, color: col),
+          const SizedBox(width: 6),
+          Expanded(child: Text(fr.label, style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: col))),
+        ]),
+        if (fr.staleNote != null) Padding(padding: const EdgeInsets.only(top: 3), child: Text(fr.staleNote!, style: const TextStyle(fontSize: 11.5, color: Colors.amberAccent))),
+        const SizedBox(height: 3),
+        Text('Data diperbarui ${_t(fr.fetchedAt)} (${_ago(fr.fetchAgeMin)}, waktu lokal). Bagian A–F = snapshot data ini; bagian G–H = HISTORIS (log tersimpan), bukan kondisi market saat ini.',
+            style: const TextStyle(fontSize: 10.5, color: _muted, height: 1.3)),
+        for (final e in fr.tfs)
+          Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text.rich(
+                  TextSpan(children: [
+                    TextSpan(text: '${e.tf}  ', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    TextSpan(text: 'candle terakhir buka ${_t(e.openT)} • tutup ${_t(e.closeT)} • ${_ago(e.lagMin)} • '),
+                    TextSpan(text: e.fresh ? 'FRESH' : 'STALE', style: TextStyle(fontWeight: FontWeight.w800, color: e.fresh ? Colors.tealAccent : Colors.amberAccent)),
+                  ]),
+                  style: const TextStyle(fontSize: 11, color: Colors.white70, height: 1.25))),
+      ]),
+    );
   }
 
   // ---------------------------------------------------------------- format
@@ -171,7 +223,7 @@ class _ObserverPageState extends State<ObserverPage> {
 
   String _n(double? v, {int? dec, int? fix}) => v == null || v.isNaN ? 'N/A' : v.toStringAsFixed(fix ?? dec ?? 2);
 
-  Widget _card(String title, List<Widget> kids, {String? sub, bool open = false}) => Card(
+  Widget _card(String title, List<Widget> kids, {String? sub, bool open = false, String? tag, Color? tagColor}) => Card(
         margin: const EdgeInsets.only(top: 8),
         color: Colors.white.withOpacity(0.04),
         child: Theme(
@@ -181,7 +233,13 @@ class _ObserverPageState extends State<ObserverPage> {
             tilePadding: const EdgeInsets.symmetric(horizontal: 12),
             childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
             title: Text(title, style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w700)),
-            subtitle: sub == null ? null : Text(sub, style: const TextStyle(fontSize: 11, color: _muted)),
+            subtitle: (sub == null && tag == null)
+                ? null
+                : Text.rich(TextSpan(children: [
+                    if (tag != null) TextSpan(text: tag, style: TextStyle(color: tagColor ?? _muted, fontWeight: FontWeight.w800)),
+                    if (tag != null && sub != null) const TextSpan(text: ' • '),
+                    if (sub != null) TextSpan(text: sub),
+                  ]), style: const TextStyle(fontSize: 11, color: _muted)),
             expandedCrossAxisAlignment: CrossAxisAlignment.start,
             children: kids,
           ),
@@ -204,6 +262,7 @@ class _ObserverPageState extends State<ObserverPage> {
   List<Widget> _sections(ObsController c, ObsSnapshot s) {
     final dec = decFor(c.code);
     String f(double? v) => _n(v, dec: dec);
+    _live = c.freshness?.fresh ?? false;
     return [
       _classCard(s),
       _h1Card(s, f),
@@ -233,6 +292,9 @@ class _ObserverPageState extends State<ObserverPage> {
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text('Klasifikasi: ${obsClassName(k.cls)}${k.setup != null ? (k.setup!.bull ? ' • OB bullish' : ' • OB bearish') : ''}', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: col)),
           const SizedBox(height: 4),
+          if (!_live) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text('DATA LAMA: klasifikasi dihitung dari candle M5 terakhir ${_t(s.asOf)}; bukan kondisi market saat ini.', style: const TextStyle(fontSize: 11.5, color: Colors.amberAccent, fontWeight: FontWeight.w700))),
+          if (k.setup != null && k.setup!.kind == 'CONTINUATION' && s.h1?.alignment == 'CONFLICT')
+            const Padding(padding: EdgeInsets.only(bottom: 4), child: Text('Perhatian: struktur H1 internal dan utama berkonflik (lihat bagian A).', style: TextStyle(fontSize: 11.5, color: Colors.amberAccent))),
           Text(k.why, style: const TextStyle(fontSize: 12)),
           const SizedBox(height: 4),
           Text('Harga M5 ${_n(s.price, dec: decFor(s.code))} • ATR M5 ${_n(s.atr5, dec: decFor(s.code))} • ATR M15 ${_n(s.atr15, dec: decFor(s.code))}', style: const TextStyle(fontSize: 11, color: _muted)),
@@ -246,8 +308,15 @@ class _ObserverPageState extends State<ObserverPage> {
     final h = s.h1;
     if (h == null) return _card('A. H1 Market Context', [const Text('N/A: candle H1 belum cukup', style: TextStyle(color: _muted))]);
     return _card('A. H1 Market Context', [
+      _sep('Struktur ditampilkan terpisah'),
       _kv('Bias H1 (struktur internal)', h.trend, color: h.trend == 'Bullish' ? _dir(true) : (h.trend == 'Bearish' ? _dir(false) : null)),
-      _kv('Struktur utama (swing 10)', h.trendMajor),
+      _kv('Struktur utama (swing 10)', h.trendMajor, color: h.trendMajor == 'Bullish' ? _dir(true) : (h.trendMajor == 'Bearish' ? _dir(false) : null)),
+      _kv('Swing terakhir (pembacaan)', h.swingRead),
+      _kv('HTF Alignment', h.alignment, color: h.alignment == 'ALIGNED BULLISH' ? _dir(true) : (h.alignment == 'ALIGNED BEARISH' ? _dir(false) : Colors.amberAccent)),
+      if (h.alignment == 'CONFLICT')
+        Text('Internal ${h.trend} vs utama ${h.trendMajor}: struktur berkonflik dan tidak diringkas menjadi satu arah.', style: const TextStyle(fontSize: 11, color: Colors.amberAccent)),
+      if (h.alignment == 'NEUTRAL') const Text('Salah satu struktur Netral: arah HTF belum jelas.', style: TextStyle(fontSize: 11, color: _muted)),
+      _sep('Level dan swing'),
       _kv('Harga H1 / ATR H1 (14)', '${f(h.price)} / ${f(h.atr)}'),
       _kv('Swing High terakhir', h.lastHigh == null ? 'N/A' : '${f(h.lastHigh!.p)} (${h.lastHigh!.label}, ${_t(h.lastHigh!.t)})'),
       _kv('Swing Low terakhir', h.lastLow == null ? 'N/A' : '${f(h.lastLow!.p)} (${h.lastLow!.label}, ${_t(h.lastLow!.t)})'),
@@ -257,26 +326,41 @@ class _ObserverPageState extends State<ObserverPage> {
       _sep('Liquidity pool relevan (belum disapu)'),
       if (h.pools.isEmpty) const Text('N/A', style: TextStyle(color: _muted, fontSize: 12)),
       for (final p in h.pools) _kv('${p.side} ${p.tag}', f(p.level)),
-    ], sub: '${h.trend} • ATR ${f(h.atr)}', open: true);
+    ], sub: '${h.alignment} • internal ${h.trend} / utama ${h.trendMajor}', open: true, tag: _liveTag, tagColor: _liveCol);
   }
 
   Widget _poiCard(ObsSnapshot s, String Function(double?) f) {
     return _card('B. M15 POI Analyzer', [
       if (s.poi.isEmpty) const Text('N/A: tidak ada POI M15 aktif', style: TextStyle(color: _muted, fontSize: 12)),
       for (var i = 0; i < s.poi.length; i++) ...[
-        _sep('${i == 0 ? 'Paling relevan • ' : ''}${s.poi[i].kind} ${s.poi[i].bull ? 'bullish' : 'bearish'} • ${_t(s.poi[i].t)}'),
+        _sep('${i == 0 ? 'Terdekat dengan harga • ' : ''}${s.poi[i].kind} ${s.poi[i].bull ? 'bullish' : 'bearish'} • ${_t(s.poi[i].t)}'),
         _kv('Batas atas / bawah', '${f(s.poi[i].hi)} / ${f(s.poi[i].lo)}'),
         _kv('Midpoint', f(s.poi[i].mid)),
         _kv('Equilibrium 50% (range)', f(s.poi[i].eq)),
         _kv('Premium / Discount', s.poi[i].pd),
         _kv('Jarak harga ke zona', '${f(s.poi[i].dist)} (${s.poi[i].side})'),
-        _kv('Freshness', '${s.poi[i].touches == 0 ? 'Fresh' : 'Disentuh ${s.poi[i].touches}×'} • ${s.poi[i].status}'),
+        _kv('Freshness', '${s.poi[i].touches == 0 ? 'Unmitigated' : 'Mitigated (disentuh ${s.poi[i].touches}×)'} • ${s.poi[i].status}'),
+        ..._ageRows(_m15Age(s, s.poi[i].t), '15m', s.poi[i].touches == 0 ? 'Fresh' : 'Mitigated', 'POI'),
       ],
-    ], sub: s.poi.isEmpty ? 'N/A' : '${s.poi.first.kind} ${s.poi.first.bull ? 'bull' : 'bear'} ${f(s.poi.first.lo)}–${f(s.poi.first.hi)}');
+    ], tag: _liveTag, tagColor: _liveCol, sub: s.poi.isEmpty ? 'N/A' : '${s.poi.first.kind} ${s.poi.first.bull ? 'bull' : 'bear'} ${f(s.poi.first.lo)}–${f(s.poi.first.hi)}');
+  }
+
+  int _m15Age(ObsSnapshot s, DateTime t) {
+    final l = s.lastT['M15'];
+    return l == null ? 0 : (l.difference(t).inMinutes ~/ 15).clamp(0, 1 << 30);
+  }
+
+  List<Widget> _ageRows(int age, String iv, String state, String what) {
+    final cls = obsAgeClass(age, iv);
+    return [
+      _kv('$what Age', obsAgeText(age, iv)),
+      _kv('Age Classification', cls, color: cls == 'Recent' ? _dir(true) : (cls == 'Old' ? Colors.amberAccent : null)),
+      Text(obsPoiNote(state, cls), style: TextStyle(fontSize: 10.5, color: cls == 'Old' ? Colors.amberAccent : _muted)),
+    ];
   }
 
   Widget _liqCard(ObsSnapshot s, String Function(double?) f) {
-    return _card('C. M5 Liquidity Observer', [
+    return _card('C. M5 Liquidity Observer', tag: _liveTag, tagColor: _liveCol, [
       if (s.liq.isEmpty) const Text('N/A', style: TextStyle(color: _muted, fontSize: 12)),
       for (final l in s.liq) ...[
         _sep('${l.side} • ${l.tag} • ${l.swept ? 'Swept' : 'Not swept'}'),
@@ -292,7 +376,7 @@ class _ObserverPageState extends State<ObserverPage> {
   }
 
   Widget _dispCard(ObsSnapshot s, String Function(double?) f) {
-    return _card('D. M5 Displacement & Struktur', [
+    return _card('D. M5 Displacement & Struktur', tag: _liveTag, tagColor: _liveCol, [
       if (s.disp.isEmpty) const Text('N/A', style: TextStyle(color: _muted, fontSize: 12)),
       for (final d in s.disp) ...[
         _sep('${d.bull ? 'Bullish' : 'Bearish'} ${d.type} • ${d.status}'),
@@ -305,13 +389,14 @@ class _ObserverPageState extends State<ObserverPage> {
   }
 
   Widget _obCard(ObsSnapshot s, String Function(double?) f) {
-    return _card('E. M5 Order Block Quality', [
+    return _card('E. M5 Order Block Quality', tag: _liveTag, tagColor: _liveCol, [
       if (s.obs.isEmpty) const Text('N/A: tidak ada OB M5', style: TextStyle(color: _muted, fontSize: 12)),
       for (final o in s.obs) ...[
-        _sep('OB ${o.bull ? 'bullish' : 'bearish'} • ${_t(o.t)} • ${o.q.state}'),
+        _sep('OB ${o.bull ? 'bullish' : 'bearish'} • ${_t(o.t)} • ${obsMitigationLabel(o.q.state)} • ${obsAgeClass(o.q.age, '5m')}'),
         _kv('Proximal / Distal', '${f(o.q.proximal)} / ${f(o.q.distal)}'),
         _kv('Midpoint 50%', f(o.q.mid)),
-        _kv('Umur (candle M5)', '${o.q.age}'),
+        _kv('Freshness', obsMitigationLabel(o.q.state)),
+        ..._ageRows(o.q.age, '5m', o.q.state, 'OB'),
         _kv('Mitigation count', '${o.q.mitigations}'),
         _kv('Penetration', '${_n(o.q.penetrationPct, fix: 0)}%'),
         _kv('Displacement origin', o.displacement ?? 'N/A'),
@@ -324,7 +409,8 @@ class _ObserverPageState extends State<ObserverPage> {
     final p = c.params;
     final st = s.cls.setup ?? (s.setups.isEmpty ? null : s.setups.last);
     return _card('F. Simulasi Entry / SL / TP (riset)', [
-      const Text('Hanya simulasi untuk penelitian. Tidak ada order ke MT5/Deriv. Tanpa spread/slippage; SL dan TP di candle yang sama dihitung SL.', style: TextStyle(fontSize: 10.5, color: _muted)),
+      _gross(),
+      const Text('Hanya simulasi untuk penelitian. Tidak ada order ke MT5/Deriv. Isi = sentuh harga limit; candle isi hanya dievaluasi untuk SL; SL dan TP di candle yang sama dihitung SL (kecuali M1 menunjukkan urutan).', style: TextStyle(fontSize: 10.5, color: _muted)),
       _sl('Buffer SL ATR M5', p.bufM5, 0, 2, (v) => c.previewParams(p.copy(bufM5: v)), (v) => c.setParams(p.copy(bufM5: v)).then((_) => _savePrefs())),
       _sl('Buffer SL ATR M15', p.bufM15, 0, 2, (v) => c.previewParams(p.copy(bufM15: v)), (v) => c.setParams(p.copy(bufM15: v)).then((_) => _savePrefs())),
       _sl('TP referensi (R)', p.rr, 1, 5, (v) => c.previewParams(p.copy(rr: v)), (v) => c.setParams(p.copy(rr: v)).then((_) => _savePrefs())),
@@ -354,13 +440,21 @@ class _ObserverPageState extends State<ObserverPage> {
             _kv('Reference TP / jarak', '${f(m.tp)} / ${f(m.tpDist)}'),
             _kv('Risk/Reward', '1 : ${_n(m.rr, fix: 2)}'),
             _kv('Risiko (USD, lot ${p.lot})', _n(m.riskUsd, fix: 2)),
-            _kv('Hasil simulasi', '${m.outcome.name.toUpperCase()}${m.r == null ? '' : ' (${m.r!.toStringAsFixed(2)}R)'}'),
+            _kv('Hasil simulasi (gross)', '${m.outcome.name.toUpperCase()}${m.r == null ? '' : ' (${m.r!.toStringAsFixed(2)}R)'}'),
             if (m.note.isNotEmpty) Text(m.note, style: const TextStyle(fontSize: 10.5, color: _muted)),
           ],
         ],
       ],
-    ], sub: 'Buffer M5 ${p.bufM5}× • M15 ${p.bufM15}× • TP ${p.rr}R');
+    ], tag: 'GROSS', tagColor: Colors.amberAccent, sub: 'Buffer M5 ${p.bufM5}× • M15 ${p.bufM15}× • TP ${p.rr}R');
   }
+
+  Widget _gross() => Container(
+      key: const ValueKey('obsGross'),
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.all(8),
+      decoration: BoxDecoration(color: Colors.amber.withOpacity(0.12), borderRadius: BorderRadius.circular(8)),
+      child: const Text('GROSS SIMULATION: tanpa spread, slippage, komisi, dan swap. Hasil bersih biaya transaksi nyata akan lebih rendah.', style: TextStyle(fontSize: 11.5, color: Colors.amberAccent, fontWeight: FontWeight.w700)));
 
   Widget _sl(String label, double v, double lo, double hi, void Function(double) prev, void Function(double) on) => Row(children: [
         Expanded(flex: 4, child: Text(label, style: const TextStyle(fontSize: 12, color: _muted))),
@@ -380,7 +474,8 @@ class _ObserverPageState extends State<ObserverPage> {
   Widget _histCard(ObsController c, String Function(double?) f) {
     final all = [for (final x in c.history) if (x.psig == c.params.sig) x].reversed.toList();
     return _card('G. Historical Observation Log', [
-      Text('Tersimpan di perangkat per instrumen (${c.code}); identitas stabil berbasis waktu, tanpa duplikat. Total ${c.history.length} catatan, ${all.length} dengan parameter saat ini.', style: const TextStyle(fontSize: 10.5, color: _muted)),
+      _gross(),
+      Text('HISTORIS, bukan kondisi saat ini. Tersimpan di perangkat per instrumen (${c.code}); identitas stabil berbasis waktu, tanpa duplikat. Total ${c.history.length} catatan, ${all.length} dengan parameter saat ini.', style: const TextStyle(fontSize: 10.5, color: _muted)),
       if (all.isEmpty) const Padding(padding: EdgeInsets.only(top: 6), child: Text('N/A: belum ada catatan', style: TextStyle(fontSize: 12, color: _muted))),
       for (final x in all.take(30)) ...[
         _sep('${_t(x.readyT)} • ${x.kind} ${x.bull ? 'bull' : 'bear'} • ${x.session}'),
@@ -391,13 +486,14 @@ class _ObserverPageState extends State<ObserverPage> {
         for (final m in x.models)
           _kv('Model ${m.model}', m.entry == null ? m.note : 'E ${f(m.entry)} SL ${f(m.sl)} TP ${f(m.tp)} → ${m.outcome.name}${m.r == null ? '' : ' ${m.r!.toStringAsFixed(2)}R'}'),
       ],
-    ], sub: '${all.length} catatan');
+    ], tag: 'HISTORIS', tagColor: Colors.white70, sub: '${all.length} catatan');
   }
 
   Widget _statCard(ObsController c) {
     final sig = c.params.sig;
     final kids = <Widget>[
-      const Text('Hanya trade simulasi yang SELESAI (TP/SL/Expired); noFill tidak dihitung. In-sample = 70% pertama (kronologis), out-of-sample = 30% terakhir. Statistik tidak membuktikan keunggulan strategi sebelum sampel memadai.',
+      _gross(),
+      const Text('HISTORIS. Hanya trade simulasi yang SELESAI (TP/SL/Expired); noFill tidak dihitung. In-sample = 70% pertama (kronologis), out-of-sample = 30% terakhir. Statistik tidak membuktikan keunggulan strategi sebelum sampel memadai.',
           style: TextStyle(fontSize: 10.5, color: _muted)),
     ];
     for (final m in const ['A', 'B', 'C']) {
@@ -405,6 +501,12 @@ class _ObserverPageState extends State<ObserverPage> {
       final all = obsStat(t);
       kids.add(_sep('Model $m — ${all.adequacy}'));
       kids.addAll(_statRows('Semua', all));
+      if (all.n > 0) {
+        final amb = t.where((x) => x.m.note.startsWith('SL dan TP pada candle yang sama')).length;
+        final fillSl = t.where((x) => x.m.note.startsWith('SL tersentuh pada candle pengisian')).length;
+        final viaM1 = t.where((x) => x.m.note.startsWith('urutan SL/TP ditentukan')).length;
+        kids.add(_kv('  Ambigu SL+TP satu candle → SL • SL di candle isi • urut via M1', '$amb • $fillSl • $viaM1'));
+      }
       final sp = obsSplit(t);
       kids.addAll(_statRows('In-sample', obsStat(sp.inS)));
       kids.addAll(_statRows('Out-of-sample', obsStat(sp.outS)));
@@ -413,7 +515,7 @@ class _ObserverPageState extends State<ObserverPage> {
     kids.add(_sep('Segmen (Model A)'));
     obsSegments(tA).forEach((k, v) => kids.addAll(_statRows(k, v, compact: true)));
     final n = obsStat(tA).n;
-    return _card('H. Statistical Research Dashboard', kids, sub: '${c.code} • Model A n=$n');
+    return _card('H. Statistical Research Dashboard', kids, tag: 'HISTORIS • GROSS', tagColor: Colors.amberAccent, sub: '${c.code} • Model A n=$n');
   }
 
   List<Widget> _statRows(String name, ObsStat s, {bool compact = false}) {
