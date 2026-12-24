@@ -380,12 +380,12 @@ void main() {
       expect(t.takeException(), isNull);
       final e = ObsController(fetch: (a, b) async => <Candle>[]);
       await e.load();
-      await t.pumpWidget(MaterialApp(home: ObserverPage(controller: e)));
+      await t.pumpWidget(MaterialApp(home: ObserverPage(key: const ValueKey('e'), controller: e)));
       await t.pump();
       expect(find.text('Data belum tersedia'), findsOneWidget);
       final x = ObsController(fetch: (a, b) async => throw Exception('putus'));
       await x.load();
-      await t.pumpWidget(MaterialApp(home: ObserverPage(controller: x)));
+      await t.pumpWidget(MaterialApp(home: ObserverPage(key: const ValueKey('x'), controller: x)));
       await t.pump();
       expect(find.text('Gagal memuat data'), findsOneWidget);
     });
