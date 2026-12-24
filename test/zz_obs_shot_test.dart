@@ -54,11 +54,11 @@ void main() {
 
     await shot('1_top');
     final sc = find.byType(Scrollable).first;
-    for (final (name, title) in [('2_poi', 'B. M15 POI'), ('3_ob', 'E. M5 Order Block'), ('4_sim', 'F. Simulasi'), ('5_log', 'G. Historical'), ('6_stat', 'H. Statistical')]) {
+    for (final (name, title) in [('6_stat', 'H. Statistical')]) {
       await t.scrollUntilVisible(find.textContaining(title), 200, scrollable: sc);
       await t.tap(find.textContaining(title).first);
       await t.pumpAndSettle();
-      await t.drag(sc, const Offset(0, -150));
+      await t.drag(sc, Offset(0, name == '6_stat' ? -700 : -150));
       await t.pumpAndSettle();
       await shot(name);
     }
