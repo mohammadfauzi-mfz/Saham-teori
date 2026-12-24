@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../data.dart';
-import 'obs_calc.dart';
 import 'obs_controller.dart';
 import 'obs_log.dart';
 import 'obs_snapshot.dart';

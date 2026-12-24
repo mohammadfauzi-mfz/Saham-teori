@@ -104,7 +104,7 @@ void main() {
       expect(b.sl, 98);
       expect(sim(d, model: 'C').outcome, ObsOutcome.open);
       expect(sim(d, model: 'C').entry, isNull);
-      final cc = sim(d, model: 'C', sw: 97, b5: 0);
+      final cc = sim(d, model: 'C', sw: 97);
       expect(cc.sl, 97);
       expect(cc.slDist, 3);
       final sell = sim([c(0, 98, 98.5, 97.8, 98), c(1, 99, 100.2, 98.9, 99.5), c(2, 99.5, 99.8, 95.9, 96)], bull: false, prox: 100, distal: 102);

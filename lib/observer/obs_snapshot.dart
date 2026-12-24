@@ -1,5 +1,4 @@
 // Ringkasan observasi untuk UI: gabungan semua modul A-F. Tidak ada I/O di sini.
-import '../data.dart';
 import '../smc.dart';
 import 'obs_calc.dart';
 import 'obs_types.dart';
