@@ -1216,6 +1216,7 @@ void main() {
       await t.tapAt(t.getTopLeft(title) + const Offset(8, 8));
       await t.pumpAndSettle();
       final lv = find.textContaining('Level Model A (OB M5)');
+      expect(lv.evaluate().length, 1, reason: 'tiles=${find.byType(ExpansionTile).evaluate().length} level=${find.textContaining('Level Model').evaluate().length} ob=${find.textContaining('OB bearish').evaluate().length + find.textContaining('OB bullish').evaluate().length}');
       await t.scrollUntilVisible(lv, 100, scrollable: sc).catchError((e) => throw 'langkah 3: $e');
       expect(lv, findsOneWidget);
       expect(find.textContaining('walau OB ditolak'), findsWidgets);
