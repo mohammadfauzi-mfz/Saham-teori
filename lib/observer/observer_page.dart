@@ -402,13 +402,7 @@ class _ObserverPageState extends State<ObserverPage> {
                     TextSpan(text: e.gate ? (e.pass ? 'LULUS ' : 'GAGAL ') : 'INFO ', style: TextStyle(fontWeight: FontWeight.w800, color: !e.gate ? Colors.white54 : (e.pass ? Colors.tealAccent : const Color(0xFFFF7F6E)))),
                     TextSpan(text: '${e.name}: ${e.detail}'),
                   ]), style: const TextStyle(fontSize: 11, height: 1.25))),
-            Builder(builder: (_) {
-              final m = c.setup.model(_planModel);
-              final txt = m == null || m.entry == null
-                  ? 'Level Model $_planModel (OB ${c.tf}): N/A'
-                  : 'Level Model $_planModel (OB ${c.tf}): Entry ${f(m.entry)} • SL ${f(m.sl)} • TP ${f(m.tp)} • RR ${m.rr?.toStringAsFixed(2) ?? 'N/A'}';
-              return Padding(padding: const EdgeInsets.only(top: 4), child: Text('$txt (simulasi, ditampilkan walau OB ditolak; bukan sinyal)', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white70)));
-            }),
+            Padding(padding: const EdgeInsets.only(top: 4), child: Text(obsCandLevels(c, _planModel, f), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.white70))),
             Padding(padding: const EdgeInsets.only(top: 2), child: Text('Status simulasi Model A: ${c.simNote} (terpisah dari kualitas OB; hanya menentukan ketersediaan rencana).', style: const TextStyle(fontSize: 10.5, color: _muted))),
             if (c.counterTrend) Text('Counter-trend: melawan ${c.opposed.join(', ')} (label, bukan penolakan).', style: const TextStyle(fontSize: 10.5, color: Colors.amberAccent)),
           ],
@@ -668,4 +662,12 @@ class _ObserverPageState extends State<ObserverPage> {
       _kv('  MFE • MAE rata-rata', '${_n(s.avgMfe, fix: 2)}R • ${_n(s.avgMae, fix: 2)}R'),
     ];
   }
+}
+
+/// Level simulasi (Entry/SL/TP/RR) sebuah kandidat OB, ditampilkan walau OB ditolak (informasi; bukan sinyal).
+String obsCandLevels(ObsCand c, String model, String Function(double?) f) {
+  final m = c.setup.model(model);
+  final head = 'Level Model $model (OB ${c.tf})';
+  if (m == null || m.entry == null) return '$head: N/A (simulasi, ditampilkan walau OB ditolak; bukan sinyal)';
+  return '$head: Entry ${f(m.entry)} • SL ${f(m.sl)} • TP ${f(m.tp)} • RR ${m.rr?.toStringAsFixed(2) ?? 'N/A'} (simulasi, ditampilkan walau OB ditolak; bukan sinyal)';
 }

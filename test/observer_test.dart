@@ -1199,33 +1199,27 @@ void main() {
       await off.load();
       expect([fetched, d2.listSync().length], [0, 0]);
     });
-    testWidgets('UI: rincian kriteria OB menampilkan Entry/SL/TP walau OB ditolak', (t) async {
-      final w = window('XAUUSD', 15000);
-      final now = w.m5.last.t.add(const Duration(minutes: 6));
-      final c = ObsController(clock: () => now, fetch: (code, iv) async => iv == '60m' ? w.h1 : (iv == '15m' ? w.m15 : w.m5));
-      await c.setCode('XAUUSD');
-      await t.pumpWidget(MaterialApp(home: ObserverPage(key: const ValueKey('lv'), controller: c)));
-      await t.pump();
-      final sc = find.byType(Scrollable).first;
-      final h = c.snap!.hier!;
-      expect(h.m5, isNotNull);
-      await t.scrollUntilVisible(find.text('HIERARCHICAL OB EVALUATION'), 200, scrollable: sc).catchError((e) => throw 'langkah 1: $e');
-      final title = find.textContaining('Rincian kriteria OB M5');
-      await t.scrollUntilVisible(title, 100, scrollable: sc).catchError((e) => throw 'langkah 2: $e');
-      await t.ensureVisible(title);
-      final tile = find.ancestor(of: title, matching: find.byType(ListTile)).first;
-      await t.ensureVisible(tile);
-      await t.tapAt(t.getTopLeft(tile) + const Offset(10, 10));
-      await t.pumpAndSettle();
-      final lv = find.textContaining('Level Model A (OB M5)');
-      expect(lv.evaluate().length, 1, reason: 'tiles=${find.byType(ExpansionTile).evaluate().length} level=${find.textContaining('Level Model').evaluate().length} ob=${find.textContaining('OB bearish').evaluate().length + find.textContaining('OB bullish').evaluate().length}');
-      await t.scrollUntilVisible(lv, 100, scrollable: sc).catchError((e) => throw 'langkah 3: $e');
-      expect(lv, findsOneWidget);
-      expect(find.textContaining('walau OB ditolak'), findsWidgets);
-      final m = h.m5!.setup.model('A')!;
-      expect(m.entry, isNotNull);
-      expect(t.takeException(), isNull);
-      await t.pumpWidget(const SizedBox());
+    test('level Entry/SL/TP kandidat tetap tampil walau OB ditolak, dan sama dengan simulasi OB itu', () {
+      final h = buildObsSnapshot(window('XAUUSD', 15000), const ObsParams())!.hier!;
+      final cs = [if (h.m5 != null) h.m5!, if (h.m15 != null) h.m15!];
+      expect(cs, isNotEmpty);
+      for (final c in cs) {
+        for (final m in ['A', 'B', 'C']) {
+          final x = c.setup.model(m);
+          final txt = obsCandLevels(c, m, (v) => v == null ? 'N/A' : v.toStringAsFixed(2));
+          expect(txt, contains('Level Model $m (OB ${c.tf})'));
+          if (x?.entry != null) {
+            expect(txt, contains('Entry ${x!.entry!.toStringAsFixed(2)}'));
+            expect(txt, contains('SL ${x.sl!.toStringAsFixed(2)}'));
+            expect(txt, contains('TP ${x.tp!.toStringAsFixed(2)}'));
+          } else {
+            expect(txt, contains('N/A'));
+          }
+        }
+      }
+      final rej = ObsCand('M5', hs('m5', 100), obsCriteria(tf: 'M5', s: hs('m5', 100), state: 'Fresh', age: 5, ageClass: 'Recent', poiPct: 10), 'Fresh', 5, 'Recent', 'CONFLICT', const [], '');
+      expect(rej.qualifies, isFalse);
+      expect(obsCandLevels(rej, 'A', (v) => '$v'), allOf(contains('Entry'), contains('SL'), contains('TP'), contains('ditolak')));
     });
     testWidgets('UI: kartu log/statistik hierarki memisahkan M5 FIRST dan M15 FALLBACK; label Model C M15', (t) async {
       final w = window('BTCUSD', 60000);
