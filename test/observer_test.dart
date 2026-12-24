@@ -1200,25 +1200,27 @@ void main() {
       expect([fetched, d2.listSync().length], [0, 0]);
     });
     testWidgets('UI: rincian kriteria OB menampilkan Entry/SL/TP walau OB ditolak', (t) async {
-      final w = window('XAUUSD', 15000);
-      final c = ObsController(fetch: (code, iv) async => iv == '60m' ? w.h1 : (iv == '15m' ? w.m15 : w.m5));
-      await c.setCode('XAUUSD');
+      final w = window('BTCUSD', 60000);
+      final now = w.m5.last.t.add(const Duration(minutes: 6));
+      final c = ObsController(clock: () => now, fetch: (code, iv) async => iv == '60m' ? w.h1 : (iv == '15m' ? w.m15 : w.m5));
+      await c.setCode('BTCUSD');
       await t.pumpWidget(MaterialApp(home: ObserverPage(key: const ValueKey('lv'), controller: c)));
       await t.pump();
       final sc = find.byType(Scrollable).first;
       final h = c.snap!.hier!;
-      final cands = [if (h.m5 != null) h.m5!, if (h.m15 != null) h.m15!];
-      expect(cands, isNotEmpty);
-      for (final tt in ['Rincian kriteria OB M5', 'Rincian kriteria OB M15']) {
-        if (find.textContaining(tt).evaluate().isEmpty && !cands.any((e) => tt.endsWith(e.tf))) continue;
-        await t.scrollUntilVisible(find.textContaining(tt), 300, scrollable: sc);
-        await t.ensureVisible(find.textContaining(tt));
-        await t.tap(find.textContaining(tt));
-        await t.pumpAndSettle();
-      }
-      await t.scrollUntilVisible(find.textContaining('Level Model A'), 100, scrollable: sc);
-      expect(find.textContaining('Entry'), findsWidgets);
+      expect(h.m5, isNotNull);
+      await t.scrollUntilVisible(find.text('HIERARCHICAL OB EVALUATION'), 200, scrollable: sc);
+      final title = find.textContaining('Rincian kriteria OB M5');
+      await t.scrollUntilVisible(title, 100, scrollable: sc);
+      await t.ensureVisible(title);
+      await t.tap(title);
+      await t.pumpAndSettle();
+      final lv = find.textContaining('Level Model A (OB M5)');
+      await t.scrollUntilVisible(lv, 100, scrollable: sc);
+      expect(lv, findsOneWidget);
       expect(find.textContaining('walau OB ditolak'), findsWidgets);
+      final m = h.m5!.setup.model('A')!;
+      expect(m.entry, isNotNull);
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox());
     });
