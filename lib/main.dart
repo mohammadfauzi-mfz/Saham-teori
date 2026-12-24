@@ -6,6 +6,7 @@ import 'lists_pages.dart';
 import 'monitor.dart';
 import 'notifier.dart';
 import 'notiflog.dart';
+import 'observer/observer_page.dart';
 import 'portfolio_page.dart';
 import 'store.dart';
 import 'ui.dart';
@@ -70,6 +71,7 @@ class _ShellState extends State<Shell> {
   final pk = GlobalKey<PortfolioPageState>();
   final lk = GlobalKey<NotifLogViewState>();
   int sub = 0; // sub-tab Watchlist: 0 = Watchlist, 1 = Portofolio
+  bool obsOpened = false; // tab SMC Observer dibangun HANYA setelah pertama kali dibuka (tanpa pengambilan data saat aplikasi mulai)
 
   @override
   void initState() {
@@ -89,6 +91,7 @@ class _ShellState extends State<Shell> {
     return Scaffold(
       body: IndexedStack(index: idx, children: [
         AnalysisPage(key: ak),
+        obsOpened ? const ObserverPage() : const SizedBox.shrink(),
         Column(children: [
           Material(
             color: Theme.of(context).colorScheme.surface,
@@ -126,13 +129,17 @@ class _ShellState extends State<Shell> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: idx,
         onDestinationSelected: (i) {
-          setState(() => idx = i);
-          if (i == 1 && sub == 0) wk.currentState?.refresh();
-          if (i == 1 && sub == 1) pk.currentState?.refresh();
-          if (i == 2) lk.currentState?.load();
+          setState(() {
+            idx = i;
+            if (i == 1) obsOpened = true;
+          });
+          if (i == 2 && sub == 0) wk.currentState?.refresh();
+          if (i == 2 && sub == 1) pk.currentState?.refresh();
+          if (i == 3) lk.currentState?.load();
         },
         destinations: const [
           NavigationDestination(icon: Icon(Icons.show_chart), label: 'Analisis'),
+          NavigationDestination(icon: Icon(Icons.travel_explore), label: 'Observer'),
           NavigationDestination(icon: Icon(Icons.star), label: 'Watchlist'),
           NavigationDestination(icon: Icon(Icons.history), label: 'Riwayat'),
           NavigationDestination(icon: Icon(Icons.search), label: 'Screener'),
