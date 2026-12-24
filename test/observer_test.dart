@@ -1209,14 +1209,14 @@ void main() {
       final sc = find.byType(Scrollable).first;
       final h = c.snap!.hier!;
       expect(h.m5, isNotNull);
-      await t.scrollUntilVisible(find.text('HIERARCHICAL OB EVALUATION'), 200, scrollable: sc);
+      await t.scrollUntilVisible(find.text('HIERARCHICAL OB EVALUATION'), 200, scrollable: sc).catchError((e) => throw 'langkah 1: $e');
       final title = find.textContaining('Rincian kriteria OB M5');
-      await t.scrollUntilVisible(title, 100, scrollable: sc);
+      await t.scrollUntilVisible(title, 100, scrollable: sc).catchError((e) => throw 'langkah 2: $e');
       await t.ensureVisible(title);
       await t.tap(title);
       await t.pumpAndSettle();
       final lv = find.textContaining('Level Model A (OB M5)');
-      await t.scrollUntilVisible(lv, 100, scrollable: sc);
+      await t.scrollUntilVisible(lv, 100, scrollable: sc).catchError((e) => throw 'langkah 3: $e');
       expect(lv, findsOneWidget);
       expect(find.textContaining('walau OB ditolak'), findsWidgets);
       final m = h.m5!.setup.model('A')!;
