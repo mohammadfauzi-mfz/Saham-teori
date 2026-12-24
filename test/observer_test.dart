@@ -1199,6 +1199,28 @@ void main() {
       await off.load();
       expect([fetched, d2.listSync().length], [0, 0]);
     });
+    test('level Entry/SL/TP kandidat tetap tampil walau OB ditolak, dan sama dengan simulasi OB itu', () {
+      final h = buildObsSnapshot(window('XAUUSD', 15000), const ObsParams())!.hier!;
+      final cs = [if (h.m5 != null) h.m5!, if (h.m15 != null) h.m15!];
+      expect(cs, isNotEmpty);
+      for (final c in cs) {
+        for (final m in ['A', 'B', 'C']) {
+          final x = c.setup.model(m);
+          final txt = obsCandLevels(c, m, (v) => v == null ? 'N/A' : v.toStringAsFixed(2));
+          expect(txt, contains('Level Model $m (OB ${c.tf})'));
+          if (x?.entry != null) {
+            expect(txt, contains('Entry ${x!.entry!.toStringAsFixed(2)}'));
+            expect(txt, contains('SL ${x.sl!.toStringAsFixed(2)}'));
+            expect(txt, contains('TP ${x.tp!.toStringAsFixed(2)}'));
+          } else {
+            expect(txt, contains('N/A'));
+          }
+        }
+      }
+      final rej = ObsCand('M5', hs('m5', 100), obsCriteria(tf: 'M5', s: hs('m5', 100), state: 'Fresh', age: 5, ageClass: 'Recent', poiPct: 10), 'Fresh', 5, 'Recent', 'CONFLICT', const [], '');
+      expect(rej.qualifies, isFalse);
+      expect(obsCandLevels(rej, 'A', (v) => '$v'), allOf(contains('Entry'), contains('SL'), contains('TP'), contains('ditolak')));
+    });
     testWidgets('UI: kartu log/statistik hierarki memisahkan M5 FIRST dan M15 FALLBACK; label Model C M15', (t) async {
       final w = window('BTCUSD', 60000);
       final c = ObsController(fetch: (code, iv) async => iv == '60m' ? w.h1 : (iv == '15m' ? w.m15 : w.m5));
