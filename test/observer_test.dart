@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:saham_teori/data.dart';
@@ -904,6 +905,39 @@ void main() {
         }
       }
       expect(active, greaterThanOrEqualTo(0));
+    });
+    test('validasi hitungan: urutan SL-Entry-TP, buffer mengikuti arah invalidasi OB, RR dari jarak aktual, identik dengan bagian F', () {
+      var active = 0;
+      for (final code in ['XAUUSD', 'BTCUSD']) {
+        for (var e = 12000; e <= 66000; e += 1500) {
+          for (final pp in [const ObsParams(), const ObsParams(rr: 3.0, bufM5: 1.0, bufM15: 0.5)]) {
+            final s = buildObsSnapshot(window(code, e), pp)!;
+            for (final m in ['A', 'B', 'C']) {
+              final x = obsPlan(s, pp, m, fresh: true);
+              if (!x.active) continue;
+              active++;
+              final st = x.setup!;
+              final buf = pp.bufM5 * st.atr5 + pp.bufM15 * st.atr15;
+              expect(x.buf, closeTo(buf, 1e-9));
+              final base = m == 'C' ? (st.bull ? math.min(st.distal, st.sweepExtreme!) : math.max(st.distal, st.sweepExtreme!)) : st.distal;
+              expect(x.sl!, closeTo(st.bull ? base - buf : base + buf, 1e-6), reason: '$code $e $m: SL = sisi invalidasi OB ${st.bull ? '-' : '+'} buffer');
+              expect(x.entry!, closeTo(m == 'B' ? (st.proximal + st.distal) / 2 : st.proximal, 1e-9));
+              if (st.bull) {
+                expect(x.sl! < x.entry! && x.entry! < x.tp!, isTrue, reason: 'BUY');
+              } else {
+                expect(x.sl! > x.entry! && x.entry! > x.tp!, isTrue, reason: 'SELL');
+              }
+              expect((x.tp! - x.entry!).abs() / (x.entry! - x.sl!).abs(), closeTo(pp.rr, 1e-6));
+              expect(x.slDist!, closeTo((x.entry! - x.sl!).abs(), 1e-9));
+              expect(x.tpDist!, closeTo((x.tp! - x.entry!).abs(), 1e-9));
+              final f = s.cls.setup!.model(m)!;
+              expect([x.entry, x.sl, x.tp], [f.entry, f.sl, f.tp]);
+            }
+          }
+        }
+      }
+      // ignore: avoid_print
+      print('RENCANA_AKTIF_DIVALIDASI $active');
     });
     testWidgets('UI: kartu kesimpulan memuat rencana; data lama -> WAITING dan N/A; pilihan model A/B/C', (t) async {
       final w = window('BTCUSD', 60000);
