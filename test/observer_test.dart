@@ -1,4 +1,5 @@
 // SMC Context Observer: kalkulasi, tanpa look-ahead, tanpa duplikasi, isolasi instrumen, disable tanpa efek samping, navigasi, dan isolasi dari engine trading.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/material.dart';
@@ -483,13 +484,13 @@ void main() {
       expect(find.textContaining('HISTORIS (log tersimpan)'), findsOneWidget);
       expect(find.textContaining('DATA LAMA: klasifikasi'), findsNothing);
       expect(find.textContaining('candle terakhir buka'), findsWidgets);
-      expect(find.text('FRESH'), findsWidgets);
+      expect(find.textContaining('• FRESH'), findsWidgets);
       now = close.add(const Duration(hours: 3));
       await t.pump(const Duration(seconds: 31)); // timer 30 dtk menyegarkan tampilan tanpa muat ulang
       expect(find.text('DATA LAMA • STALE'), findsOneWidget);
       expect(find.textContaining('bukan kondisi market saat ini'), findsWidgets);
       expect(find.textContaining('DATA LAMA: klasifikasi'), findsOneWidget);
-      expect(find.text('STALE'), findsWidgets);
+      expect(find.textContaining('• STALE'), findsWidgets);
       await t.pumpWidget(const SizedBox()); // tab ditutup/dibuang: tidak ada timer tertinggal
       await t.pump(const Duration(seconds: 61));
       expect(t.takeException(), isNull);
@@ -714,6 +715,8 @@ void main() {
         final sc0 = find.byType(Scrollable).first;
         for (final k in titles) {
           await t.scrollUntilVisible(find.textContaining(k), 300, scrollable: sc0);
+          await t.ensureVisible(find.textContaining(k));
+          await t.pumpAndSettle();
           await t.tap(find.textContaining(k));
           await t.pumpAndSettle();
           expect(t.takeException(), isNull, reason: '$k @ $w x $h x$sc');
@@ -739,9 +742,13 @@ void main() {
       expect(calls.where((e) => e.endsWith('/1m')), isEmpty); // M1 hanya bila diaktifkan
       final sc0 = find.byType(Scrollable).first;
       await t.scrollUntilVisible(find.textContaining('F. Simulasi'), 300, scrollable: sc0);
+      await t.ensureVisible(find.textContaining('F. Simulasi'));
+      await t.pumpAndSettle();
       await t.tap(find.textContaining('F. Simulasi'));
       await t.pumpAndSettle();
       await t.scrollUntilVisible(find.byType(Slider).first, 200, scrollable: sc0);
+      await t.ensureVisible(find.byType(Slider).first);
+      await t.pumpAndSettle();
       final before = c.params.bufM5;
       await t.drag(find.byType(Slider).first, const Offset(40, 0));
       await t.pumpAndSettle();
@@ -784,7 +791,9 @@ void main() {
       t.view.devicePixelRatio = 2;
       addTearDown(t.view.reset);
       var fail = false;
+      final gate = Completer<void>();
       final c = ObsController(fetch: (code, iv) async {
+        if (!gate.isCompleted) await gate.future;
         if (fail) throw Exception('jaringan putus');
         final w = window('XAUUSD', 30000);
         return iv == '60m' ? w.h1 : (iv == '15m' ? w.m15 : w.m5);
@@ -792,6 +801,7 @@ void main() {
       await t.pumpWidget(app(c, const ValueKey('l1'), 1.0));
       await t.pump();
       expect(find.byType(CircularProgressIndicator), findsWidgets); // sebelum data
+      gate.complete();
       await t.pumpAndSettle();
       expect(c.status, ObsStatus.ready);
       fail = true;
