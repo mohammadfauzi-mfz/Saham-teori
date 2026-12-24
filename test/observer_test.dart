@@ -1213,7 +1213,9 @@ void main() {
       final title = find.textContaining('Rincian kriteria OB M5');
       await t.scrollUntilVisible(title, 100, scrollable: sc).catchError((e) => throw 'langkah 2: $e');
       await t.ensureVisible(title);
-      await t.tapAt(t.getTopLeft(title) + const Offset(8, 8));
+      final tile = find.ancestor(of: title, matching: find.byType(ListTile)).first;
+      await t.ensureVisible(tile);
+      await t.tapAt(t.getTopLeft(tile) + const Offset(10, 10));
       await t.pumpAndSettle();
       final lv = find.textContaining('Level Model A (OB M5)');
       expect(lv.evaluate().length, 1, reason: 'tiles=${find.byType(ExpansionTile).evaluate().length} level=${find.textContaining('Level Model').evaluate().length} ob=${find.textContaining('OB bearish').evaluate().length + find.textContaining('OB bullish').evaluate().length}');
