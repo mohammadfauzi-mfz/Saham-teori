@@ -1213,7 +1213,7 @@ void main() {
       final title = find.textContaining('Rincian kriteria OB M5');
       await t.scrollUntilVisible(title, 100, scrollable: sc).catchError((e) => throw 'langkah 2: $e');
       await t.ensureVisible(title);
-      await t.tap(title);
+      await t.tapAt(t.getTopLeft(title) + const Offset(8, 8));
       await t.pumpAndSettle();
       final lv = find.textContaining('Level Model A (OB M5)');
       await t.scrollUntilVisible(lv, 100, scrollable: sc).catchError((e) => throw 'langkah 3: $e');
