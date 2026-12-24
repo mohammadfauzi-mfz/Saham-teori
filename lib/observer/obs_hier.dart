@@ -27,7 +27,8 @@ class ObsCand {
   final String ageClass;
   final String htfAlignment; // H1: ALIGNED BULLISH/BEARISH, CONFLICT, NEUTRAL
   final List<String> opposed; // struktur yang dilawan, mis. 'H1 utama (Bearish)'
-  const ObsCand(this.tf, this.setup, this.crit, this.state, this.age, this.ageClass, this.htfAlignment, this.opposed);
+  final String simNote; // status simulasi Model A: TERPISAH dari kualitas OB, hanya menentukan ketersediaan rencana
+  const ObsCand(this.tf, this.setup, this.crit, this.state, this.age, this.ageClass, this.htfAlignment, this.opposed, [this.simNote = '']);
   bool get qualifies => crit.where((e) => e.gate).every((e) => e.pass);
   List<ObsCrit> get failures => [for (final e in crit) if (e.gate && !e.pass) e];
   bool get counterTrend => opposed.isNotEmpty;
@@ -43,8 +44,23 @@ class ObsHier {
   const ObsHier(this.status, this.chosen, this.m5, this.m15, this.reason);
 }
 
+/// Status simulasi Model A (informasi ketersediaan rencana; BUKAN kriteria kualitas OB).
+String obsSimNote(ObsSetup s) {
+  final m = s.model('A');
+  if (m == null || m.entry == null) return 'N/A';
+  switch (m.outcome) {
+    case ObsOutcome.open:
+      return m.fillT == null ? 'order limit menunggu harga kembali ke entry' : 'sudah terisi, posisi simulasi berjalan';
+    case ObsOutcome.noFill:
+      return 'tidak terisi (${m.note})';
+    default:
+      return 'sudah selesai (${m.outcome.name.toUpperCase()})';
+  }
+}
+
 /// Kriteria kualitas (murni; mudah diuji). [poiPct] = % tinggi OB yang berada di dalam POI tingkat atas (null = tidak overlap).
-List<ObsCrit> obsCriteria({required String tf, required ObsSetup s, required String state, required int age, required String ageClass, required double? poiPct, required bool simOpen}) {
+/// Status simulasi sengaja TIDAK termasuk: OB tidak ditolak karena simulasinya selesai/expired/belum terisi.
+List<ObsCrit> obsCriteria({required String tf, required ObsSetup s, required String state, required int age, required String ageClass, required double? poiPct}) {
   final rev = s.kind == 'REVERSAL';
   return [
     ObsCrit('Displacement', true, true, 'body ${s.bodyAtr.toStringAsFixed(2)}× ATR, range ${s.rangeAtr.toStringAsFixed(2)}× ATR'),
@@ -57,7 +73,6 @@ List<ObsCrit> obsCriteria({required String tf, required ObsSetup s, required Str
       ObsCrit('POI M15', true, poiPct != null && poiPct >= obsPoiMinOverlapPct, poiPct == null ? 'tidak overlap dengan POI M15' : '${poiPct.toStringAsFixed(0)}% OB di dalam POI M15 (min ${obsPoiMinOverlapPct.toStringAsFixed(0)}%)')
     else
       ObsCrit('POI H1', false, true, poiPct == null ? 'tidak overlap dengan POI H1 (informasi)' : '${poiPct.toStringAsFixed(0)}% OB di dalam POI H1 (informasi)'),
-    ObsCrit('Simulasi aktif', true, simOpen, simOpen ? 'order/posisi simulasi belum selesai' : 'setup sudah selesai atau tidak terisi di simulasi (Model A)'),
   ];
 }
 
@@ -79,8 +94,7 @@ ObsCand? _cand(String tf, ObsSetup st, ObsFrame f, ObsFrame poiFrame, ObsFrame h
   final cls = obsAgeClass(q.age, f.iv);
   final knownT = f.d.last.t.add(ivDur(f.iv));
   final poi = obsPoiRelation(poiFrame, st.obLo, st.obHi, st.bull, knownT);
-  final simOpen = st.model('A')?.outcome == ObsOutcome.open;
-  final crit = obsCriteria(tf: tf, s: st, state: q.state, age: q.age, ageClass: cls, poiPct: poi?.overlapPct, simOpen: simOpen);
+  final crit = obsCriteria(tf: tf, s: st, state: q.state, age: q.age, ageClass: cls, poiPct: poi?.overlapPct);
   final dir = st.bull ? 1 : -1;
   final hs = h1.sm;
   final opp = <String>[];
@@ -91,7 +105,7 @@ ObsCand? _cand(String tf, ObsSetup st, ObsFrame f, ObsFrame poiFrame, ObsFrame h
   final ms = m15?.sm;
   if (ms != null && ms.trend != 0 && ms.trend != dir) opp.add('M15 (${_tr(ms.trend)})');
   final align = hs == null ? 'N/A' : obsHtfAlignment(_tr(hs.trend), _tr(hs.trendMajor));
-  return ObsCand(tf, st, crit, q.state, q.age, cls, align, opp);
+  return ObsCand(tf, st, crit, q.state, q.age, cls, align, opp, obsSimNote(st));
 }
 
 String _fail(ObsCand? c, String none) => c == null ? none : (c.qualifies ? 'memenuhi' : 'ditolak (${c.failures.map((e) => '${e.name}: ${e.detail}').join('; ')})');

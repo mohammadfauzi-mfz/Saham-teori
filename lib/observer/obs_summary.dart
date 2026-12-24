@@ -58,6 +58,7 @@ ObsPlan obsPlan(ObsSnapshot s, ObsParams p, String model, {required bool fresh})
     }
     st = x;
   }
+  final keep = mode.isEmpty ? '' : ' Kualitas OB tidak berubah; hanya rencana yang tidak tersedia.';
   final m = st.model(model);
   if (m == null || m.entry == null || m.sl == null || m.tp == null) {
     return _wait('Model $model tidak tersedia untuk setup ini: ${m?.note.isNotEmpty == true ? m!.note : 'N/A'}', model);
@@ -67,9 +68,9 @@ ObsPlan obsPlan(ObsSnapshot s, ObsParams p, String model, {required bool fresh})
     case ObsOutcome.open:
       status = m.fillT == null ? 'Order limit simulasi menunggu harga kembali ke entry' : 'Posisi simulasi sudah terisi dan masih berjalan';
     case ObsOutcome.noFill:
-      return _wait('Setup terakhir tidak terisi (${m.note}); tidak ada rencana aktif.', model);
+      return _wait('Setup terakhir tidak terisi (${m.note}); tidak ada rencana aktif.$keep', model);
     default:
-      return _wait('Setup terakhir sudah selesai di simulasi (${m.outcome.name.toUpperCase()}); tidak ada rencana aktif.', model);
+      return _wait('Setup terakhir sudah selesai di simulasi (${m.outcome.name.toUpperCase()}); tidak ada rencana aktif.$keep', model);
   }
   final w = <String>[];
   final h = s.h1;
@@ -81,6 +82,7 @@ ObsPlan obsPlan(ObsSnapshot s, ObsParams p, String model, {required bool fresh})
     }
     if (h.alignment == 'CONFLICT') w.add('Struktur H1 internal dan utama berkonflik; arah HTF tidak jelas.');
   }
+  if (tf == 'M15' && model == 'C') w.add('Model C (OB M15) opsional dengan stabilitas terbatas: pemilihan sweep oleh engine bergantung pada jendela analisis 600 candle sehingga SL dan hasilnya dapat berubah saat data diperpanjang. Tidak memengaruhi pemilihan OB.');
   if (st.kind == 'REVERSAL') w.add('Setup REVERSAL: berbalik dari arah sebelumnya, bukan mengikuti tren.');
   if (st.obState == 'Mitigated') w.add('OB sudah termitigasi saat setup siap.');
   return ObsPlan(st.bull ? 'BUY' : 'SELL', status, model,
