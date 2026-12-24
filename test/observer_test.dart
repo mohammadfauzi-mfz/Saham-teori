@@ -1200,10 +1200,10 @@ void main() {
       expect([fetched, d2.listSync().length], [0, 0]);
     });
     testWidgets('UI: rincian kriteria OB menampilkan Entry/SL/TP walau OB ditolak', (t) async {
-      final w = window('BTCUSD', 60000);
+      final w = window('XAUUSD', 15000);
       final now = w.m5.last.t.add(const Duration(minutes: 6));
       final c = ObsController(clock: () => now, fetch: (code, iv) async => iv == '60m' ? w.h1 : (iv == '15m' ? w.m15 : w.m5));
-      await c.setCode('BTCUSD');
+      await c.setCode('XAUUSD');
       await t.pumpWidget(MaterialApp(home: ObserverPage(key: const ValueKey('lv'), controller: c)));
       await t.pump();
       final sc = find.byType(Scrollable).first;
