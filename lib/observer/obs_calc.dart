@@ -321,13 +321,16 @@ ObsPoiRel? obsPoiRelation(ObsFrame m15, double lo, double hi, bool bull, DateTim
 }
 
 // ---------------------------------------------------------------- setup
-String obsSetupId(String code, SmcZone z, DateTime obT, String kind, String psig) => 'OBS:$code:M5:${obT.toUtc().millisecondsSinceEpoch}:${z.bull ? 'B' : 'S'}:${kind == 'REVERSAL' ? 'R' : 'C'}|$psig';
+String obsSetupId(String code, SmcZone z, DateTime obT, String kind, String psig, {String tf = 'M5'}) => 'OBS:$code:$tf:${obT.toUtc().millisecondsSinceEpoch}:${z.bull ? 'B' : 'S'}:${kind == 'REVERSAL' ? 'R' : 'C'}|$psig';
 
 /// Mengidentifikasi setup M5 dari output engine (dibaca): OB yang lahir dari break berdisplacement.
 ///  REVERSAL    = MSS/CHoCH berdisplacement + sweep likuiditas searah reversal dalam [sweepWin] candle sebelum break.
 ///  CONTINUATION = BOS berdisplacement searah tren H1 DAN M15 pada waktu itu (sweep tidak wajib; bila ada, ditandai).
 /// Setup dianggap SIAP pada candle terakhir yang dibutuhkan (break/displacement/sweep/OB). Simulasi mulai dari candle sesudahnya.
-List<ObsSetup> obsDetectSetups(ObsData data, ObsFrame h1, ObsFrame m15, ObsFrame m5, ObsParams p) {
+///
+/// [tf] = timeframe OB ('5m' bawaan = perilaku lama). Untuk '15m' (fallback hierarkis): [m5] diisi frame M15, [h1] dan [m15] diisi frame H1 (tren dan POI tingkat atas),
+/// ATR "tingkat atas" = ATR H1, waktu siap memakai durasi candle M15, dan M1 tidak dipakai.
+List<ObsSetup> obsDetectSetups(ObsData data, ObsFrame h1, ObsFrame m15, ObsFrame m5, ObsParams p, {String tf = '5m'}) {
   final sm = m5.sm;
   if (!m5.ok || sm == null) return const [];
   final d = m5.d;
@@ -355,7 +358,7 @@ List<ObsSetup> obsDetectSetups(ObsData data, ObsFrame h1, ObsFrame m15, ObsFrame
     }
     final ready = math.max(math.max(confIdx, z.brk), sw?.confirmedAt ?? 0);
     if (ready >= d.length) continue;
-    final readyT = d[ready].t.add(ivDur('5m')); // waktu pengetahuan = penutupan candle siap
+    final readyT = d[ready].t.add(ivDur(tf)); // waktu pengetahuan = penutupan candle siap
     final h1Tr = obsTrendAt(h1, readyT), m15Tr = obsTrendAt(m15, readyT);
     final dir = z.bull ? 1 : -1;
     String kind;
@@ -373,7 +376,7 @@ List<ObsSetup> obsDetectSetups(ObsData data, ObsFrame h1, ObsFrame m15, ObsFrame
     final a15 = i15 < 0 ? null : m15.atrAt(i15);
     if (a5 == null || a15 == null) continue;
     final obT = d[z.from].t;
-    final id = obsSetupId(data.code, z, obT, kind, p.sig);
+    final id = obsSetupId(data.code, z, obT, kind, p.sig, tf: tf == '5m' ? 'M5' : 'M15');
     final rel = obsPoiRelation(m15, z.lo, z.hi, z.bull, readyT);
     final bc = d[b.to];
     final body = (bc.c - bc.o).abs(), rg = bc.h - bc.l;
@@ -391,7 +394,7 @@ List<ObsSetup> obsDetectSetups(ObsData data, ObsFrame h1, ObsFrame m15, ObsFrame
             p: p,
             d5: d,
             readyIdx: ready,
-            m1: data.m1)
+            m1: tf == '5m' ? data.m1 : null)
     ];
     out.add(ObsSetup(id, data.code, p.sig, kind, z.bull, obT, readyT.toUtc(), z.from, z.brk, ready, z.lo, z.hi, q.proximal, q.distal, q.mid, a5, a15, obsSession(readyT), _trName(h1Tr), _trName(m15Tr),
         sw != null, sw?.id, sw?.level, sw?.extreme, sw?.wickDepth, sw?.wickDepthAtr, sw?.eventT, b.typeName, b.p, bc.t, body, rg, b.atrPrev > 0 ? body / b.atrPrev : 0, b.atrPrev > 0 ? rg / b.atrPrev : 0,

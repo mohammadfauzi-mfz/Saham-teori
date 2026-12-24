@@ -1,6 +1,7 @@
 // Ringkasan observasi untuk UI: gabungan semua modul A-F. Tidak ada I/O di sini.
 import '../smc.dart';
 import 'obs_calc.dart';
+import 'obs_hier.dart';
 import 'obs_types.dart';
 
 class ObsObRow {
@@ -27,7 +28,8 @@ class ObsSnapshot {
   final ObsClassification cls;
   final Map<String, int> counts; // jumlah candle per TF
   final Map<String, DateTime> lastT;
-  const ObsSnapshot(this.code, this.asOf, this.price, this.h1, this.atr15, this.atr5, this.poi, this.liq, this.disp, this.obs, this.setups, this.cls, this.counts, this.lastT);
+  final ObsHier? hier; // evaluasi OB hierarkis (M5 dahulu, fallback M15)
+  const ObsSnapshot(this.code, this.asOf, this.price, this.h1, this.atr15, this.atr5, this.poi, this.liq, this.disp, this.obs, this.setups, this.cls, this.counts, this.lastT, {this.hier});
 }
 
 /// Membangun snapshot dari candle TERTUTUP. Engine hanya dibaca (analyzeSmc/Indicators dipanggil sebagai fungsi murni).
@@ -55,8 +57,14 @@ ObsSnapshot? buildObsSnapshot(ObsData data, ObsParams p) {
       obRows.add(ObsObRow(z.bull, data.m5[z.from].t, q, z.lo, z.hi, disp, rel == null ? null : '${rel.kind} M15 • ${rel.overlapPct.toStringAsFixed(0)}% OB di dalam POI'));
     }
   }
+  ObsHier? hier;
+  try {
+    hier = obsHierarchy(data, h1, m15, m5, setups, p);
+  } catch (_) {
+    hier = null; // evaluasi tambahan tidak boleh menggagalkan observasi lain
+  }
   final i15 = data.m15.isEmpty ? -1 : data.m15.length - 1;
   return ObsSnapshot(data.code, data.m5.last.t, price, obsH1(h1), i15 < 0 ? null : m15.atrAt(i15), m5.atrAt(data.m5.length - 1), obsPoi(m15, price).take(4).toList(),
       obsLiquidity(m5), obsDisplacements(m5), obRows, setups, cls, {'H1': data.h1.length, 'M15': data.m15.length, 'M5': data.m5.length, if (data.m1 != null) 'M1': data.m1!.length},
-      {if (data.h1.isNotEmpty) 'H1': data.h1.last.t, if (data.m15.isNotEmpty) 'M15': data.m15.last.t, 'M5': data.m5.last.t, if (data.m1 != null && data.m1!.isNotEmpty) 'M1': data.m1!.last.t});
+      {if (data.h1.isNotEmpty) 'H1': data.h1.last.t, if (data.m15.isNotEmpty) 'M15': data.m15.last.t, 'M5': data.m5.last.t, if (data.m1 != null && data.m1!.isNotEmpty) 'M1': data.m1!.last.t}, hier: hier);
 }
