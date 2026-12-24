@@ -808,6 +808,8 @@ void main() {
       await c.load();
       await t.pumpAndSettle();
       expect(c.status, ObsStatus.error);
+      // ignore: avoid_print
+      print('DBG snap=${c.snap != null} err=${c.error} texts=${find.byType(Text).evaluate().map((e) => (e.widget as Text).data ?? (e.widget as Text).textSpan?.toPlainText()).take(14).join(' | ')}');
       expect(find.textContaining('Pembaruan terakhir gagal'), findsOneWidget);
       expect(find.textContaining('Klasifikasi:'), findsOneWidget);
       expect(t.takeException(), isNull);

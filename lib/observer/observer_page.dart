@@ -172,7 +172,7 @@ class _ObserverPageState extends State<ObserverPage> {
       ]),
       if (s != null)
         Text(
-            'Sumber ${dataSrc[c.code] ?? '-'} • ${s.counts.entries.map((e) => '${e.key} ${e.value}').join(' • ')} candle\n'
+            '${dataSrc[c.code] == null ? '' : 'Sumber ${dataSrc[c.code]} • '}${s.counts.entries.map((e) => '${e.key} ${e.value}').join(' • ')} candle\n'
             'Hanya observasi: bukan sinyal BUY/SELL, tidak mengirim order. Semua angka berasal dari candle tertutup; "N/A" = data tidak tersedia.',
             style: const TextStyle(fontSize: 10.5, color: _muted, height: 1.3)),
       if (c.freshness != null) _freshCard(c.freshness!),
