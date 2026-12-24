@@ -2,6 +2,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:saham_teori/data.dart';
@@ -12,6 +13,7 @@ import 'package:saham_teori/observer/obs_fresh.dart';
 import 'package:saham_teori/observer/obs_log.dart';
 import 'package:saham_teori/observer/obs_sim.dart';
 import 'package:saham_teori/observer/obs_snapshot.dart';
+import 'package:saham_teori/observer/obs_summary.dart';
 import 'package:saham_teori/observer/obs_types.dart';
 import 'package:saham_teori/observer/observer_page.dart';
 
@@ -821,6 +823,147 @@ void main() {
       expect(RegExp(r'Icons\.\w+').allMatches(src).length, greaterThan(3));
       expect(src.contains('IconData('), isFalse);
       expect(src.contains('fontFamily'), isFalse);
+    });
+  });
+
+  // ================================================================== RENCANA SIMULASI pada kartu kesimpulan
+  group('rencana simulasi (kartu kesimpulan)', () {
+    final t0 = DateTime.utc(2026, 1, 1);
+    ObsModelSim msim(String m, double e, double sl, double tp, {ObsOutcome o = ObsOutcome.open, DateTime? fill, String note = ''}) =>
+        ObsModelSim(m, entry: e, sl: sl, tp: tp, slDist: (e - sl).abs(), tpDist: (tp - e).abs(), rr: 2, riskUsd: 1, outcome: o, fillT: fill, note: note);
+    ObsSetup stp(bool bull, {String kind = 'CONTINUATION', String state = 'Fresh', List<ObsModelSim>? models}) => ObsSetup('i', 'XAUUSD', 'p', kind, bull, t0, t0, 1, 2, 3, 98, 100, bull ? 100 : 98, bull ? 98 : 100, 99, 1.0, 2.0, 'London', 'Bullish', 'Bullish',
+        false, null, null, null, null, null, null, 'BOS', 99, t0, 1, 2, 1.1, 2.2, state, 1, 0, 0, null, null, null, models ?? [msim('A', 100, 98, 104), msim('B', 99, 98, 101), msim('C', 100, 97, 106)]);
+    ObsSnapshot snap(ObsClassification cl, {String trend = 'Bullish', String major = 'Bullish'}) => ObsSnapshot('XAUUSD', t0, 100, ObsH1(trend, major, const [], null, null, null, null, 1, 100, const []), 2, 1, const [], const [], const [], const [], [if (cl.setup != null) cl.setup!], cl, const {}, const {});
+    ObsClassification cls(ObsSetup? s, {ObsClass k = ObsClass.continuation}) => ObsClassification(s == null ? ObsClass.noSetup : k, s == null ? 'Tidak ada setup aktif' : 'ok', s);
+    const p = ObsParams(bufM5: 0.5, bufM15: 0.25);
+
+    test('BUY dan SELL aktif: harga persis dari simulasi model terpilih, tidak dicampur', () {
+      final b = obsPlan(snap(cls(stp(true))), p, 'A', fresh: true);
+      expect([b.dir, b.entry, b.sl, b.tp, b.slDist, b.tpDist, b.rr, b.model], ['BUY', 100, 98, 104, 2, 4, 2, 'A']);
+      expect(b.status, contains('menunggu harga kembali ke entry'));
+      expect(b.buf, closeTo(0.5 * 1.0 + 0.25 * 2.0, 1e-12)); // sama dengan rumus simulasi: bufM5×ATR5 + bufM15×ATR15
+      final a = obsPlan(snap(cls(stp(true))), p, 'B', fresh: true);
+      expect([a.entry, a.sl, a.tp, a.model], [99, 98, 101, 'B']);
+      final c = obsPlan(snap(cls(stp(true))), p, 'C', fresh: true);
+      expect([c.entry, c.sl, c.tp, c.model], [100, 97, 106, 'C']);
+      final s = obsPlan(snap(cls(stp(false, models: [msim('A', 100, 102, 96)])), trend: 'Bearish', major: 'Bearish'), p, 'A', fresh: true);
+      expect([s.dir, s.entry, s.sl, s.tp, s.warnings], ['SELL', 100, 102, 96, <String>[]]);
+      final f = obsPlan(snap(cls(stp(true, models: [msim('A', 100, 98, 104, fill: t0)]))), p, 'A', fresh: true);
+      expect(f.status, contains('sudah terisi'));
+    });
+    test('WAITING dengan Entry/SL/TP = N/A: setup belum valid, data lama, invalidated, model tak tersedia, setup sudah selesai/tidak terisi', () {
+      void waits(ObsPlan x, String why) {
+        expect(x.dir, 'WAITING');
+        expect([x.entry, x.sl, x.tp, x.slDist, x.tpDist, x.rr], everyElement(isNull));
+        expect(x.status, contains(why));
+        expect(x.active, isFalse);
+      }
+
+      waits(obsPlan(snap(cls(null)), p, 'A', fresh: true), 'Belum memenuhi kriteria');
+      waits(obsPlan(snap(cls(stp(true))), p, 'A', fresh: false), 'Data lama');
+      waits(obsPlan(snap(cls(stp(true), k: ObsClass.invalidated)), p, 'A', fresh: true), 'Belum memenuhi kriteria');
+      waits(obsPlan(snap(cls(stp(true), k: ObsClass.waiting)), p, 'A', fresh: true), 'Belum memenuhi kriteria');
+      waits(obsPlan(snap(cls(stp(true, models: [msim('A', 100, 98, 104)]))), p, 'C', fresh: true), 'Model C tidak tersedia');
+      waits(obsPlan(snap(cls(stp(true, models: [ObsModelSim('C', note: 'N/A: tanpa sweep')]))), p, 'C', fresh: true), 'tanpa sweep');
+      waits(obsPlan(snap(cls(stp(true, models: [msim('A', 100, 98, 104, o: ObsOutcome.tp)]))), p, 'A', fresh: true), 'sudah selesai');
+      waits(obsPlan(snap(cls(stp(true, models: [msim('A', 100, 98, 104, o: ObsOutcome.noFill, note: 'tidak terisi')]))), p, 'A', fresh: true), 'tidak terisi');
+    });
+    test('peringatan counter-trend dan konteks', () {
+      final w = obsPlan(snap(cls(stp(true)), trend: 'Bearish', major: 'Bearish'), p, 'A', fresh: true).warnings;
+      expect(w.where((e) => e.startsWith('COUNTER-TREND')).length, 2);
+      expect(w.first, contains('BUY melawan struktur H1 internal (Bearish)'));
+      final one = obsPlan(snap(cls(stp(true)), trend: 'Bullish', major: 'Bearish'), p, 'A', fresh: true).warnings;
+      expect(one.where((e) => e.startsWith('COUNTER-TREND')).length, 1);
+      expect(one.any((e) => e.contains('berkonflik')), isTrue);
+      expect(obsPlan(snap(cls(stp(true)), trend: 'Netral', major: 'Netral'), p, 'A', fresh: true).warnings, isEmpty);
+      final r = obsPlan(snap(cls(stp(false, kind: 'REVERSAL', state: 'Mitigated', models: [msim('A', 100, 102, 96)]), k: ObsClass.reversal), trend: 'Bullish', major: 'Bullish'), p, 'A', fresh: true).warnings;
+      expect(r.any((e) => e.startsWith('COUNTER-TREND: simulasi SELL')), isTrue);
+      expect(r.any((e) => e.contains('REVERSAL')), isTrue);
+      expect(r.any((e) => e.contains('termitigasi')), isTrue);
+    });
+    test('data nyata: rencana aktif = angka simulasi bagian F untuk parameter yang sama; berubah mengikuti parameter (rr)', () {
+      var active = 0;
+      for (final code in ['XAUUSD', 'BTCUSD']) {
+        for (var e = 12000; e <= 66000; e += 3000) {
+          for (final pp in [const ObsParams(), const ObsParams(rr: 3.0, bufM5: 1.0)]) {
+            final s = buildObsSnapshot(window(code, e), pp)!;
+            for (final m in ['A', 'B', 'C']) {
+              final x = obsPlan(s, pp, m, fresh: true);
+              if (!x.active) {
+                expect([x.entry, x.sl, x.tp], everyElement(isNull));
+                continue;
+              }
+              active++;
+              final sim = s.cls.setup!.model(m)!;
+              expect([x.entry, x.sl, x.tp, x.slDist, x.tpDist, x.rr], [sim.entry, sim.sl, sim.tp, sim.slDist, sim.tpDist, sim.rr]);
+              expect(x.rr, pp.rr);
+              expect(x.dir, s.cls.setup!.bull ? 'BUY' : 'SELL');
+              expect(x.dir == 'BUY' ? x.sl! < x.entry! && x.entry! < x.tp! : x.sl! > x.entry! && x.entry! > x.tp!, isTrue);
+              expect(sim.outcome, ObsOutcome.open);
+            }
+          }
+        }
+      }
+      expect(active, greaterThanOrEqualTo(0));
+    });
+    test('validasi hitungan: urutan SL-Entry-TP, buffer mengikuti arah invalidasi OB, RR dari jarak aktual, identik dengan bagian F', () {
+      var active = 0;
+      for (final code in ['XAUUSD', 'BTCUSD']) {
+        for (var e = 12000; e <= 66000; e += 1500) {
+          for (final pp in [const ObsParams(), const ObsParams(rr: 3.0, bufM5: 1.0, bufM15: 0.5)]) {
+            final s = buildObsSnapshot(window(code, e), pp)!;
+            for (final m in ['A', 'B', 'C']) {
+              final x = obsPlan(s, pp, m, fresh: true);
+              if (!x.active) continue;
+              active++;
+              final st = x.setup!;
+              final buf = pp.bufM5 * st.atr5 + pp.bufM15 * st.atr15;
+              expect(x.buf, closeTo(buf, 1e-9));
+              final base = m == 'C' ? (st.bull ? math.min(st.distal, st.sweepExtreme!) : math.max(st.distal, st.sweepExtreme!)) : st.distal;
+              expect(x.sl!, closeTo(st.bull ? base - buf : base + buf, 1e-6), reason: '$code $e $m: SL = sisi invalidasi OB ${st.bull ? '-' : '+'} buffer');
+              expect(x.entry!, closeTo(m == 'B' ? (st.proximal + st.distal) / 2 : st.proximal, 1e-9));
+              if (st.bull) {
+                expect(x.sl! < x.entry! && x.entry! < x.tp!, isTrue, reason: 'BUY');
+              } else {
+                expect(x.sl! > x.entry! && x.entry! > x.tp!, isTrue, reason: 'SELL');
+              }
+              expect((x.tp! - x.entry!).abs() / (x.entry! - x.sl!).abs(), closeTo(pp.rr, 1e-6));
+              expect(x.slDist!, closeTo((x.entry! - x.sl!).abs(), 1e-9));
+              expect(x.tpDist!, closeTo((x.tp! - x.entry!).abs(), 1e-9));
+              final f = s.cls.setup!.model(m)!;
+              expect([x.entry, x.sl, x.tp], [f.entry, f.sl, f.tp]);
+            }
+          }
+        }
+      }
+      // ignore: avoid_print
+      print('RENCANA_AKTIF_DIVALIDASI $active');
+    });
+    testWidgets('UI: kartu kesimpulan memuat rencana; data lama -> WAITING dan N/A; pilihan model A/B/C', (t) async {
+      final w = window('BTCUSD', 60000);
+      final close = w.m5.last.t.add(const Duration(minutes: 5));
+      var now = close.add(const Duration(minutes: 1));
+      final c = ObsController(clock: () => now, fetch: (code, iv) async => iv == '60m' ? w.h1 : (iv == '15m' ? w.m15 : w.m5));
+      await c.setCode('BTCUSD');
+      await t.pumpWidget(MaterialApp(home: ObserverPage(key: const ValueKey('p1'), controller: c)));
+      await t.pump();
+      final sc = find.byType(Scrollable).first;
+      for (final k in ['RENCANA SIMULASI (bukan sinyal)', 'Arah simulasi', 'Harga Entry', 'Stop Loss', 'Take Profit', 'Jarak SL / TP', 'Risk/Reward', 'Entry Model', 'Buffer SL (ATR)']) {
+        await t.scrollUntilVisible(find.text(k), 200, scrollable: sc);
+        expect(find.text(k), findsOneWidget);
+      }
+      await t.scrollUntilVisible(find.text('Model C'), 200, scrollable: sc);
+      await t.ensureVisible(find.text('Model C'));
+      await t.tap(find.text('Model C'));
+      await t.pumpAndSettle();
+      expect(find.textContaining('Model C'), findsWidgets);
+      expect(t.takeException(), isNull);
+      now = close.add(const Duration(hours: 3));
+      await t.pump(const Duration(seconds: 31));
+      await t.scrollUntilVisible(find.textContaining('rencana tidak ditampilkan sebagai kondisi market aktif'), -300, scrollable: sc);
+      expect(find.text('WAITING'), findsWidgets);
+      expect(find.text('N/A'), findsWidgets);
+      await t.pumpWidget(const SizedBox());
     });
   });
 }

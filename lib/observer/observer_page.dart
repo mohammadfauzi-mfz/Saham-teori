@@ -9,6 +9,7 @@ import 'obs_controller.dart';
 import 'obs_fresh.dart';
 import 'obs_log.dart';
 import 'obs_snapshot.dart';
+import 'obs_summary.dart';
 import 'obs_types.dart';
 
 const _muted = Colors.white54;
@@ -22,6 +23,7 @@ class ObserverPage extends StatefulWidget {
 }
 
 class _ObserverPageState extends State<ObserverPage> {
+  String _planModel = 'A'; // model yang dipakai kartu rencana (satu model, tidak dicampur)
   bool _live = false; // hasil terakhir kesegaran data (dipakai tag bagian A-F)
   String get _liveTag => _live ? 'LIVE' : 'DATA LAMA';
   Color get _liveCol => _live ? Colors.tealAccent : Colors.amberAccent;
@@ -264,7 +266,7 @@ class _ObserverPageState extends State<ObserverPage> {
     String f(double? v) => _n(v, dec: dec);
     _live = c.freshness?.fresh ?? false;
     return [
-      _classCard(s),
+      _classCard(c, s, f),
       _h1Card(s, f),
       _poiCard(s, f),
       _liqCard(s, f),
@@ -276,7 +278,7 @@ class _ObserverPageState extends State<ObserverPage> {
     ];
   }
 
-  Widget _classCard(ObsSnapshot s) {
+  Widget _classCard(ObsController c, ObsSnapshot s, String Function(double?) f) {
     final k = s.cls;
     final col = switch (k.cls) {
       ObsClass.reversal || ObsClass.continuation => Colors.tealAccent,
@@ -299,9 +301,47 @@ class _ObserverPageState extends State<ObserverPage> {
           const SizedBox(height: 4),
           Text('Harga M5 ${_n(s.price, dec: decFor(s.code))} • ATR M5 ${_n(s.atr5, dec: decFor(s.code))} • ATR M15 ${_n(s.atr15, dec: decFor(s.code))}', style: const TextStyle(fontSize: 11, color: _muted)),
           const Text('Klasifikasi ini hanya untuk observasi, bukan sinyal trading.', style: TextStyle(fontSize: 10.5, color: _muted)),
+          ..._planRows(c, s, f),
         ]),
       ),
     );
+  }
+
+  List<Widget> _planRows(ObsController c, ObsSnapshot s, String Function(double?) f) {
+    final pl = obsPlan(s, c.params, _planModel, fresh: _live);
+    final col = pl.dir == 'BUY' ? _dir(true) : (pl.dir == 'SELL' ? _dir(false) : Colors.amberAccent);
+    String na(double? v) => pl.active ? f(v) : 'N/A';
+    return [
+      const Divider(height: 18),
+      Row(children: [
+        const Expanded(child: Text('RENCANA SIMULASI (bukan sinyal)', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: Colors.tealAccent))),
+      ]),
+      const SizedBox(height: 4),
+      SizedBox(
+        width: double.infinity,
+        child: SegmentedButton<String>(
+          key: const ValueKey('planModel'),
+          showSelectedIcon: false,
+          style: const ButtonStyle(visualDensity: VisualDensity.compact),
+          segments: const [ButtonSegment(value: 'A', label: Text('Model A')), ButtonSegment(value: 'B', label: Text('Model B')), ButtonSegment(value: 'C', label: Text('Model C'))],
+          selected: {_planModel},
+          onSelectionChanged: (v) => setState(() => _planModel = v.first),
+        ),
+      ),
+      const SizedBox(height: 4),
+      _kv('Arah simulasi', pl.dir, color: col),
+      Text(pl.status, style: TextStyle(fontSize: 11.5, color: pl.active ? Colors.white70 : Colors.amberAccent)),
+      for (final w in pl.warnings) Padding(padding: const EdgeInsets.only(top: 2), child: Text(w, style: const TextStyle(fontSize: 11.5, color: Colors.amberAccent, fontWeight: FontWeight.w700))),
+      _kv('Harga Entry', na(pl.entry)),
+      _kv('Stop Loss', na(pl.sl)),
+      _kv('Take Profit', na(pl.tp)),
+      _kv('Jarak SL / TP', pl.active ? '${f(pl.slDist)} / ${f(pl.tpDist)}' : 'N/A'),
+      _kv('Risk/Reward', pl.active ? '1 : ${_n(pl.rr, fix: 2)}' : 'N/A'),
+      _kv('Entry Model', pl.active ? 'Model ${pl.model}' : 'Model ${pl.model} (tidak aktif)'),
+      _kv('Buffer SL (ATR)', pl.active ? '${pl.bufM5!.toStringAsFixed(2)}×ATR M5 (${f(pl.atr5)}) + ${pl.bufM15!.toStringAsFixed(2)}×ATR M15 (${f(pl.atr15)}) = ${f(pl.buf)}' : 'N/A'),
+      Padding(padding: const EdgeInsets.only(top: 2), child: Text('Dasar: ${pl.basis(f)}', style: const TextStyle(fontSize: 10.5, color: _muted))),
+      const Text('Simulasi gross (tanpa spread/slippage/komisi/swap) dengan parameter bagian F. Tidak ada order ke MT5/Deriv; tidak memengaruhi sinyal engine.', style: TextStyle(fontSize: 10.5, color: _muted)),
+    ];
   }
 
   Widget _h1Card(ObsSnapshot s, String Function(double?) f) {

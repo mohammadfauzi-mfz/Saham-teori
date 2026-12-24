@@ -1,0 +1,73 @@
+// Rencana simulasi pada kartu Kesimpulan Observasi: murni presentasi/ringkasan dari hasil Observer (setup + simulasi Model A/B/C yang sudah dihitung dengan
+// parameter bagian F). Tidak menghitung harga baru, tidak mencampur model, tidak memengaruhi engine trading. Hanya simulasi: tidak ada order.
+import 'obs_snapshot.dart';
+import 'obs_types.dart';
+
+class ObsPlan {
+  final String dir; // BUY | SELL | WAITING
+  final String status; // keterangan status (mis. limit menunggu / posisi simulasi berjalan / alasan WAITING)
+  final String model; // A | B | C (satu model, tidak dicampur)
+  final double? entry, sl, tp, slDist, tpDist, rr;
+  final double? buf, atr5, atr15, bufM5, bufM15;
+  final List<String> warnings;
+  final ObsSetup? setup;
+  const ObsPlan(this.dir, this.status, this.model,
+      {this.entry, this.sl, this.tp, this.slDist, this.tpDist, this.rr, this.buf, this.atr5, this.atr15, this.bufM5, this.bufM15, this.warnings = const [], this.setup});
+  bool get active => dir != 'WAITING';
+
+  /// Dasar pemilihan Entry/SL/TP (angka diformat oleh pemanggil).
+  String basis(String Function(double?) f) {
+    final s = setup;
+    if (s == null || !active) return 'N/A: belum ada setup valid.';
+    final tail = 'TP = entry ${s.bull ? '+' : '−'} ${_n(rr)}R × jarak SL.';
+    switch (model) {
+      case 'B':
+        return 'Model B: entry di midpoint OB (${f(s.mid)}); SL di sisi distal OB (${f(s.distal)}) ${s.bull ? '−' : '+'} buffer ATR; $tail';
+      case 'C':
+        return 'Model C: entry di sisi proximal OB (${f(s.proximal)}); SL di luar ekstrem sweep (${f(s.sweepExtreme)}) atau distal OB bila lebih jauh, ${s.bull ? '−' : '+'} buffer ATR; $tail';
+      default:
+        return 'Model A: entry di sisi proximal OB (${f(s.proximal)}); SL di sisi distal OB (${f(s.distal)}) ${s.bull ? '−' : '+'} buffer ATR; $tail';
+    }
+  }
+}
+
+String _n(double? v) => v == null ? 'N/A' : (v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2));
+
+ObsPlan _wait(String why, String model, {List<String> w = const []}) => ObsPlan('WAITING', why, model, warnings: w);
+
+/// [fresh] = hasil status FRESH data saat ini. [model] = 'A' | 'B' | 'C' (dipilih pengguna; default A).
+ObsPlan obsPlan(ObsSnapshot s, ObsParams p, String model, {required bool fresh}) {
+  if (!fresh) return _wait('Data lama (STALE): rencana tidak ditampilkan sebagai kondisi market aktif. Muat ulang data.', model);
+  final cl = s.cls;
+  final st = cl.setup;
+  if (st == null || (cl.cls != ObsClass.reversal && cl.cls != ObsClass.continuation)) {
+    return _wait('Belum memenuhi kriteria observasi: ${cl.why}', model);
+  }
+  final m = st.model(model);
+  if (m == null || m.entry == null || m.sl == null || m.tp == null) {
+    return _wait('Model $model tidak tersedia untuk setup ini: ${m?.note.isNotEmpty == true ? m!.note : 'N/A'}', model);
+  }
+  final String status;
+  switch (m.outcome) {
+    case ObsOutcome.open:
+      status = m.fillT == null ? 'Order limit simulasi menunggu harga kembali ke entry' : 'Posisi simulasi sudah terisi dan masih berjalan';
+    case ObsOutcome.noFill:
+      return _wait('Setup terakhir tidak terisi (${m.note}); tidak ada rencana aktif.', model);
+    default:
+      return _wait('Setup terakhir sudah selesai di simulasi (${m.outcome.name.toUpperCase()}); tidak ada rencana aktif.', model);
+  }
+  final w = <String>[];
+  final h = s.h1;
+  if (h != null) {
+    for (final (lab, v) in [('internal', h.trend), ('utama', h.trendMajor)]) {
+      if (v != 'Netral' && (v == 'Bullish') != st.bull) {
+        w.add('COUNTER-TREND: simulasi ${st.bull ? 'BUY' : 'SELL'} melawan struktur H1 $lab ($v).');
+      }
+    }
+    if (h.alignment == 'CONFLICT') w.add('Struktur H1 internal dan utama berkonflik; arah HTF tidak jelas.');
+  }
+  if (st.kind == 'REVERSAL') w.add('Setup REVERSAL: berbalik dari arah sebelumnya, bukan mengikuti tren.');
+  if (st.obState == 'Mitigated') w.add('OB sudah termitigasi saat setup siap.');
+  return ObsPlan(st.bull ? 'BUY' : 'SELL', status, model,
+      entry: m.entry, sl: m.sl, tp: m.tp, slDist: m.slDist, tpDist: m.tpDist, rr: m.rr, buf: p.bufM5 * st.atr5 + p.bufM15 * st.atr15, atr5: st.atr5, atr15: st.atr15, bufM5: p.bufM5, bufM15: p.bufM15, warnings: w, setup: st);
+}
