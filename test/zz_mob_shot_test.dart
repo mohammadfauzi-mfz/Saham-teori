@@ -96,7 +96,7 @@ void main() {
                             height: 420,
                             width: double.infinity,
                             child: ClipRect(child: CustomPaint(painter: PricePainter(d: m5s, ind: ind, count: count, offset: offset, smc: smc, oSMC: true, overlay: ov)))),
-                      ])))));
+                      ]))))));
       await t.pump();
       late Uint8List bytes;
       await t.runAsync(() async {

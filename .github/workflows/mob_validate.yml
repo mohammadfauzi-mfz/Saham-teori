@@ -67,6 +67,9 @@ jobs:
           rm -rf tmp_app
           flutter pub get
       - run: flutter test --reporter expanded test/zz_mob_shot_test.dart
+      - name: Diagnosis tes Observer per hari
+        if: ${{ !cancelled() }}
+        run: flutter test --reporter expanded test/zz_obs_diag_test.dart
   apk:
     runs-on: ubuntu-latest
     env:
