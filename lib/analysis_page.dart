@@ -46,6 +46,7 @@ import 'journal.dart';
 import 'bollinger.dart';
 import 'harmonic.dart';
 import 'mtf.dart';
+import 'multi_ob_view.dart';
 import 'notifier.dart';
 import 'position.dart';
 import 'smcbt.dart';
@@ -136,7 +137,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     return _htfMemo = (lines: lines, insight: ins, stale: _htf.anyStale(tfs));
   }
 
-  PriceOverlay? _tlOverlay() {
+  PriceOverlay? _tlOverlayBase() {
     final v = _htfView();
     if (v == null || (v.lines.isEmpty && !v.stale)) return null;
     final d = data, iv = interval;
@@ -144,6 +145,71 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     return (canvas, size, x, y, st, end) => paintTrendLines(canvas, size,
         lines: v.lines, d: d, iv: iv, st: st, end: end, x: x, y: y, stale: v.stale, occupied: placedLabelRects(), events: evs);
   }
+
+  /// Lapisan grafik tambahan di slot overlay yang sama: Multi OB (bawah) + Trend Line HTF. Multi OB OFF => hanya Trend Line, APA ADANYA.
+  PriceOverlay? _tlOverlay() => mobStack(_mobOverlay(), _tlOverlayBase());
+
+  // Multi OB (visual saja; default OFF = overlay null, grafik identik). OB dari mesin existing pada candle TF sumber masing-masing.
+  bool mobOn = false;
+  String mobTf1 = '15m', mobTf2 = '5m';
+  late final MobFeed _mob = MobFeed((c, tf) => fetchCandles(c, range: rangeFor(tf), interval: tf));
+  ({List<MobOverlap> ov, String key})? _mobMemo;
+
+  void _mobTick() {
+    if (!mobOn || loadedCode.isEmpty || data.isEmpty) return;
+    final ls = WidgetsBinding.instance.lifecycleState;
+    if (ls != null && ls != AppLifecycleState.resumed) return;
+    final c = loadedCode;
+    _mob.sync(c, [mobTf1, mobTf2]).then((ch) {
+      if (ch && mounted && c == loadedCode) setState(() {});
+    });
+  }
+
+  List<MobOverlap> _mobOverlaps() {
+    final s1 = _mob.source(mobTf1), s2 = _mob.source(mobTf2);
+    final key = '${_mob.code}|${_mob.version}|$mobTf1|$mobTf2';
+    if (_mobMemo != null && _mobMemo!.key == key) return _mobMemo!.ov;
+    final ov = (s1 == null || s2 == null || mobTf1 == mobTf2) ? const <MobOverlap>[] : mobOverlaps(s1.zones, s2.zones);
+    _mobMemo = (ov: ov, key: key);
+    return ov;
+  }
+
+  PriceOverlay? _mobOverlay() {
+    if (!mobOn || _mob.code != loadedCode || data.isEmpty) return null;
+    return multiObOverlay(
+        chart: data,
+        z1: _mob.source(mobTf1)?.zones ?? const [],
+        z2: _mob.source(mobTf2)?.zones ?? const [],
+        overlaps: _mobOverlaps(),
+        tf1: mobTf1,
+        tf2: mobTf2);
+  }
+
+  Widget _mobPick(int n) {
+    final cur = n == 1 ? mobTf1 : mobTf2;
+    return PopupMenuButton<String>(
+        tooltip: 'Timeframe OB $n',
+        initialValue: cur,
+        onSelected: (v) {
+          setState(() => n == 1 ? mobTf1 = v : mobTf2 = v);
+          _mobTick();
+        },
+        itemBuilder: (_) => [for (final e in tfList) PopupMenuItem(value: e[0], child: Text(e[1]))],
+        child: Chip(
+            visualDensity: VisualDensity.compact,
+            label: Text('OB$n: ${tfLabel(cur)}', style: TextStyle(fontSize: 12, color: n == 1 ? mobTeal : mobBlue))));
+  }
+
+  void _mobHelp() => showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+            title: const Text('Multi OB', style: TextStyle(fontSize: 16)),
+            content: const SingleChildScrollView(
+                child: Text('Hanya alat bantu visual, BUKAN sinyal dan tidak mengubah analisis, rekomendasi, entry, SL, atau TP.\n\n'
+                    'Menampilkan Order Block dari dua timeframe pilihan (teal = OB1, biru = OB2) pada grafik aktif. Batas harga OB tidak diubah; kedua OB digambar terpisah.\n\n'
+                    'Kuning = irisan harga dua OB SEARAH (bullish dengan bullish, bearish dengan bearish). OB berlawanan arah tidak dianggap confluence. Irisan tidak punya skor atau rating.')),
+            actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Tutup'))],
+          ));
 
   void _htfHelp() => showDialog<void>(
       context: context,
@@ -342,6 +408,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       _cmc.refresh(); // selaraskan status overlay bila ditutup selagi aplikasi di background
       if (autoOn && fx) refreshQuiet();
       _htfTick(); // kembali aktif: perbarui hanya bila candle HTF baru sudah close
+      _mobTick();
     } else {
       _applyTimer(); // tetap hidup bila Chart Mirror terbuka; selain itu berhenti seperti semula
     }
@@ -427,6 +494,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       _zoneReco(c, iv, true, Fund());
       _ctx();
       _htfTick();
+      _mobTick();
       runEval(); // murah: data timeframe lain di-cache 60 detik
       syncPos();
     } catch (_) {
@@ -696,6 +764,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       _zoneReco(code, interval, isFx, f);
       _ctx();
       _htfTick();
+      _mobTick();
       _loadBfly(code, interval, dc, d);
     } catch (e) {
       setState(() => err = 'Gagal memuat: $e');
@@ -3054,6 +3123,13 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                           })),
                       ActionChip(label: const Text('Info', style: TextStyle(fontSize: 12)), visualDensity: VisualDensity.compact, onPressed: _htfHelp),
                     ]),
+                  ToolbarGroup('Multi OB', [
+                    fc('Multi OB', mobOn, (v) {
+                      mobOn = v;
+                      if (v) _mobTick();
+                    }),
+                    if (mobOn) ...[_mobPick(1), _mobPick(2), ActionChip(label: const Text('Info', style: TextStyle(fontSize: 12)), visualDensity: VisualDensity.compact, onPressed: _mobHelp)],
+                  ]),
                   ToolbarGroup('Tambahan', [
                     fc('S/R', oSR, (v) => oSR = v),
                     fc('Fib', oFib, (v) => oFib = v),
@@ -3062,6 +3138,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                     fc('AMD (obs.)', oAmd, (v) => oAmd = v),
                   ]),
                 ]),
+                if (mobOn) MobStrip(tf1: mobTf1, tf2: mobTf2, s1: _mob.code == loadedCode ? _mob.source(mobTf1) : null, s2: _mob.code == loadedCode ? _mob.source(mobTf2) : null, overlaps: _mob.code == loadedCode ? _mobOverlaps().length : 0, failed: {for (final tf in [mobTf1, mobTf2]) if (_mob.code == loadedCode && _mob.error(tf) != null) tf}),
                 if (_htfView() != null) HtfInfoStrip(insight: _htfView()!.insight, atrNote: atrNoteOf(i == null ? null : i.atr, interval)),
                 if (oMA)
                   Wrap(spacing: 6, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
