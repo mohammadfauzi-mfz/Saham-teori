@@ -191,15 +191,16 @@ void main() {
         final zoneLeft = (57 + 0.5) * (400 / 60) - (400 / 60) / 2; // 380
         expect(pix(r, zoneLeft.round() + 3, 150)[3], greaterThan(0), reason: 'zona mulai di x asli');
         expect(pix(r, zoneLeft.round() - 4, 150)[3], 0, reason: 'zona tidak digeser ke kiri');
-        // label teal (OB1) berada di dalam area dan memakai latar gelap yang jelas: ada piksel latar label di kiri tepi zona
-        var dark = 0;
+        // label OB1 (teks teal, font uji = blok padat) harus bergeser KE KIRI agar muat: ada piksel teal pekat di sebelah kiri tepi zona (x 330..376).
+        // Tanpa clamp, label baru mulai di x=383 dan area itu kosong.
+        var teal = 0;
         for (var yy = 96; yy < 125; yy++) {
-          for (var xx = 330; xx < 398; xx++) {
+          for (var xx = 330; xx < 377; xx++) {
             final p = pix(r, xx, yy);
-            if (p[3] > 150 && p[0] < 40 && p[1] < 50 && p[2] < 70) dark++;
+            if (p[3] > 200 && p[1] > 150 && p[0] < 90) teal++;
           }
         }
-        expect(dark, greaterThan(100), reason: 'label (latar gelap) ter-clamp ke dalam area, bukan terpotong di tepi kanan');
+        expect(teal, greaterThan(100), reason: 'label ter-clamp ke dalam area (tidak terpotong di tepi kanan)');
       });
     });
     testWidgets('tanpa irisan: tidak ada warna kuning', (t) async {
