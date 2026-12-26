@@ -23,13 +23,18 @@ List<MobZone> zonesOf(List<Candle> raw, String tf) {
 
 void main() {
   testWidgets('tangkapan layar Multi OB', (t) async {
-    for (final p in ['${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf']) {
+    final cands = ['${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf', '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf', '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf'];
+    for (final p in cands) {
       final f = File(p);
-      if (f.existsSync()) {
-        final l = FontLoader('Roboto')..addFont(Future.value(ByteData.view(f.readAsBytesSync().buffer)));
+      // ignore: avoid_print
+      print('FONT_CEK $p ada=${f.existsSync()}');
+      if (!f.existsSync()) continue;
+      final bytes = ByteData.view(f.readAsBytesSync().buffer);
+      for (final fam in ['Roboto', 'Ahem', 'sans-serif']) {
+        final l = FontLoader(fam)..addFont(Future.value(bytes));
         await l.load();
-        break;
       }
+      break;
     }
     final m5all = load('XAUUSD_M5'), m15all = load('XAUUSD_M15');
     // cari jendela nyata: ada irisan searah M15 x M5 yang mulai di 120 candle terakhir dan berada di rentang harga yang terlihat
