@@ -154,6 +154,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   String mobTf1 = '15m', mobTf2 = '5m';
   late final MobFeed _mob = MobFeed((c, tf) => fetchCandles(c, range: rangeFor(tf), interval: tf));
   ({List<MobOverlap> ov, String key})? _mobMemo;
+  Timer? _mobRetry; // hanya saat TF sumber gagal/tertahan: satu percobaan ulang terjadwal
 
   void _mobTick() {
     if (!mobOn || loadedCode.isEmpty || data.isEmpty) return;
@@ -162,7 +163,19 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     final c = loadedCode;
     _mob.sync(c, [mobTf1, mobTf2]).then((ch) {
       if (ch && mounted && c == loadedCode) setState(() {});
+      _mobRetrySchedule(c);
     });
+  }
+
+  void _mobRetrySchedule(String c) {
+    _mobRetry?.cancel();
+    _mobRetry = null;
+    if (!mounted || !mobOn || c != loadedCode) return;
+    final bad = [mobTf1, mobTf2].any((tf) {
+      final s = _mob.source(tf);
+      return s == null || s.stale;
+    });
+    if (bad) _mobRetry = Timer(const Duration(seconds: 65), _mobTick);
   }
 
   List<MobOverlap> _mobOverlaps() {
@@ -396,6 +409,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    _mobRetry?.cancel();
     _cmc.dispose();
     super.dispose();
   }
@@ -3126,7 +3140,11 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   ToolbarGroup('Multi OB', [
                     fc('Multi OB', mobOn, (v) {
                       mobOn = v;
-                      if (v) _mobTick();
+                      if (v) {
+                        _mobTick();
+                      } else {
+                        _mobRetry?.cancel();
+                      }
                     }),
                     if (mobOn) ...[_mobPick(1), _mobPick(2), ActionChip(label: const Text('Info', style: TextStyle(fontSize: 12)), visualDensity: VisualDensity.compact, onPressed: _mobHelp)],
                   ]),
@@ -3138,7 +3156,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                     fc('AMD (obs.)', oAmd, (v) => oAmd = v),
                   ]),
                 ]),
-                if (mobOn) MobStrip(tf1: mobTf1, tf2: mobTf2, s1: _mob.code == loadedCode ? _mob.source(mobTf1) : null, s2: _mob.code == loadedCode ? _mob.source(mobTf2) : null, overlaps: _mob.code == loadedCode ? _mobOverlaps().length : 0),
+                if (mobOn) MobStrip(tf1: mobTf1, tf2: mobTf2, s1: _mob.code == loadedCode ? _mob.source(mobTf1) : null, s2: _mob.code == loadedCode ? _mob.source(mobTf2) : null, overlaps: _mob.code == loadedCode ? _mobOverlaps().length : 0, failed: {for (final tf in [mobTf1, mobTf2]) if (_mob.code == loadedCode && _mob.error(tf) != null) tf}),
                 if (_htfView() != null) HtfInfoStrip(insight: _htfView()!.insight, atrNote: atrNoteOf(i == null ? null : i.atr, interval)),
                 if (oMA)
                   Wrap(spacing: 6, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [
