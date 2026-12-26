@@ -237,6 +237,34 @@ void main() {
       }
       await viewTop(chart.first, alignment: 0.0);
       await shot('07_ON_OB1_M15_OB2_H1');
+      // Bukti OB2 H1: jumlah OB, daftar zona, dan screenshot zona H1 satu per satu (jendela diarahkan ke awal zona)
+      {
+        final h1 = strip()!.s2!;
+        log('H1 BUKTI: OB H1=${h1.zones.length} OB M15=${strip()!.s1!.zones.length} irisan(M15,H1)=${strip()!.overlaps} candleH1=${h1.raw.length} tertutup=${h1.closed.length}');
+        for (final z in h1.zones) {
+          log('H1 zona: ${z.bull ? 'bull' : 'bear'} ${z.lo}-${z.hi} mulai ${z.t} status=${z.status}');
+        }
+        final d = st().data;
+        final zs = [...h1.zones]..sort((a, b) => b.t.compareTo(a.t));
+        var n = 0;
+        for (final z in zs.take(2)) {
+          var idx = 0;
+          for (var i = 0; i < d.length; i++) {
+            if (!d[i].t.isAfter(z.t)) idx = i;
+          }
+          st().setState(() {
+            st().count = 120;
+            st().off = (d.length - (idx + 61)).toDouble();
+          });
+          await t.pump(const Duration(milliseconds: 500));
+          final sl = d.sublist(st().off > 0 ? (d.length - st().off - st().count).clamp(0, d.length).toInt() : 0, (d.length - st().off).clamp(0, d.length).toInt());
+          final vlo = sl.map((c) => c.l).reduce((a, b) => a < b ? a : b), vhi = sl.map((c) => c.h).reduce((a, b) => a > b ? a : b);
+          log('H1 shot${n + 1}: zona H1 ${z.bull ? 'bull' : 'bear'} ${z.lo}-${z.hi} mulai ${z.t} idx=$idx; rentang harga chart terlihat ~$vlo-$vhi; zona dalam rentang=${z.hi >= vlo && z.lo <= vhi}');
+          await viewTop(chart.first, alignment: 0.0);
+          await shot('11_ON_OB2_H1_zona${n + 1}');
+          n++;
+        }
+      }
       await tapText('OB2: 1 jam', of: Chip);
       await t.pumpAndSettle(const Duration(milliseconds: 300));
       await t.tap(find.text('5 mnt').last);
