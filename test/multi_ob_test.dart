@@ -189,8 +189,9 @@ void main() {
         double yf(double p) => 300 - (p - 90) * 10;
         final r = await paintOv(ov, x: xf(), y: yf, end: 60);
         final zoneLeft = (57 + 0.5) * (400 / 60) - (400 / 60) / 2; // 380
-        expect(pix(r, zoneLeft.round() + 3, 150)[3], greaterThan(0), reason: 'zona mulai di x asli');
-        expect(pix(r, zoneLeft.round() - 4, 150)[3], 0, reason: 'zona tidak digeser ke kiri');
+        // y=185: di dalam OB TF1 (100..110 => y 100..200) di luar irisan/label
+        expect(pix(r, zoneLeft.round() + 3, 185)[3], greaterThan(0), reason: 'zona mulai di x asli');
+        expect(pix(r, zoneLeft.round() - 4, 185)[3], 0, reason: 'zona tidak digeser ke kiri');
         // label OB1 (teks teal, font uji = blok padat) harus bergeser KE KIRI agar muat: ada piksel teal pekat di sebelah kiri tepi zona (x 330..376).
         // Tanpa clamp, label baru mulai di x=383 dan area itu kosong.
         var teal = 0;
