@@ -13,7 +13,6 @@ import 'package:saham_teori/data.dart';
 import 'package:saham_teori/indicators.dart';
 import 'package:saham_teori/multi_ob_view.dart';
 import 'package:saham_teori/smc.dart';
-import 'package:saham_teori/ui.dart';
 import 'multi_ob_test.dart' show load;
 
 List<MobZone> zonesOf(List<Candle> raw, String tf) {
@@ -30,7 +29,7 @@ void main() {
       print('FONT_CEK $p ada=${f.existsSync()}');
       if (!f.existsSync()) continue;
       final bytes = ByteData.view(f.readAsBytesSync().buffer);
-      for (final fam in ['Roboto', 'Ahem', 'sans-serif']) {
+      for (final fam in ['Roboto', 'FlutterTest', 'Ahem']) {
         final l = FontLoader(fam)..addFont(Future.value(bytes));
         await l.load();
       }
@@ -81,7 +80,7 @@ void main() {
           key: key,
           child: MaterialApp(
               debugShowCheckedModeBanner: false,
-              theme: appTheme(),
+              theme: ThemeData.dark(useMaterial3: true).copyWith(textTheme: ThemeData.dark().textTheme.apply(fontFamily: 'Roboto')),
               home: Scaffold(
                   body: Padding(
                       padding: const EdgeInsets.all(12),
