@@ -154,7 +154,6 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   String mobTf1 = '15m', mobTf2 = '5m';
   late final MobFeed _mob = MobFeed((c, tf) => fetchCandles(c, range: rangeFor(tf), interval: tf));
   ({List<MobOverlap> ov, String key})? _mobMemo;
-  Timer? _mobRetry; // hanya saat TF sumber gagal/tertahan: satu percobaan ulang terjadwal
 
   void _mobTick() {
     if (!mobOn || loadedCode.isEmpty || data.isEmpty) return;
@@ -163,19 +162,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     final c = loadedCode;
     _mob.sync(c, [mobTf1, mobTf2]).then((ch) {
       if (ch && mounted && c == loadedCode) setState(() {});
-      _mobRetrySchedule(c);
     });
-  }
-
-  void _mobRetrySchedule(String c) {
-    _mobRetry?.cancel();
-    _mobRetry = null;
-    if (!mounted || !mobOn || c != loadedCode) return;
-    final bad = [mobTf1, mobTf2].any((tf) {
-      final s = _mob.source(tf);
-      return s == null || s.stale;
-    });
-    if (bad) _mobRetry = Timer(const Duration(seconds: 65), _mobTick);
   }
 
   List<MobOverlap> _mobOverlaps() {
@@ -409,7 +396,6 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
-    _mobRetry?.cancel();
     _cmc.dispose();
     super.dispose();
   }
@@ -3140,11 +3126,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   ToolbarGroup('Multi OB', [
                     fc('Multi OB', mobOn, (v) {
                       mobOn = v;
-                      if (v) {
-                        _mobTick();
-                      } else {
-                        _mobRetry?.cancel();
-                      }
+                      if (v) _mobTick();
                     }),
                     if (mobOn) ...[_mobPick(1), _mobPick(2), ActionChip(label: const Text('Info', style: TextStyle(fontSize: 12)), visualDensity: VisualDensity.compact, onPressed: _mobHelp)],
                   ]),

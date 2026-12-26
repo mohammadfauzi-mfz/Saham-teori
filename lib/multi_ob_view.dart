@@ -269,10 +269,10 @@ class MobStrip extends StatelessWidget {
   final String tf1, tf2;
   final MobSource? s1, s2;
   final int overlaps;
-  final Set<String> failed; // TF yang gagal dimuat (belum ada data); dicoba lagi otomatis
+  final Set<String> failed; // TF yang gagal dimuat (belum ada data); dicoba lagi pada pembaruan berikutnya
   const MobStrip({super.key, required this.tf1, required this.tf2, required this.s1, required this.s2, required this.overlaps, this.failed = const {}});
 
-  String _st(String tf, MobSource? s) => s == null ? '${tfLabelShort(tf)}: ${failed.contains(tf) ? 'gagal dimuat, dicoba lagi otomatis' : 'memuat'}' : '${tfLabelShort(tf)}: ${s.zones.length} OB${s.stale ? ' (tertahan)' : ''}';
+  String _st(String tf, MobSource? s) => s == null ? '${tfLabelShort(tf)}: ${failed.contains(tf) ? 'gagal dimuat, dicoba lagi pada pembaruan berikutnya' : 'memuat'}' : '${tfLabelShort(tf)}: ${s.zones.length} OB${s.stale ? ' (tertahan)' : ''}';
 
   @override
   Widget build(BuildContext context) {
