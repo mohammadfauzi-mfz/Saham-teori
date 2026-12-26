@@ -1,0 +1,53 @@
+name: Uji Multi OB (sementara)
+on:
+  push:
+    branches:
+      - feature/multi-ob
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  uji:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Cakupan perubahan (engine/AMD/sinyal identik dengan main)
+        run: |
+          git fetch origin main
+          git diff --stat origin/main
+          BAD=$(git diff --name-only origin/main | grep -v -E '^(lib/multi_ob_view.dart$|lib/analysis_page.dart$|test/multi_ob_test.dart$|\.github/workflows/mob_test.yml$|\.github/workflows/mob_apk_check.yml$)' || true)
+          if [ -n "$BAD" ]; then echo "File di luar cakupan:"; echo "$BAD"; exit 1; fi
+          echo "--- diff analysis_page (baris dihapus):"
+          git diff origin/main -- lib/analysis_page.dart | grep -E '^-[^-]' || true
+          echo "--- engine tidak berubah:"
+          git diff --stat origin/main -- lib/smc.dart lib/charts.dart lib/mtf.dart lib/amd lib/signals.dart lib/autoscan.dart lib/confluence.dart lib/ob_quality.dart lib/decision.dart lib/indicators.dart lib/data.dart lib/observer | wc -l
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Persiapan proyek
+        run: |
+          flutter create --platforms=android --project-name saham_teori --org com.fauzi tmp_app
+          cp -r tmp_app/android android
+          rm -rf tmp_app
+          flutter pub get
+      - name: flutter analyze (main vs cabang)
+        run: |
+          flutter analyze --no-fatal-infos --no-fatal-warnings > /tmp/an_branch.txt || true
+          tail -3 /tmp/an_branch.txt
+          git stash -u -q || true
+          git checkout -q origin/main
+          flutter analyze --no-fatal-infos --no-fatal-warnings > /tmp/an_main.txt || true
+          tail -3 /tmp/an_main.txt
+          git checkout -q -
+          grep -E "^\s*(error|warning)" /tmp/an_branch.txt | sed -E 's/:[0-9]+:[0-9]+//' | sort > /tmp/b.txt || true
+          grep -E "^\s*(error|warning)" /tmp/an_main.txt | sed -E 's/:[0-9]+:[0-9]+//' | sort > /tmp/m.txt || true
+          echo "error/warning cabang=$(wc -l < /tmp/b.txt) main=$(wc -l < /tmp/m.txt)"
+          comm -13 /tmp/m.txt /tmp/b.txt | head -20
+      - name: Uji Multi OB
+        if: ${{ !cancelled() }}
+        run: flutter test --reporter expanded test/multi_ob_test.dart
+      - name: Uji lengkap (regresi)
+        if: ${{ !cancelled() }}
+        run: flutter test --reporter expanded
