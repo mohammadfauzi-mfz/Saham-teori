@@ -1,0 +1,104 @@
+name: Validasi Multi OB (sementara)
+on:
+  push:
+    branches:
+      - validate/multi-ob
+permissions:
+  contents: read
+jobs:
+  cmp:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [main, feature/multi-ob]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - run: echo "CMP_REF ${{ matrix.ref }} $(git rev-parse HEAD)"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Versi
+        run: flutter --version | sed 's/^/CMP_FLUTTER /'
+      - name: Persiapan proyek
+        run: |
+          flutter create --platforms=android --project-name saham_teori --org com.fauzi tmp_app
+          cp -r tmp_app/android android
+          rm -rf tmp_app
+          flutter pub get
+      - name: Analyzer (seluruh keluaran, ternormalisasi)
+        run: |
+          flutter analyze --no-fatal-infos --no-fatal-warnings > an.txt || true
+          tail -2 an.txt | sed 's/^/CMP_AN_TAIL /'
+          grep -cE "^\s*error" an.txt | sed 's/^/CMP_AN_ERR /' || true
+          grep -cE "^\s*warning" an.txt | sed 's/^/CMP_AN_WARN /' || true
+          grep -cE "^\s*info" an.txt | sed 's/^/CMP_AN_INFO /' || true
+          grep -E "^\s*(error|warning|info) " an.txt | sed -E 's/:[0-9]+:[0-9]+//' | sort | sed 's/^/CMP_AN_LINE /'
+      - name: Seluruh tes (JSON)
+        run: |
+          flutter test --reporter json > t.json || true
+          python3 - <<'PY'
+          import json
+          names={}; res={}; err={}
+          for l in open('t.json'):
+              try: e=json.loads(l)
+              except Exception: continue
+              if e.get('type')=='testStart': names[e['test']['id']]=e['test']['name']
+              elif e.get('type')=='testDone': res[e['testID']]=(e['result'],e.get('skipped',False),e.get('hidden',False))
+              elif e.get('type')=='error': err.setdefault(e['testID'],[]).append(e['error'])
+          real={i:r for i,r in res.items() if not names.get(i,'').startswith('loading ') and not r[2]}
+          ok=sum(1 for r in real.values() if r[0]=='success' and not r[1]); sk=sum(1 for r in real.values() if r[1]); bad=[i for i,r in real.items() if r[0]!='success']
+          print('CMP_RES total=%d ok=%d skipped=%d gagal=%d'%(len(real),ok,sk,len(bad)))
+          for i in sorted(bad,key=lambda i:names.get(i,'')):
+              print('CMP_FAIL', names.get(i), '|', (err.get(i) or ['?'])[0].replace('\n',' ')[:300])
+          PY
+  shots:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: |
+          flutter create --platforms=android --project-name saham_teori --org com.fauzi tmp_app
+          cp -r tmp_app/android android
+          rm -rf tmp_app
+          flutter pub get
+      - run: flutter test --reporter expanded test/zz_mob_shot_test.dart
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      KS_ALIAS: sahamteori
+      KS_PASS: ${{ secrets.KS_PASS || 'sahamteori2026' }}
+      KS_KEYPASS: ${{ secrets.KS_KEYPASS || 'sahamteori2026' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Generate android platform
+        run: |
+          flutter create --platforms=android --project-name saham_teori --org com.fauzi tmp_app
+          cp -r tmp_app/android ./android
+          rm -rf tmp_app
+          python3 tools/patch_android.py
+      - run: flutter pub get
+      - run: dart run flutter_launcher_icons
+      - name: Build APK release bertanda tangan (TIDAK dipublikasikan)
+        run: |
+          export KS_FILE="$GITHUB_WORKSPACE/keystore/saham-teori.jks"
+          flutter build apk --release --build-number=999 --build-name=1.0.999
+      - name: Verifikasi APK
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          echo "UKURAN_BYTE $(stat -c %s $APK)"
+          echo "SHA256_APK $(sha256sum $APK | cut -d' ' -f1)"
+          $BT/aapt dump badging $APK | grep -E "^package:" | sed 's/^/BADGING /'
+          $BT/apksigner verify --verbose --print-certs $APK | grep -E "Verified using v2|certificate SHA-256|Number of signers" | sed 's/^/APKSIGNER /'
