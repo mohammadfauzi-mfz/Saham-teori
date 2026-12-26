@@ -584,11 +584,7 @@ void main() {
       await t.tap(find.textContaining('E. M5 Order Block Quality'));
       await t.pumpAndSettle();
       if (c.snap!.obs.isNotEmpty) {
-        // gulir manual: flutter_test terbaru melempar StateError pada find.text(...).first yang belum terbangun (daftar malas)
-        for (var i = 0; i < 60 && find.text('OB Age').evaluate().isEmpty; i++) {
-          await t.drag(find.byType(Scrollable).first, const Offset(0, -200));
-          await t.pump();
-        }
+        await t.scrollUntilVisible(find.text('OB Age').first, 200, scrollable: find.byType(Scrollable).first);
         expect(find.text('OB Age'), findsWidgets);
         expect(find.text('Age Classification'), findsWidgets);
         expect(find.text('Freshness'), findsWidgets);
