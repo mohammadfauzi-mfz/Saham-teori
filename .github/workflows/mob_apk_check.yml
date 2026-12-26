@@ -44,3 +44,4 @@ jobs:
           echo "SHA256_APK $(sha256sum $APK | cut -d' ' -f1)"
           $BT/aapt dump badging $APK | grep -E "^package:" | sed 's/^/BADGING /'
           $BT/apksigner verify --verbose --print-certs $APK | grep -E "Verified using|certificate SHA-256|Number of signers" | sed 's/^/APKSIGNER /'
+# rerun 1798247839
