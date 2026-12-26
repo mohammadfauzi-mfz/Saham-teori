@@ -176,7 +176,7 @@ PriceOverlay multiObOverlay({
     bool visible(DateTime t) => mobIndexAt(chart, t) < end; // OB yang mulai setelah area terlihat tidak digambar
 
     void label(String s, double lx, double ty, Color col) {
-      final tp = TextPainter(text: TextSpan(text: s, style: TextStyle(color: col, fontSize: 9.5, fontWeight: FontWeight.w700)), textDirection: TextDirection.ltr)..layout();
+      final tp = TextPainter(text: TextSpan(text: s, style: TextStyle(color: col, fontSize: 9.5, fontWeight: FontWeight.w700, fontFamily: 'Roboto')), textDirection: TextDirection.ltr)..layout();
       var yy = ty;
       for (var k = 0; k < 6; k++) {
         final r = Rect.fromLTWH(lx, yy, tp.width, tp.height).inflate(0.5);
