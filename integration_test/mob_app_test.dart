@@ -84,7 +84,7 @@ void main() {
     // naik ke atas halaman sampai finder terbangun (ListView malas)
     Future<void> reveal(Finder f) async {
       if (f.evaluate().isEmpty) {
-        await t.dragUntilVisible(f.first, pageScroll.first, const Offset(0, 350));
+        await t.dragUntilVisible(f, pageScroll.first, const Offset(0, 350));
       }
       await t.pump(const Duration(milliseconds: 200));
     }
@@ -267,7 +267,7 @@ void main() {
       expect(ok, isTrue, reason: 'gagal memuat $code err=${st().err}');
       final done = await waitUntil(() => strip()?.s1 != null && strip()?.s2 != null && (strip()!.s1!.raw.last.c / st().data.last.c) > 0.8 && (strip()!.s1!.raw.last.c / st().data.last.c) < 1.25, secs: 120, each: cek);
       final s = strip()!;
-      log('ganti $code: chartClose=${st().data.last.c} s1close=${s.s1?.raw.last.c} s2close=${s.s2?.raw.last.c} sampel=$sampel campur=$salah dimuatSimbolBaru=$done zona15=${s.s1?.zones.length} zona5=${s.s2?.zones.length}');
+      log('ganti $code: gagalDimuat=${s.failed} chartClose=${st().data.last.c} s1close=${s.s1?.raw.last.c} s2close=${s.s2?.raw.last.c} sampel=$sampel campur=$salah dimuatSimbolBaru=$done zona15=${s.s1?.zones.length} zona5=${s.s2?.zones.length}');
       expect(salah, 0, reason: 'data OB simbol lama tampil bersama chart simbol baru');
       expect(done, isTrue);
       await viewTop(chart.first, alignment: 0.0);
