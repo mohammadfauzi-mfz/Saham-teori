@@ -51,3 +51,11 @@ jobs:
       - name: Uji lengkap (regresi)
         if: ${{ !cancelled() }}
         run: flutter test --reporter expanded
+      - name: Pembanding - uji Observer Freshness pada main (apakah gagal juga tanpa perubahan saya?)
+        if: ${{ !cancelled() }}
+        run: |
+          git stash -u -q || true
+          git checkout -q origin/main
+          flutter pub get
+          flutter test --reporter expanded test/observer_test.dart --plain-name "Freshness, OB Age" || echo "MAIN_PEMBANDING_GAGAL"
+          git checkout -q -

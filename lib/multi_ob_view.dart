@@ -223,6 +223,16 @@ PriceOverlay multiObOverlay({
   };
 }
 
+/// Gabungkan dua overlay (a digambar lebih dulu). Salah satu null => yang lain dikembalikan APA ADANYA (Multi OB OFF tidak membungkus apa pun).
+PriceOverlay? mobStack(PriceOverlay? a, PriceOverlay? b) {
+  if (a == null) return b;
+  if (b == null) return a;
+  return (canvas, size, x, y, st, end) {
+    a(canvas, size, x, y, st, end);
+    b(canvas, size, x, y, st, end);
+  };
+}
+
 /// Label singkat TF: 5m → M5, 15m → M15, 60m → H1, 4h → H4, 1d → D1, 1wk → W1.
 String tfLabelShort(String iv) {
   switch (iv) {

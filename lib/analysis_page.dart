@@ -137,6 +137,18 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     return _htfMemo = (lines: lines, insight: ins, stale: _htf.anyStale(tfs));
   }
 
+  PriceOverlay? _tlOverlayBase() {
+    final v = _htfView();
+    if (v == null || (v.lines.isEmpty && !v.stale)) return null;
+    final d = data, iv = interval;
+    final evs = [for (final e in v.insight.events) if (!v.insight.hidden.contains(e.line.id)) e];
+    return (canvas, size, x, y, st, end) => paintTrendLines(canvas, size,
+        lines: v.lines, d: d, iv: iv, st: st, end: end, x: x, y: y, stale: v.stale, occupied: placedLabelRects(), events: evs);
+  }
+
+  /// Lapisan grafik tambahan di slot overlay yang sama: Multi OB (bawah) + Trend Line HTF. Multi OB OFF => hanya Trend Line, APA ADANYA.
+  PriceOverlay? _tlOverlay() => mobStack(_mobOverlay(), _tlOverlayBase());
+
   // Multi OB (visual saja; default OFF = overlay null, grafik identik). OB dari mesin existing pada candle TF sumber masing-masing.
   bool mobOn = false;
   String mobTf1 = '15m', mobTf2 = '5m';
@@ -198,15 +210,6 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                     'Kuning = irisan harga dua OB SEARAH (bullish dengan bullish, bearish dengan bearish). OB berlawanan arah tidak dianggap confluence. Irisan tidak punya skor atau rating.')),
             actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Tutup'))],
           ));
-
-  PriceOverlay? _tlOverlay() {
-    final v = _htfView();
-    if (v == null || (v.lines.isEmpty && !v.stale)) return null;
-    final d = data, iv = interval;
-    final evs = [for (final e in v.insight.events) if (!v.insight.hidden.contains(e.line.id)) e];
-    return (canvas, size, x, y, st, end) => paintTrendLines(canvas, size,
-        lines: v.lines, d: d, iv: iv, st: st, end: end, x: x, y: y, stale: v.stale, occupied: placedLabelRects(), events: evs);
-  }
 
   void _htfHelp() => showDialog<void>(
       context: context,
@@ -2571,7 +2574,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   obRating: (smc != null && oSMC) ? obRatingLetters(smc!, closedOnly(data, interval, code).length) : null,
                   vZoom: vZoom,
                   vPan: vPan,
-                  overlay: composeOverlays(_mobOverlay(), composeOverlays(_tlOverlay(), amdOverlayOf(_amdView(), data, interval, history: amdHist, cross: cross))),
+                  overlay: composeOverlays(_tlOverlay(), amdOverlayOf(_amdView(), data, interval, history: amdHist, cross: cross)),
                   cross: cross),
             ),
           ),

@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -193,10 +194,16 @@ void main() {
   });
 
   group('integrasi chart (tidak mengubah chart)', () {
-    test('OFF: composeOverlays(null, x) mengembalikan x APA ADANYA', () {
-      void other(Canvas c, Size s, double Function(int) x, double Function(double) y, int a, int b) {}
+    test('OFF: mobStack(null, x) mengembalikan x APA ADANYA; ON digambar di bawah overlay lain', () {
+      final log = <String>[];
+      void other(Canvas c, Size s, double Function(int) x, double Function(double) y, int a, int b) => log.add('tl');
+      void mob(Canvas c, Size s, double Function(int) x, double Function(double) y, int a, int b) => log.add('mob');
+      expect(identical(mobStack(null, other), other), isTrue);
+      expect(identical(mobStack(mob, null), mob), isTrue);
+      expect(mobStack(null, null), isNull);
+      mobStack(mob, other)!(Canvas(ui.PictureRecorder()), const Size(1, 1), (i) => 0, (p) => 0, 0, 1);
+      expect(log, ['mob', 'tl']);
       expect(identical(composeOverlays(null, other), other), isTrue);
-      expect(composeOverlays(null, null), isNull);
     });
     testWidgets('rentang harga, skala, dan level chart identik dengan/tanpa Multi OB (crosshair/skala harga tidak terpengaruh)', (t) async {
       await t.runAsync(() async {
