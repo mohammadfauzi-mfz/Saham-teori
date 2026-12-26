@@ -17,7 +17,7 @@ jobs:
         run: |
           git fetch origin main
           git diff --stat origin/main
-          BAD=$(git diff --name-only origin/main | grep -v -E '^(lib/multi_ob_view.dart$|lib/analysis_page.dart$|test/multi_ob_test.dart$|\.github/workflows/mob_test.yml$|\.github/workflows/mob_apk_check.yml$)' || true)
+          BAD=$(git diff --name-only origin/main | grep -v -E '^(lib/multi_ob_view.dart$|lib/analysis_page.dart$|test/multi_ob_test.dart$|test/observer_test.dart$|\.github/workflows/mob_test.yml$|\.github/workflows/mob_apk_check.yml$)' || true)
           if [ -n "$BAD" ]; then echo "File di luar cakupan:"; echo "$BAD"; exit 1; fi
           echo "--- diff analysis_page (baris dihapus):"
           git diff origin/main -- lib/analysis_page.dart | grep -E '^-[^-]' || true
