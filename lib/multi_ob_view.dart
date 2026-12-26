@@ -94,14 +94,19 @@ class MobFeed {
   int fetchCount = 0;
   final Map<String, MobSource> _src = {};
   final Map<String, DateTime> _tried = {};
+  final Map<String, String> _err = {};
   final Set<String> _busy = {};
 
   MobSource? source(String tf) => _src[tf];
+
+  /// Pesan gagal terakhir untuk TF yang belum punya data (null bila tidak ada kegagalan).
+  String? error(String tf) => _src[tf] == null ? _err[tf] : null;
 
   void reset(String c) {
     code = c;
     _src.clear();
     _tried.clear();
+    _err.clear();
     _busy.clear();
     version++;
   }
@@ -134,9 +139,11 @@ class MobFeed {
         final s = analyzeSmc(closed, idx: !isForex(forCode), live: raw.last.c);
         final src = MobSource(tf, raw, closed, s, mobZonesOf(s, closed, tf), now());
         _src[tf] = src;
+        _err.remove(tf);
         version++;
         changed = true;
-      } catch (_) {
+      } catch (e) {
+        if (code == forCode) _err[tf] = e.toString().split('\n').first;
         final old = _src[tf];
         if (old != null && !old.stale) {
           old.stale = true; // pertahankan data terakhir yang valid, tandai tertahan
@@ -262,9 +269,10 @@ class MobStrip extends StatelessWidget {
   final String tf1, tf2;
   final MobSource? s1, s2;
   final int overlaps;
-  const MobStrip({super.key, required this.tf1, required this.tf2, required this.s1, required this.s2, required this.overlaps});
+  final Set<String> failed; // TF yang gagal dimuat (belum ada data); dicoba lagi otomatis
+  const MobStrip({super.key, required this.tf1, required this.tf2, required this.s1, required this.s2, required this.overlaps, this.failed = const {}});
 
-  String _st(String tf, MobSource? s) => s == null ? '${tfLabelShort(tf)}: memuat/tidak tersedia' : '${tfLabelShort(tf)}: ${s.zones.length} OB${s.stale ? ' (tertahan)' : ''}';
+  String _st(String tf, MobSource? s) => s == null ? '${tfLabelShort(tf)}: ${failed.contains(tf) ? 'gagal dimuat, dicoba lagi otomatis' : 'memuat'}' : '${tfLabelShort(tf)}: ${s.zones.length} OB${s.stale ? ' (tertahan)' : ''}';
 
   @override
   Widget build(BuildContext context) {

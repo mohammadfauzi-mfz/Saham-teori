@@ -326,6 +326,30 @@ void main() {
       expect(f.code, 'B');
       expect(f.source('15m'), isNotNull);
     });
+    test('gagal fetch tanpa data: error tercatat per TF, tidak ada zona, dan tercatat hilang setelah berhasil; ganti simbol membersihkan error', () async {
+      final d = m5(200, start: DateTime.utc(2026, 2, 28, 18));
+      var now = d.last.t.add(const Duration(minutes: 2));
+      var fail = true;
+      final f = MobFeed((c, tf) async {
+        if (fail) throw Exception('rate limit');
+        return d;
+      }, now: () => now);
+      await f.sync('A', ['15m']);
+      expect(f.source('15m'), isNull);
+      expect(f.error('15m'), contains('rate limit'));
+      expect(await f.sync('A', ['15m']), isFalse, reason: 'jeda coba ulang 60 dtk');
+      now = now.add(const Duration(seconds: 61));
+      fail = false;
+      expect(await f.sync('A', ['15m']), isTrue);
+      expect(f.error('15m'), isNull);
+      expect(f.source('15m'), isNotNull);
+      fail = true;
+      f.reset('B');
+      await f.sync('B', ['15m']);
+      expect(f.error('15m'), contains('rate limit'));
+      f.reset('C');
+      expect(f.error('15m'), isNull);
+    });
     test('candle berjalan tidak ikut analisis (closed-only); harga live dari candle berjalan; indeks zona selalu dalam candle close', () async {
       // data berakhir pada candle M5 yang MASIH berjalan menurut jam sistem
       final nowT = DateTime.now().toUtc();
