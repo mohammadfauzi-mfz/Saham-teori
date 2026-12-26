@@ -152,6 +152,10 @@ class MobFeed {
   }
 }
 
+/// Posisi kiri label agar SELALU muat di dalam area gambar (mis. zona yang mulai dekat tepi kanan). Hanya penempatan label;
+/// koordinat zona/harga/timestamp tidak terpengaruh.
+double mobLabelX(double wanted, double textW, double width) => math.max(0.0, math.min(wanted, width - textW - 3));
+
 /// Overlay visual: dua kelompok OB (teal/biru) + irisan (kuning). Memakai x()/y() persis milik chart sehingga ikut zoom/pan/skala harga.
 /// Ujung kiri zona dipetakan dari TIMESTAMP candle sumber ke indeks chart; zona memanjang ke tepi kanan seperti OB existing.
 /// Tidak menyentuh rentang harga chart, crosshair, atau gestur (hanya menggambar).
@@ -177,7 +181,8 @@ PriceOverlay multiObOverlay({
 
     void label(String s, double lx, double ty, Color col) {
       final tp = TextPainter(text: TextSpan(text: s, style: TextStyle(color: col, fontSize: 9.5, fontWeight: FontWeight.w700)), textDirection: TextDirection.ltr)..layout();
-      var yy = ty;
+      lx = mobLabelX(lx, tp.width, size.width);
+      var yy = math.max(0.0, math.min(ty, size.height - tp.height - 2));
       for (var k = 0; k < 6; k++) {
         final r = Rect.fromLTWH(lx, yy, tp.width, tp.height).inflate(0.5);
         if (!placed.any((p) => p.overlaps(r))) {
@@ -186,7 +191,7 @@ PriceOverlay multiObOverlay({
           tp.paint(canvas, Offset(lx, yy));
           return;
         }
-        yy += tp.height + 2;
+        yy = math.min(yy + tp.height + 2, size.height - tp.height - 2);
       }
     }
 
@@ -195,6 +200,7 @@ PriceOverlay multiObOverlay({
       final x0 = left(z.t);
       final yTop = y(z.hi), yBot = y(z.lo);
       final r = Rect.fromLTRB(x0, math.min(yTop, yBot), size.width, math.max(yTop, yBot));
+      if (r.bottom < 0 || r.top > size.height) return; // zona di luar area harga yang terlihat
       canvas.drawRect(r, Paint()..color = col.withOpacity(0.16));
       canvas.drawRect(r, Paint()
         ..color = col.withOpacity(0.85)
@@ -214,6 +220,7 @@ PriceOverlay multiObOverlay({
       final x0 = left(o.t);
       final yTop = y(o.hi), yBot = y(o.lo);
       final r = Rect.fromLTRB(x0, math.min(yTop, yBot), size.width, math.max(yTop, yBot));
+      if (r.bottom < 0 || r.top > size.height) continue;
       canvas.drawRect(r, Paint()..color = mobYellow.withOpacity(0.38));
       canvas.drawRect(r, Paint()
         ..color = mobYellow

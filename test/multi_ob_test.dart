@@ -166,6 +166,42 @@ void main() {
         expect(pix(r, 380, 10)[3], 0, reason: 'di luar semua zona');
       });
     });
+    test('mobLabelX: label selalu muat di dalam lebar gambar', () {
+      expect(mobLabelX(10, 40, 360), 10);
+      expect(mobLabelX(350, 40, 360), 317);
+      expect(mobLabelX(-5, 40, 360), 0);
+      expect(mobLabelX(100, 500, 360), 0, reason: 'label lebih lebar dari area: mulai dari kiri');
+      for (var w = 100.0; w < 500; w += 37) {
+        for (var x = -20.0; x < 600; x += 13) {
+          final l = mobLabelX(x, 60, w);
+          expect(l, greaterThanOrEqualTo(0));
+          expect(l + 60, lessThanOrEqualTo(w + 0.001), reason: 'x=$x w=$w');
+        }
+      }
+    });
+    testWidgets('zona yang mulai dekat tepi kanan: label tetap utuh di dalam area; zona/irisan tidak bergeser', (t) async {
+      await t.runAsync(() async {
+        final chart = m5(60);
+        final a = MobZone('15m', chart[57].t, 100.0, 110.0, true, ZStatus.fresh);
+        final b = MobZone('5m', chart[57].t, 104.0, 112.0, true, ZStatus.fresh);
+        final ov = multiObOverlay(chart: chart, z1: [a], z2: [b], overlaps: mobOverlaps([a], [b]), tf1: '15m', tf2: '5m');
+        double Function(int) xf() => (i) => (i + 0.5) * (400 / 60);
+        double yf(double p) => 300 - (p - 90) * 10;
+        final r = await paintOv(ov, x: xf(), y: yf, end: 60);
+        final zoneLeft = (57 + 0.5) * (400 / 60) - (400 / 60) / 2; // 380
+        expect(pix(r, zoneLeft.round() + 3, 150)[3], greaterThan(0), reason: 'zona mulai di x asli');
+        expect(pix(r, zoneLeft.round() - 4, 150)[3], 0, reason: 'zona tidak digeser ke kiri');
+        // label teal (OB1) berada di dalam area dan memakai latar gelap yang jelas: ada piksel latar label di kiri tepi zona
+        var dark = 0;
+        for (var yy = 96; yy < 125; yy++) {
+          for (var xx = 330; xx < 398; xx++) {
+            final p = pix(r, xx, yy);
+            if (p[3] > 150 && p[0] < 40 && p[1] < 50 && p[2] < 70) dark++;
+          }
+        }
+        expect(dark, greaterThan(100), reason: 'label (latar gelap) ter-clamp ke dalam area, bukan terpotong di tepi kanan');
+      });
+    });
     testWidgets('tanpa irisan: tidak ada warna kuning', (t) async {
       await t.runAsync(() async {
         final chart = m5(60);
