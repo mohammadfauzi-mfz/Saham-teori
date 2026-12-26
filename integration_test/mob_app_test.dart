@@ -1,0 +1,213 @@
+// SEMENTARA (cabang validasi): menjalankan APLIKASI ASLI (main) di emulator Android dengan halaman Analisis sebenarnya dan data jaringan nyata.
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
+import 'package:saham_teori/analysis_page.dart';
+import 'package:saham_teori/charts.dart';
+import 'package:saham_teori/main.dart' as app;
+import 'package:saham_teori/multi_ob_view.dart';
+
+void log(String s) => print('MOBLOG $s'); // ignore: avoid_print
+
+void main() {
+  final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('Multi OB pada aplikasi asli', (t) async {
+    var fails = 0;
+    AnalysisPageState st() => t.state<AnalysisPageState>(find.byType(AnalysisPage));
+    MobStrip? strip() => find.byType(MobStrip).evaluate().isEmpty ? null : t.widget<MobStrip>(find.byType(MobStrip));
+
+    Future<bool> waitUntil(bool Function() cond, {int secs = 60, void Function()? each}) async {
+      final end = DateTime.now().add(Duration(seconds: secs));
+      while (DateTime.now().isBefore(end)) {
+        await t.pump(const Duration(milliseconds: 250));
+        each?.call();
+        try {
+          if (cond()) return true;
+        } catch (_) {}
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+      try {
+        return cond();
+      } catch (_) {
+        return false;
+      }
+    }
+
+    var converted = false;
+    Future<void> shot(String name) async {
+      try {
+        if (!converted) {
+          await binding.convertFlutterSurfaceToImage();
+          converted = true;
+        }
+        await t.pump(const Duration(milliseconds: 400));
+        await binding.takeScreenshot(name);
+        log('shot $name');
+      } catch (e) {
+        log('shot $name GAGAL $e');
+      }
+    }
+
+    Future<void> step(String name, Future<void> Function() f) async {
+      try {
+        await f();
+        log('OK $name');
+      } catch (e) {
+        fails++;
+        log('GAGAL $name: $e');
+      }
+    }
+
+    Future<void> tapText(String text, {Type? of}) async {
+      final f = of == null ? find.text(text) : find.widgetWithText(of, text);
+      expect(f, findsWidgets, reason: 'tidak ada "$text"');
+      await t.ensureVisible(f.first);
+      await t.pump(const Duration(milliseconds: 200));
+      await t.tap(f.first);
+      await t.pump(const Duration(milliseconds: 300));
+    }
+
+    app.main();
+    await step('aplikasi_start', () async {
+      expect(await waitUntil(() => find.byType(AnalysisPage).evaluate().isNotEmpty, secs: 60), isTrue);
+      await t.pump(const Duration(seconds: 2));
+      for (final d in find.byType(AlertDialog).evaluate()) {
+        log('DIALOG terbuka: ${d.widget}');
+      }
+    });
+    await shot('00_start');
+
+    await step('pilih_M5', () async {
+      await tapText('5 mnt', of: ChoiceChip);
+      expect(await waitUntil(() => st().interval == '5m' && st().loadedCode == 'XAUUSD' && !st().loading && st().data.isNotEmpty, secs: 120), isTrue, reason: 'XAUUSD M5 gagal dimuat: err=${st().err}');
+      log('XAUUSD M5 candles=${st().data.length} last=${st().data.last.t} close=${st().data.last.c} count=${st().count} off=${st().off} mobOn=${st().mobOn}');
+    });
+    await shot('01_OFF_XAUUSD_M5');
+
+    await step('multiob_ON', () async {
+      await tapText('Multi OB', of: FilterChip);
+      expect(st().mobOn, isTrue);
+      expect(await waitUntil(() => strip()?.s1 != null && strip()?.s2 != null, secs: 120), isTrue, reason: 'OB TF sumber tidak termuat');
+      final s = strip()!;
+      log('ON: tf1=${st().mobTf1} tf2=${st().mobTf2} zona15=${s.s1!.zones.length} zona5=${s.s2!.zones.length} irisan=${s.overlaps} tfsumber=${s.s1!.tf}/${s.s2!.tf} candle15=${s.s1!.raw.length} candle5=${s.s2!.raw.length}');
+      for (final z in [...s.s1!.zones, ...s.s2!.zones]) {
+        log('  zona ${z.tf} ${z.bull ? 'bull' : 'bear'} ${z.lo}-${z.hi} sejak ${z.t}');
+      }
+      expect(st().mobTf1, '15m');
+      expect(st().mobTf2, '5m');
+    });
+    await shot('02_ON_M15_M5');
+
+    final chart = find.byWidgetPredicate((w) => w is CustomPaint && w.painter is PricePainter);
+    Future<void> pinch(double from, double to) async {
+      final c = t.getCenter(chart.first);
+      final g1 = await t.startGesture(c - Offset(from, 0), pointer: 21);
+      final g2 = await t.startGesture(c + Offset(from, 0), pointer: 22);
+      for (var k = 1; k <= 8; k++) {
+        final d = from + (to - from) * k / 8;
+        await g1.moveTo(c - Offset(d, 0));
+        await g2.moveTo(c + Offset(d, 0));
+        await t.pump(const Duration(milliseconds: 40));
+      }
+      await g1.up();
+      await g2.up();
+      await t.pump(const Duration(milliseconds: 300));
+    }
+
+    await step('zoom_pan', () async {
+      await t.ensureVisible(chart.first);
+      await t.pump(const Duration(milliseconds: 300));
+      final c0 = st().count, o0 = st().off;
+      await pinch(40, 120);
+      log('zoom: count $c0 -> ${st().count}, off $o0 -> ${st().off}');
+      await shot('03_ON_zoom_in');
+      final o1 = st().off;
+      await t.drag(chart.first, const Offset(160, 0));
+      await t.pump(const Duration(milliseconds: 400));
+      log('pan kanan: off $o1 -> ${st().off}');
+      await shot('04_ON_pan_ke_lampau');
+      await t.drag(chart.first, const Offset(-600, 0));
+      await t.pump(const Duration(milliseconds: 400));
+      await t.drag(chart.first, const Offset(-600, 0));
+      await t.pump(const Duration(milliseconds: 400));
+      log('pan ke candle terbaru: off=${st().off} count=${st().count} (zona dekat tepi kanan)');
+      await shot('05_ON_dekat_tepi_kanan');
+      expect(strip()!.s1, isNotNull);
+    });
+
+    await step('ganti_TF_chart', () async {
+      final before = strip()!;
+      for (final tf in [('15 mnt', '15m'), ('1 jam', '60m'), ('5 mnt', '5m')]) {
+        await tapText(tf.$1, of: ChoiceChip);
+        expect(await waitUntil(() => st().interval == tf.$2 && !st().loading && st().data.isNotEmpty, secs: 120), isTrue, reason: 'TF ${tf.$2}');
+        await t.pump(const Duration(seconds: 2));
+        final s = strip()!;
+        log('TF chart ${tf.$2}: candles=${st().data.length} mobOn=${st().mobOn} s1sama=${identical(s.s1, before.s1)} s2sama=${identical(s.s2, before.s2)} zona15=${s.s1?.zones.length} zona5=${s.s2?.zones.length}');
+        expect(s.s1, isNotNull);
+        expect(s.s2, isNotNull);
+        expect(s.s1!.tf, '15m');
+        expect(s.s2!.tf, '5m');
+        await shot('06_ON_chartTF_${tf.$2}');
+      }
+    });
+
+    await step('ganti_TF_OB', () async {
+      await tapText('OB2: 5 mnt', of: Chip);
+      await t.pumpAndSettle(const Duration(milliseconds: 300));
+      await t.tap(find.text('1 jam').last);
+      await t.pump(const Duration(milliseconds: 300));
+      expect(await waitUntil(() => strip()?.s2?.tf == '60m', secs: 120), isTrue);
+      log('OB2=H1: zona=${strip()!.s2!.zones.length} candleH1=${strip()!.s2!.raw.length} selisih=${strip()!.s2!.raw[1].t.difference(strip()!.s2!.raw[0].t)}');
+      await shot('07_ON_OB1_M15_OB2_H1');
+      await tapText('OB2: 1 jam', of: Chip);
+      await t.pumpAndSettle(const Duration(milliseconds: 300));
+      await t.tap(find.text('5 mnt').last);
+      await t.pump(const Duration(milliseconds: 300));
+      expect(await waitUntil(() => strip()?.s2?.tf == '5m', secs: 120), isTrue);
+    });
+
+    Future<void> ganti(String code, String shotName) async {
+      var salah = 0, sampel = 0;
+      final futureLoad = st().loadCode(code);
+      void cek() {
+        final s = strip();
+        final a = st();
+        if (s == null || a.data.isEmpty || a.loadedCode.isEmpty) return;
+        for (final src in [s.s1, s.s2]) {
+          if (src == null) continue;
+          sampel++;
+          final r = src.raw.last.c / a.data.last.c;
+          if (r < 0.8 || r > 1.25) {
+            salah++;
+            log('  CAMPUR! loadedCode=${a.loadedCode} chart=${a.data.last.c} OB-sumber=${src.raw.last.c} tf=${src.tf}');
+          }
+        }
+      }
+
+      final ok = await waitUntil(() => st().loadedCode == code && !st().loading && st().data.isNotEmpty, secs: 120, each: cek);
+      await futureLoad;
+      expect(ok, isTrue, reason: 'gagal memuat $code err=${st().err}');
+      final done = await waitUntil(() => strip()?.s1 != null && strip()?.s2 != null && (strip()!.s1!.raw.last.c / st().data.last.c) > 0.8 && (strip()!.s1!.raw.last.c / st().data.last.c) < 1.25, secs: 120, each: cek);
+      final s = strip()!;
+      log('ganti $code: chartClose=${st().data.last.c} s1close=${s.s1?.raw.last.c} s2close=${s.s2?.raw.last.c} sampel=$sampel campur=$salah dimuatSimbolBaru=$done zona15=${s.s1?.zones.length} zona5=${s.s2?.zones.length}');
+      expect(salah, 0, reason: 'data OB simbol lama tampil bersama chart simbol baru');
+      expect(done, isTrue);
+      await shot(shotName);
+    }
+
+    await step('ganti_simbol_BTCUSD', () => ganti('BTCUSD', '08_ON_simbol_BTCUSD'));
+    await step('ganti_simbol_kembali_XAUUSD', () => ganti('XAUUSD', '09_ON_kembali_XAUUSD'));
+
+    await step('multiob_OFF_kembali', () async {
+      await tapText('Multi OB', of: FilterChip);
+      await t.pump(const Duration(milliseconds: 500));
+      expect(st().mobOn, isFalse);
+      expect(find.byType(MobStrip), findsNothing);
+    });
+    await shot('10_OFF_kembali');
+    log('RINGKAS gagal=$fails');
+    expect(fails, 0);
+  });
+}

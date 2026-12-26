@@ -1,0 +1,109 @@
+name: Validasi Multi OB - aplikasi asli (sementara)
+on:
+  push:
+    branches:
+      - validate/multi-ob-app
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          git fetch origin main
+          echo "CMP_FILES"; git diff --name-only origin/main origin/feature/multi-ob | sed 's/^/CMP_FILE /'
+          echo "CMP_HEAD $(git rev-parse origin/feature/multi-ob)"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: |
+          git checkout -q origin/feature/multi-ob
+          flutter create --platforms=android --project-name saham_teori --org com.fauzi tmp_app
+          cp -r tmp_app/android android
+          rm -rf tmp_app
+          flutter pub get
+      - name: Analyzer cabang
+        run: |
+          flutter analyze --no-fatal-infos --no-fatal-warnings > an_b.txt || true
+          echo "CMP_ERR $(grep -cE '^\s*error' an_b.txt) WARN $(grep -cE '^\s*warning' an_b.txt) INFO $(grep -cE '^\s*info' an_b.txt)"
+          grep -E "^\s*warning " an_b.txt | sed -E 's/:[0-9]+:[0-9]+//' | sort > w_b.txt
+      - name: Analyzer main
+        run: |
+          git checkout -q origin/main
+          flutter pub get
+          flutter analyze --no-fatal-infos --no-fatal-warnings > an_m.txt || true
+          echo "CMP_MAIN_ERR $(grep -cE '^\s*error' an_m.txt) WARN $(grep -cE '^\s*warning' an_m.txt) INFO $(grep -cE '^\s*info' an_m.txt)"
+          grep -E "^\s*warning " an_m.txt | sed -E 's/:[0-9]+:[0-9]+//' | sort > w_m.txt
+          diff w_m.txt w_b.txt && echo "CMP_WARN_IDENTIK"
+          git checkout -q origin/feature/multi-ob
+      - name: Seluruh tes cabang
+        run: |
+          flutter pub get
+          flutter test --reporter json > t.json || true
+          python3 - <<'PY'
+          import json
+          names={}; res={}; err={}
+          for l in open('t.json'):
+              try: e=json.loads(l)
+              except Exception: continue
+              if e.get('type')=='testStart': names[e['test']['id']]=e['test']['name']
+              elif e.get('type')=='testDone': res[e['testID']]=(e['result'],e.get('skipped',False),e.get('hidden',False))
+              elif e.get('type')=='error': err.setdefault(e['testID'],[]).append(e['error'])
+          real={i:r for i,r in res.items() if not names.get(i,'').startswith('loading ') and not r[2]}
+          ok=sum(1 for r in real.values() if r[0]=='success'); bad=[i for i,r in real.items() if r[0]!='success']
+          print('CMP_RES total=%d ok=%d gagal=%d'%(len(real),ok,len(bad)))
+          for i in bad: print('CMP_FAIL', names.get(i))
+          PY
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      KS_ALIAS: sahamteori
+      KS_PASS: ${{ secrets.KS_PASS || 'sahamteori2026' }}
+      KS_KEYPASS: ${{ secrets.KS_KEYPASS || 'sahamteori2026' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Generate android platform
+        run: |
+          flutter create --platforms=android --project-name saham_teori --org com.fauzi tmp_app
+          cp -r tmp_app/android ./android
+          rm -rf tmp_app
+          python3 tools/patch_android.py
+      - run: flutter pub get
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Jalankan aplikasi asli di emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          KS_FILE: ${{ github.workspace }}/keystore/saham-teori.jks
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          profile: pixel_5
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: flutter drive --driver=test_driver/integration_test.dart --target=integration_test/mob_app_test.dart --build-number=999 --build-name=1.0.999 -d emulator-5554
+      - name: Cetak tangkapan layar (base64)
+        if: ${{ !cancelled() }}
+        run: |
+          ls -la shots || true
+          python3 - <<'PY'
+          import base64,glob,os
+          for f in sorted(glob.glob('shots/*.png')):
+              n=os.path.basename(f)[:-4]; s=base64.b64encode(open(f,'rb').read()).decode()
+              for i in range(0,len(s),3000): print('PNGB64',n,i//3000,s[i:i+3000])
+          PY
