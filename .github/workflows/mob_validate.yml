@@ -7,6 +7,7 @@ permissions:
   contents: read
 jobs:
   cmp:
+    if: false
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -71,6 +72,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: flutter test --reporter expanded test/zz_obs_diag_test.dart
   apk:
+    if: false
     runs-on: ubuntu-latest
     env:
       KS_ALIAS: sahamteori

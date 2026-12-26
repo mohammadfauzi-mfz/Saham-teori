@@ -62,7 +62,7 @@ void main() {
     // ignore: avoid_print
     print('SHOT_E $pick M15=${z15.length} M5=${z5.length} irisan_terlihat=${ovs.length} dari=${ovs.first.lo}-${ovs.first.hi} ${ovs.first.bull ? 'bullish' : 'bearish'} sejak=${ovs.first.t}');
 
-    t.view.physicalSize = const Size(1080, 1500);
+    t.view.physicalSize = const Size(1080, 1900);
     t.view.devicePixelRatio = 3;
     addTearDown(t.view.reset);
 
