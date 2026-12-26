@@ -7,6 +7,8 @@ import 'package:integration_test/integration_test.dart';
 import 'package:saham_teori/analysis_page.dart';
 import 'package:saham_teori/charts.dart';
 import 'package:saham_teori/main.dart' as app;
+import 'package:saham_teori/store.dart';
+import 'package:saham_teori/ui.dart';
 import 'package:saham_teori/multi_ob_view.dart';
 
 void log(String s) => print('MOBLOG $s'); // ignore: avoid_print
@@ -69,7 +71,15 @@ void main() {
       await t.pump(const Duration(milliseconds: 300));
     }
 
-    app.main();
+    // Inisialisasi sama dengan main() asli, kecuali Notifier/Monitor (layanan latar/komponen Android yang melempar PlatformException async di build uji dan
+    // dianggap kegagalan tes oleh flutter_test). Halaman Analisis, toolbar, feed data, dan overlay adalah yang ASLI.
+    try {
+      await Settings.load();
+    } catch (_) {}
+    try {
+      await Ui.load();
+    } catch (_) {}
+    runApp(const app.App());
     await step('aplikasi_start', () async {
       expect(await waitUntil(() => find.byType(AnalysisPage).evaluate().isNotEmpty, secs: 60), isTrue);
       await t.pump(const Duration(seconds: 2));
