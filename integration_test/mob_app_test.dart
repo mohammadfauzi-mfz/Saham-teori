@@ -265,7 +265,7 @@ void main() {
       final ok = await waitUntil(() => st().loadedCode == code && !st().loading && st().data.isNotEmpty, secs: 120, each: cek);
       await futureLoad;
       expect(ok, isTrue, reason: 'gagal memuat $code err=${st().err}');
-      bool baru() => () => strip()?.s1 != null && strip()?.s2 != null && (strip()!.s1!.raw.last.c / st().data.last.c) > 0.8 && (strip()!.s1!.raw.last.c / st().data.last.c) < 1.25;
+      bool baru() => strip()?.s1 != null && strip()?.s2 != null && (strip()!.s1!.raw.last.c / st().data.last.c) > 0.8 && (strip()!.s1!.raw.last.c / st().data.last.c) < 1.25;
       var done = await waitUntil(baru, secs: 70, each: cek);
       if (!done) {
         log('  sumber belum lengkap: {s.failed} -> aktifkan ulang Multi OB (memicu muat ulang)'.replaceAll('{s.failed}', '${strip()?.failed}'));
