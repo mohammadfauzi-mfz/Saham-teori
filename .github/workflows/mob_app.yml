@@ -39,6 +39,8 @@ jobs:
           grep -E "^\s*warning " an_m.txt | sed -E 's/:[0-9]+:[0-9]+//' | sort > w_m.txt
           diff w_m.txt w_b.txt && echo "CMP_WARN_IDENTIK"
           git checkout -q origin/feature/multi-ob
+      - name: Tes Multi OB (rinci)
+        run: flutter test --reporter expanded test/multi_ob_test.dart
       - name: Seluruh tes cabang
         run: |
           flutter pub get
@@ -96,7 +98,7 @@ jobs:
           profile: pixel_5
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
-          script: flutter drive --driver=test_driver/integration_test.dart --target=integration_test/mob_app_test.dart --build-number=999 --build-name=1.0.999 -d emulator-5554
+          script: flutter drive --driver=test_driver/integration_test.dart --target=integration_test/mob_app_test.dart -d emulator-5554
       - name: Cetak tangkapan layar (base64)
         if: ${{ !cancelled() }}
         run: |
