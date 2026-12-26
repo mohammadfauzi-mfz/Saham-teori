@@ -267,6 +267,46 @@ void main() {
       expect(f.code, 'B');
       expect(f.source('5m'), isNotNull);
     });
+    test('fetch simbol lama yang terlambat tidak membuka fetch ganda untuk simbol baru (penanda sibuk per simbol+TF)', () async {
+      final d = m5(200, start: DateTime.utc(2026, 2, 28, 18));
+      var now = d.last.t.add(const Duration(minutes: 2));
+      final gA = Completer<void>(), gB = Completer<void>();
+      final calls = <String>[];
+      final f = MobFeed((c, tf) async {
+        calls.add('$c:$tf');
+        await (c == 'A' ? gA.future : gB.future);
+        return d;
+      }, now: () => now);
+      final a = f.sync('A', ['15m']);
+      final b = f.sync('B', ['15m']); // ganti simbol; fetch B berjalan
+      gA.complete();
+      await a; // fetch A selesai (dibuang) saat fetch B masih berjalan
+      final b2 = f.sync('B', ['15m']); // panggilan lagi saat B belum selesai: tidak boleh fetch ganda
+      gB.complete();
+      await Future.wait([b, b2]);
+      expect(calls, ['A:15m', 'B:15m']);
+      expect(f.code, 'B');
+      expect(f.source('15m'), isNotNull);
+    });
+    test('candle berjalan tidak ikut analisis (closed-only); harga live dari candle berjalan; indeks zona selalu dalam candle close', () async {
+      // data berakhir pada candle M5 yang MASIH berjalan menurut jam sistem
+      final nowT = DateTime.now().toUtc();
+      final open = DateTime.utc(nowT.year, nowT.month, nowT.day, nowT.hour, nowT.minute - nowT.minute % 5);
+      final base = load('XAUUSD_M5');
+      final seg = base.sublist(base.length - 400);
+      final shift = open.difference(seg.last.t);
+      final raw = [for (final c in seg) Candle(c.t.add(shift), c.o, c.h, c.l, c.c, c.v)];
+      final f = MobFeed((c, tf) async => raw);
+      await f.sync('XAUUSD', ['5m']);
+      final s = f.source('5m')!;
+      expect(s.raw.length, 400);
+      expect(s.closed.length, 399, reason: 'candle yang belum close dibuang');
+      expect(s.closed.last.t, raw[398].t);
+      for (final z in s.zones) {
+        expect(z.t.isAfter(s.closed.last.t), isFalse, reason: 'zona hanya berasal dari candle close');
+      }
+      expect(fp(s.smc), fp(analyzeSmc(raw.sublist(0, 399), idx: false, live: raw.last.c)));
+    });
     test('gagal fetch: data valid terakhir dipertahankan dan ditandai tertahan; data kurang tidak dipakai', () async {
       var now = DateTime.utc(2026, 3, 1, 12);
       var fail = false;

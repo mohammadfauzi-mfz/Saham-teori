@@ -122,8 +122,9 @@ class MobFeed {
     if (code != forCode) reset(forCode);
     var changed = false;
     for (final tf in tfs.toSet()) {
-      if (_busy.contains(tf) || !due(tf)) continue;
-      _busy.add(tf);
+      final bk = '$forCode|$tf'; // penanda per (simbol, TF): fetch simbol lama yang terlambat tidak menghapus penanda fetch simbol baru
+      if (_busy.contains(bk) || !due(tf)) continue;
+      _busy.add(bk);
       _tried[tf] = now();
       try {
         final raw = await fetch(forCode, tf);
@@ -143,7 +144,7 @@ class MobFeed {
           changed = true;
         }
       } finally {
-        _busy.remove(tf);
+        _busy.remove(bk);
       }
       fetchCount++;
     }
