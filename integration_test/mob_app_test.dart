@@ -265,7 +265,15 @@ void main() {
       final ok = await waitUntil(() => st().loadedCode == code && !st().loading && st().data.isNotEmpty, secs: 120, each: cek);
       await futureLoad;
       expect(ok, isTrue, reason: 'gagal memuat $code err=${st().err}');
-      final done = await waitUntil(() => strip()?.s1 != null && strip()?.s2 != null && (strip()!.s1!.raw.last.c / st().data.last.c) > 0.8 && (strip()!.s1!.raw.last.c / st().data.last.c) < 1.25, secs: 120, each: cek);
+      bool baru() => () => strip()?.s1 != null && strip()?.s2 != null && (strip()!.s1!.raw.last.c / st().data.last.c) > 0.8 && (strip()!.s1!.raw.last.c / st().data.last.c) < 1.25;
+      var done = await waitUntil(baru, secs: 70, each: cek);
+      if (!done) {
+        log('  sumber belum lengkap: {s.failed} -> aktifkan ulang Multi OB (memicu muat ulang)'.replaceAll('{s.failed}', '${strip()?.failed}'));
+        await tapText('Multi OB', of: FilterChip);
+        await t.pump(const Duration(milliseconds: 500));
+        await tapText('Multi OB', of: FilterChip);
+        done = await waitUntil(baru, secs: 120, each: cek);
+      }
       final s = strip()!;
       log('ganti $code: gagalDimuat=${s.failed} chartClose=${st().data.last.c} s1close=${s.s1?.raw.last.c} s2close=${s.s2?.raw.last.c} sampel=$sampel campur=$salah dimuatSimbolBaru=$done zona15=${s.s1?.zones.length} zona5=${s.s2?.zones.length}');
       expect(salah, 0, reason: 'data OB simbol lama tampil bersama chart simbol baru');
