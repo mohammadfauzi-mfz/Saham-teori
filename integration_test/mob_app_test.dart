@@ -73,8 +73,25 @@ void main() {
       }
     }
 
+    final pageScroll = find.byWidgetPredicate((w) => w is Scrollable && w.axis == Axis.vertical);
+    // gulir halaman agar widget (yang sudah terbangun) berada dekat sisi atas layar
+    Future<void> viewTop(Finder f, {double alignment = 0.03}) async {
+      await t.pump(const Duration(milliseconds: 200));
+      await Scrollable.ensureVisible(t.element(f.first), alignment: alignment, duration: Duration.zero);
+      await t.pump(const Duration(milliseconds: 300));
+    }
+
+    // naik ke atas halaman sampai finder terbangun (ListView malas)
+    Future<void> reveal(Finder f) async {
+      if (f.evaluate().isEmpty) {
+        await t.dragUntilVisible(f.first, pageScroll.first, const Offset(0, 350));
+      }
+      await t.pump(const Duration(milliseconds: 200));
+    }
+
     Future<void> tapText(String text, {Type? of}) async {
       final f = of == null ? find.text(text) : find.widgetWithText(of, text);
+      if (f.evaluate().isEmpty) await reveal(f);
       expect(f, findsWidgets, reason: 'tidak ada "$text"');
       await t.ensureVisible(f.first);
       await t.pump(const Duration(milliseconds: 200));
@@ -105,7 +122,13 @@ void main() {
       expect(await waitUntil(() => st().interval == '5m' && st().loadedCode == 'XAUUSD' && !st().loading && st().data.isNotEmpty, secs: 120), isTrue, reason: 'XAUUSD M5 gagal dimuat: err=${st().err}');
       log('XAUUSD M5 candles=${st().data.length} last=${st().data.last.t} close=${st().data.last.c} count=${st().count} off=${st().off} mobOn=${st().mobOn}');
     });
-    await shot('01_OFF_XAUUSD_M5');
+    final chart0 = find.byWidgetPredicate((w) => w is CustomPaint && w.painter is PricePainter);
+    await step('tampilan_OFF', () async {
+      await viewTop(find.widgetWithText(FilterChip, 'Multi OB'), alignment: 0.1);
+      await shot('01a_OFF_toolbar');
+      await viewTop(chart0, alignment: 0.0);
+    });
+    await shot('01b_OFF_chart');
 
     await step('multiob_ON', () async {
       await tapText('Multi OB', of: FilterChip);
@@ -119,7 +142,12 @@ void main() {
       expect(st().mobTf1, '15m');
       expect(st().mobTf2, '5m');
     });
-    await shot('02_ON_M15_M5');
+    await step('tampilan_ON', () async {
+      await viewTop(find.widgetWithText(FilterChip, 'Multi OB'), alignment: 0.1);
+      await shot('02a_ON_toolbar');
+      await viewTop(chart0, alignment: 0.0);
+    });
+    await shot('02b_ON_chart_M15_M5');
 
     final chart = find.byWidgetPredicate((w) => w is CustomPaint && w.painter is PricePainter);
     Future<void> pinch(double from, double to) async {
@@ -138,24 +166,41 @@ void main() {
     }
 
     await step('zoom_pan', () async {
-      await t.ensureVisible(chart.first);
-      await t.pump(const Duration(milliseconds: 300));
+      await viewTop(chart.first, alignment: 0.0);
       final c0 = st().count, o0 = st().off;
       await pinch(40, 120);
       log('zoom: count $c0 -> ${st().count}, off $o0 -> ${st().off}');
+      await viewTop(chart.first, alignment: 0.0);
       await shot('03_ON_zoom_in');
       final o1 = st().off;
       await t.drag(chart.first, const Offset(160, 0));
       await t.pump(const Duration(milliseconds: 400));
-      log('pan kanan: off $o1 -> ${st().off}');
-      await shot('04_ON_pan_ke_lampau');
-      await t.drag(chart.first, const Offset(-600, 0));
-      await t.pump(const Duration(milliseconds: 400));
-      await t.drag(chart.first, const Offset(-600, 0));
-      await t.pump(const Duration(milliseconds: 400));
-      log('pan ke candle terbaru: off=${st().off} count=${st().count} (zona dekat tepi kanan)');
-      await shot('05_ON_dekat_tepi_kanan');
+      log('pan: off $o1 -> ${st().off}');
+      await viewTop(chart.first, alignment: 0.0);
+      await shot('04_ON_pan');
       expect(strip()!.s1, isNotNull);
+    });
+
+    // OB terbaru: arahkan tepi kanan chart ke beberapa candle setelah awal zona (label zona dekat tepi kanan harus tetap utuh)
+    await step('zona_dekat_tepi_kanan', () async {
+      final s = strip()!;
+      final all = [...s.s1!.zones, ...s.s2!.zones]..sort((a, b) => b.t.compareTo(a.t));
+      final pick = all.first;
+      final d = st().data;
+      var idx = 0;
+      for (var i = 0; i < d.length; i++) {
+        if (!d[i].t.isAfter(pick.t)) idx = i;
+      }
+      for (final after in [2, 9]) {
+        st().setState(() {
+          st().count = 40;
+          st().off = (d.length - (idx + after + 1)).toDouble();
+        });
+        await t.pump(const Duration(milliseconds: 500));
+        log('tepi kanan: zona ${pick.tf} ${pick.bull ? 'bull' : 'bear'} ${pick.lo}-${pick.hi} mulai ${pick.t} (idx $idx), tepi kanan = idx+$after, off=${st().off}');
+        await viewTop(chart.first, alignment: 0.0);
+        await shot('05_ON_zona_dekat_tepi_kanan_$after');
+      }
     });
 
     await step('ganti_TF_chart', () async {
@@ -170,6 +215,7 @@ void main() {
         expect(s.s2, isNotNull);
         expect(s.s1!.tf, '15m');
         expect(s.s2!.tf, '5m');
+        await viewTop(chart.first, alignment: 0.0);
         await shot('06_ON_chartTF_${tf.$2}');
       }
     });
@@ -180,7 +226,16 @@ void main() {
       await t.tap(find.text('1 jam').last);
       await t.pump(const Duration(milliseconds: 300));
       expect(await waitUntil(() => strip()?.s2?.tf == '60m', secs: 120), isTrue);
-      log('OB2=H1: zona=${strip()!.s2!.zones.length} candleH1=${strip()!.s2!.raw.length} selisih=${strip()!.s2!.raw[1].t.difference(strip()!.s2!.raw[0].t)}');
+      for (final src in [strip()!.s1!, strip()!.s2!]) {
+        final h = <int, int>{};
+        for (var i = 1; i < src.raw.length; i++) {
+          final m = src.raw[i].t.difference(src.raw[i - 1].t).inMinutes;
+          h[m] = (h[m] ?? 0) + 1;
+        }
+        final top = (h.entries.toList()..sort((a, b) => b.value.compareTo(a.value))).take(3).map((e) => '${e.key}mnt x${e.value}').join(', ');
+        log('sumber ${src.tf}: candle=${src.raw.length} zona=${src.zones.length} awal=${src.raw.first.t} akhir=${src.raw.last.t} selisih-terbanyak: $top');
+      }
+      await viewTop(chart.first, alignment: 0.0);
       await shot('07_ON_OB1_M15_OB2_H1');
       await tapText('OB2: 1 jam', of: Chip);
       await t.pumpAndSettle(const Duration(milliseconds: 300));
@@ -215,6 +270,7 @@ void main() {
       log('ganti $code: chartClose=${st().data.last.c} s1close=${s.s1?.raw.last.c} s2close=${s.s2?.raw.last.c} sampel=$sampel campur=$salah dimuatSimbolBaru=$done zona15=${s.s1?.zones.length} zona5=${s.s2?.zones.length}');
       expect(salah, 0, reason: 'data OB simbol lama tampil bersama chart simbol baru');
       expect(done, isTrue);
+      await viewTop(chart.first, alignment: 0.0);
       await shot(shotName);
     }
 
