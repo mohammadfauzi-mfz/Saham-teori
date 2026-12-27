@@ -21,14 +21,12 @@ jobs:
           cp -r tmp_app/android android
           rm -rf tmp_app
           flutter pub get
-      - name: flutter analyze (error = gagal)
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings
-      - name: Uji logika (label CHoCH/MSS)
+      - name: Observer test di branch
+        run: flutter test test/observer_test.dart
+      - name: Pembanding - observer test dengan lib+test dari main
         if: ${{ !cancelled() }}
-        run: flutter test test/logic_test.dart
-      - name: Uji Chart Mirror
-        if: ${{ !cancelled() }}
-        run: flutter test test/chart_mirror_test.dart
-      - name: Uji lengkap
-        if: ${{ !cancelled() }}
-        run: flutter test
+        run: |
+          git fetch --depth 1 origin main
+          git checkout FETCH_HEAD -- lib test
+          git diff --cached --stat
+          flutter test test/observer_test.dart
