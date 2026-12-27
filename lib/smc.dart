@@ -94,7 +94,7 @@ class SmcBreak {
   BreakKind get kind => prevTrend == 0 ? BreakKind.init : (choch ? BreakKind.choch : BreakKind.bos);
   /// BOS terkonfirmasi: kelanjutan searah tren yang sudah ada (INIT tidak dihitung).
   bool get isBos => kind == BreakKind.bos;
-  String get label => choch ? 'MSS' : 'BOS'; // label UI tidak berubah (INIT tampil seperti BOS)
+  String get label => choch ? (displacement ? 'MSS' : 'CHoCH') : 'BOS'; // label UI: MSS = CHoCH + displacement (INIT tampil seperti BOS)
 }
 
 class SmcLiq {

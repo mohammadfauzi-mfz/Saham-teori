@@ -206,7 +206,7 @@ class _ForwardPageState extends State<ForwardPage> {
       ['z_htf', 'Zona dari TF zona gaya'],
       ['z_trend', 'Searah TF besar'],
       ['z_anti', 'Melawan TF besar'],
-      ['z_conf', 'Ada konfirmasi MSS TF kecil'],
+      ['z_conf', 'Ada konfirmasi CHoCH/MSS TF kecil'],
       ['z_smc', 'Bertumpuk zona SMC'],
       ['z_fresh', 'Zona segar (diuji ≤1×)'],
     ];

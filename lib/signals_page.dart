@@ -222,9 +222,9 @@ class _SignalsPageState extends State<SignalsPage> {
               }),
           SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Syarat MSS di timeframe kecil'),
+              title: const Text('Syarat CHoCH/MSS di timeframe kecil'),
               subtitle: const Text(
-                  'Sinyal indikator, Bollinger, Butterfly, dan zona tersentuh baru dikirim bila ada MSS searah di TF di bawahnya (M15 → M5). '
+                  'Sinyal indikator, Bollinger, Butterfly, dan zona tersentuh baru dikirim bila ada CHoCH/MSS searah di TF di bawahnya (M15 → M5). '
                   'Matikan agar lebih cepat/banyak notifikasi, dengan risiko lebih sering salah arah. Gerbang candle searah tetap berlaku.'),
               value: mssOn,
               onChanged: (v) async {

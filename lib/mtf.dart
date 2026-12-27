@@ -119,7 +119,7 @@ Future<String?> ltfGate(String code, String iv, bool buy, double live, {bool nee
     // MSS (CHoCH) searah di TF kecil dalam 30 candle close terakhir, dan struktur TF kecil kini searah
     final sm = analyzeSmc(c, k: 2, idx: !isForex(code));
     final ok = sm != null && sm.trend == (buy ? 1 : -1) && sm.breaks.any((b) => b.choch && b.bull == buy && b.to >= n - 30);
-    if (!ok) return 'belum ada MSS ${buy ? 'bullish' : 'bearish'} di $t';
+    if (!ok) return 'belum ada CHoCH/MSS ${buy ? 'bullish' : 'bearish'} di $t';
   }
   return null;
 }
@@ -459,7 +459,7 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
   }
   if (ltf == true) {
     sc += 15;
-    parts.add('MSS konfirmasi ${tfLabel(ltfIv!)} +15');
+    parts.add('CHoCH/MSS konfirmasi ${tfLabel(ltfIv!)} +15');
   } else if (ltf == null && u.inZone && !ltfFail) {
     sc += 8;
     parts.add('Di zona (tanpa timeframe kecil) +8');
@@ -575,8 +575,8 @@ Future<SetupEval> evaluateSetup(String code, String iv, List<Candle> d, Smc sm) 
         'Struktur utama (swing 10 candle): ${sm.trendMajor == 1 ? 'Bullish' : (sm.trendMajor == -1 ? 'Bearish' : 'belum jelas')}'),
     CheckItem('Liquidity sweep searah', sm.sweepBull == u.buy,
         sm.sweepBull == u.buy ? (sm.sweep ?? 'ada sweep') : 'Belum ada sweep searah (6 candle terakhir)'),
-    CheckItem('Konfirmasi MSS ${ltfIv == null ? '' : tfLabel(ltfIv)}', ltf,
-        ltf == null ? 'Tidak ada timeframe kecil: cek manual' : (ltf ? 'MSS searah muncul setelah harga menyentuh zona' : 'Belum ada MSS searah setelah harga menyentuh zona')),
+    CheckItem('Konfirmasi CHoCH/MSS ${ltfIv == null ? '' : tfLabel(ltfIv)}', ltf,
+        ltf == null ? 'Tidak ada timeframe kecil: cek manual' : (ltf ? 'CHoCH/MSS searah muncul setelah harga menyentuh zona' : 'Belum ada CHoCH/MSS searah setelah harga menyentuh zona')),
     CheckItem('Trigger candle (rejection/engulfing)', null, 'Cek manual di timeframe kecil'),
     CheckItem('RR bersih ≥ 1:1,5', net >= 1.5,
         'RR 1:${net.toStringAsFixed(1)}${sp > 0 ? ' (setelah spread ${sp.toString()})' : ' (spread belum diisi di Pengaturan)'}'),
