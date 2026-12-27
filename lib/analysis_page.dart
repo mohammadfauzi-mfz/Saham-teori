@@ -1518,7 +1518,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       ],
       if (e.htf.isNotEmpty) Text('Timeframe besar: ${e.htf.map((h) => h.name).join(' • ')}', style: small),
       if (e.ltfIv != null && e.ltfOk != null)
-        Text('Konfirmasi ${tfLabel(e.ltfIv!)}: ${e.ltfOk! ? 'MSS searah sudah muncul ✓' : 'belum ada MSS searah'}', style: small),
+        Text('Konfirmasi ${tfLabel(e.ltfIv!)}: ${e.ltfOk! ? 'CHoCH/MSS searah sudah muncul ✓' : 'belum ada CHoCH/MSS searah'}', style: small),
       for (final n in e.notes) Text('⚠ $n', style: const TextStyle(fontSize: 12, color: Colors.amber)),
       if (e.checks.isNotEmpty)
         ExpansionTile(
@@ -1978,7 +1978,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         Text('Entry ${f0(a.entry)} • SL ${f0(a.sl)} • TP1 ${f0(a.tp1)} • TP2 ${f0(a.tp2)} • RR ke TP1 1:${a.rr.toStringAsFixed(1)}', style: st),
         if (a.note.isNotEmpty) Text('Catatan: ${a.note}', style: const TextStyle(fontSize: 12, color: Colors.white70)),
         const Text(
-            'Berlawanan dengan struktur internal (kecil), tetapi searah 1 jam/4 jam. Entry baru layak setelah harga di zona dan muncul MSS searah di timeframe kecil.',
+            'Berlawanan dengan struktur internal (kecil), tetapi searah 1 jam/4 jam. Entry baru layak setelah harga di zona dan muncul CHoCH/MSS searah di timeframe kecil.',
             style: TextStyle(fontSize: 11, color: Colors.white54)),
         const SizedBox(height: 6),
         Wrap(spacing: 8, children: [

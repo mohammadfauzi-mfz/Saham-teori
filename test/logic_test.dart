@@ -1139,7 +1139,8 @@ void main() {
       expect(b[1].label, 'BOS');
       expect(b[2].isBos, isFalse);
       expect(b[2].choch, isTrue);
-      expect(b[2].label, 'MSS');
+      expect(b[2].label, b[2].typeName); // CHoCH atau MSS sesuai displacement
+      expect(b[2].label, isIn(['CHoCH', 'MSS']));
     });
     test('close tepat di level bukan break; wick tanpa close bukan break (strict)', () {
       List<List<double>> one(double close, double high) => [
@@ -1285,7 +1286,7 @@ void main() {
       expect(b.displacement, isTrue);
       expect(b.isMss, isTrue);
       expect(b.typeName, 'MSS');
-      expect(b.label, 'MSS'); // label UI lama tidak berubah
+      expect(b.label, 'MSS'); // CHoCH + displacement
       expect(b.dispWhy, contains('FVG ✗'));
     });
     test('ATR dihitung dari 14 candle SEBELUM break candle (tidak memasukkan break candle)', () {
@@ -1314,6 +1315,7 @@ void main() {
       expect(b.dispRatio, isFalse);
       expect(b.isMss, isFalse);
       expect(b.typeName, 'CHoCH');
+      expect(b.label, 'CHoCH'); // tanpa displacement: label UI bukan MSS
     });
     test('ATR terpenuhi, body/range sedikit di bawah 0,6: CHoCH biasa; parameter eksperimen dapat diubah', () {
       final r = cho([102.9, 103.0, 99.8, 101.0], noFvg); // body 1,9 / range 3,2 = 0,59375
@@ -1392,9 +1394,11 @@ void main() {
       expect(pend.dispFvg, isFalse);
       expect(pend.isMss, isFalse);
       expect(pend.dispWhy, contains('menunggu'));
+      expect(pend.label, 'CHoCH');
       final done = analyzeSmc(mk(full.sublist(0, 97)))!.breaks.last;
       expect(done.fvgPending, isFalse);
       expect(done.isMss, isTrue);
+      expect(done.label, 'MSS');
     });
     test('candle break yang belum selesai dibuang closedOnly: tidak ada CHoCH/MSS dari candle berjalan', () {
       final r = cho([103, 103.1, 100.0, 100.2], noFvg).sublist(0, 95); // sampai sebelum break
@@ -1409,7 +1413,7 @@ void main() {
     test('tanpa regresi: bendera lama (choch/bull/level) tidak berubah oleh klasifikasi baru', () {
       for (var seed = 1; seed <= 12; seed++) {
         for (final b in analyzeSmc(walk(350, seed: seed, vol: 1 + (seed % 3) * 0.5))!.breaks) {
-          expect(b.label, b.choch ? 'MSS' : 'BOS');
+          expect(b.label, b.choch ? (b.isMss ? 'MSS' : 'CHoCH') : 'BOS');
           if (b.isMss) expect(b.choch, isTrue);
           if (b.kind != BreakKind.choch) expect(b.isMss, isFalse);
         }

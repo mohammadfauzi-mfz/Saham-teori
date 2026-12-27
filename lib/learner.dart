@@ -31,7 +31,7 @@ class Learner {
     'htf': 'Timeframe besar searah',
     'ema': 'EMA 50/200 searah',
     'rr3': 'RR ≥ 1:3',
-    'ltf': 'CHoCH timeframe kecil',
+    'ltf': 'CHoCH/MSS timeframe kecil',
     'zone': 'Harga sudah di zona',
     'kz': 'Jam ramai (London/NY)',
     'ifvg': 'Zona setup adalah IFVG',

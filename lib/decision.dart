@@ -42,7 +42,7 @@ Decision decide(SetupEval? e, SmcSetup? su, {FxSession? session, String? dayLimi
       }
       return Decision('MASUK $side', 'Setup siap, skor ${e.score}/100. Entry ${su.entry.toStringAsFixed(2)} • SL ${su.sl.toStringAsFixed(2)} • TP1 ${su.tp1.toStringAsFixed(2)}. Pastikan ukuran lot sesuai risiko.', 2, c);
     case 'TUNGGU KONFIRMASI':
-      return Decision('TUNGGU', 'Harga sudah di zona $side; tunggu MSS searah di timeframe kecil sebelum entry.', 1, c);
+      return Decision('TUNGGU', 'Harga sudah di zona $side; tunggu CHoCH/MSS searah di timeframe kecil sebelum entry.', 1, c);
     case 'MENUNGGU ZONA':
       return Decision('TUNGGU', 'Belum di zona $side; tunggu harga ke zona (boleh pasang limit di entry) lalu tunggu konfirmasi.', 1, c);
     default:
