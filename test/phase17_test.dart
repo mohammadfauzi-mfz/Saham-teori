@@ -68,6 +68,18 @@ void main() {
       expect(confVizBuilds, b0 + 1);
     });
 
+    test('penanda dibatasi 10 sweep primer terbaru; yang lebih lama dan non-primer tidak digambar', () {
+      final v = shadowAnalyze(d, sm, iv: '15m', now: now);
+      final sigs = [
+        for (var i = 0; i < 25; i++)
+          SweepSignal('s$i', LiqKind.fast, i.isEven, 50 + i * 10, 50 + i * 10, SweepGrade.none, null, null, null, 0, true, false, i != 24, null),
+      ];
+      final p = buildConfViz(ShadowView(v.asOf, v.droppedForming, v.vol, v.pd, v.map, sigs, v.cases), d);
+      expect(VizParams.maxSignals, 10);
+      expect(p.marks.map((m) => m.idx).toSet(), {for (var i = 14; i < 24; i++) 50 + i * 10});
+      expect(p.marks.every((m) => m.label == 'Sweep'), isTrue);
+    });
+
     test('OFF: painter tidak menyentuh modul viz; ON: menggambar tanpa error', () {
       final b0 = confVizBuilds;
       _paint(d, sm, null);

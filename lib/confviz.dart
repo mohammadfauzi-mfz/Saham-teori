@@ -39,7 +39,7 @@ class ConfViz {
 /// Batas tampilan agar chart tidak penuh (hanya data terdekat/terbaru).
 class VizParams {
   static const int linesPerSide = 3; // pool BSL & SSL aktif terdekat per sisi
-  static const int maxSignals = 3; // sinyal sweep terbaru yang ditandai
+  static const int maxSignals = 10; // sinyal sweep terbaru yang ditandai
 }
 
 String stageLabel(LiqStage s) {
