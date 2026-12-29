@@ -165,29 +165,20 @@ void main() {
         calls++;
         throw Exception('You have reached the rate limit for ticks_history_expensive.');
       }, now: () => clock);
-      final gaps = <int>[];
-      var last = clock;
       for (var round = 0; round < 12; round++) {
-        final before = calls;
         await f.sync('BTCUSD', hmtfPreset2);
-        if (calls > before) {
-          gaps.add(clock.difference(last).inSeconds);
-          last = clock;
-        }
         // selama gagal: engine tidak boleh menghasilkan entry
         final r = hmtfAnalyze(f.input('BTCUSD', hmtfPreset2, const HmtfParams()));
         expect(r.state, HmtfState.waitingData);
         expect(r.setups, isEmpty);
-        clock = clock.add(const Duration(seconds: 30));
+        clock = clock.add(const Duration(minutes: 10));
       }
       // 3 TF x maxTries percobaan, tidak lebih (tidak tanpa batas)
       expect(calls, 3 * f.maxTries);
       expect(f.anyExhausted(hmtfPreset2), isTrue);
       expect(f.nextRetryIn(hmtfPreset2), isNull);
       expect(f.retryText(hmtfPreset2), contains('berhenti setelah ${f.maxTries} percobaan'));
-      // jeda antar-percobaan naik (60, 120, 240, 480 dtk)
-      final tf = hmtfPreset2.setupTf;
-      expect([for (var k = 1; k <= 5; k++) f.gapFor(tf).inSeconds * 0 + (k <= 1 ? 60 : 60 * (1 << (k - 1)))], [60, 120, 240, 480, 960]);
+      expect(f.gapFor(hmtfPreset2.setupTf).inSeconds, 960, reason: 'jeda terakhir = 60 x 2^4');
     });
 
     test('jeda percobaan: tidak mencoba sebelum jeda; backoff terukur', () async {
