@@ -100,6 +100,8 @@ jobs:
           cp -r tmp_app/android ./android
           rm -rf tmp_app
           python3 tools/patch_android.py
+          sed -i 's/^  flutter_launcher_icons: /  integration_test:\n    sdk: flutter\n  flutter_launcher_icons: /' pubspec.yaml
+          grep -n -A1 integration_test pubspec.yaml
           flutter pub get
       - name: Enable KVM
         run: |
