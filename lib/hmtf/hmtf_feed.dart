@@ -1,6 +1,7 @@
 // Hybrid MTF: pengambilan candle HANYA untuk tiga TF preset aktif, analisis lewat analyzeSmc existing (tanpa candle berjalan).
 // Ganti simbol atau preset: seluruh data dibuang; hasil fetch yang terlambat diabaikan. Gagal fetch: data valid terakhir dipertahankan
-// dan DITANDAI tertahan (stale); tanpa data = MENUNGGU DATA (engine tidak pernah menghasilkan entry).
+// dan DITANDAI tertahan (stale). Stale dikenali ENGINE (HmtfInput.staleTfs): satu TF stale atau tanpa data = MENUNGGU DATA, tidak ada entry.
+// Stale HANYA berarti pembaruan gagal; candle baru yang belum terbentuk pada TF tinggi bukan stale.
 import '../data.dart';
 import '../smc.dart';
 import 'hmtf_engine.dart';
@@ -159,6 +160,7 @@ class HmtfFeed {
     if (code != forCode || presetId != p.id) return HmtfInput(forCode, p, params, const [], const [], const [], null, null, null);
     HmtfSource? s(String tf) => _src[tf];
     final b = s(p.biasTf), m = s(p.setupTf), e = s(p.entryTf);
-    return HmtfInput(forCode, p, params, b?.closed ?? const [], m?.closed ?? const [], e?.closed ?? const [], b?.smc, m?.smc, e?.smc);
+    final stale = p.tfs.toSet().where((tf) => _src[tf]?.stale == true).toList();
+    return HmtfInput(forCode, p, params, b?.closed ?? const [], m?.closed ?? const [], e?.closed ?? const [], b?.smc, m?.smc, e?.smc, staleTfs: stale);
   }
 }

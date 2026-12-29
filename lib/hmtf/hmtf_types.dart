@@ -105,7 +105,18 @@ class HmtfResult {
   final List<HmtfSetup> setups;
   /// Peristiwa struktur TF bias terbaru (lama → baru, maks. 3): riwayat, BUKAN bias aktif. Bias aktif = [bias] (arah struktur terakhir).
   final List<HmtfEvent> biasHist;
-  const HmtfResult(this.preset, this.params, this.state, this.reason, this.bias, this.biasEvent, this.active, this.setups, {this.biasHist = const []});
+  /// TF yang sedang tertahan (pembaruan gagal). Tidak kosong => status MENUNGGU DATA; tidak ada setup/entry yang dihitung dari data itu.
+  final List<String> staleTfs;
+  /// Catatan historis entry yang SUDAH terkonfirmasi pada data valid terakhir; hanya diisi saat [staleTfs] tidak kosong. Bukan status saat ini.
+  final List<HmtfSetup> history;
+  const HmtfResult(this.preset, this.params, this.state, this.reason, this.bias, this.biasEvent, this.active, this.setups,
+      {this.biasHist = const [], this.staleTfs = const [], this.history = const []});
+  bool get dataStale => staleTfs.isNotEmpty;
+  /// Salinan dengan catatan historis entry terkonfirmasi dari hasil valid sebelumnya (tanpa mengubah isinya).
+  HmtfResult withHistory(HmtfResult? lastValid) {
+    final h = lastValid == null ? const <HmtfSetup>[] : lastValid.setups.where((s) => s.state == HmtfState.entryConfirmed).toList();
+    return HmtfResult(preset, params, state, reason, bias, biasEvent, active, setups, biasHist: biasHist, staleTfs: staleTfs, history: h);
+  }
   String get biasName => bias == 1 ? 'Bullish' : (bias == -1 ? 'Bearish' : 'Netral');
 }
 

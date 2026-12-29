@@ -110,7 +110,14 @@ class HmtfStrip extends StatelessWidget {
           if (retryInfo != null) Text(retryInfo!, style: const TextStyle(fontSize: 10.5, color: hmtfOrange)),
           if (errors.isNotEmpty)
             Text(errors.entries.map((e) => '${tfLabelH(e.key)}: ${e.value}').join(' • '), style: const TextStyle(fontSize: 10, color: hmtfOrange)),
-          if (stale) const Text('Data tertahan (pembaruan terakhir gagal): status mungkin belum terbaru.', style: TextStyle(fontSize: 10.5, color: hmtfOrange)),
+          if (stale) const Text('Data tertahan (pembaruan terakhir gagal): analisis ditunda (MENUNGGU DATA) sampai semua TF valid.', style: TextStyle(fontSize: 10.5, color: hmtfOrange)),
+          if (r != null && r.dataStale && r.history.isNotEmpty) ...[
+            const Text('Catatan historis (dari data valid terakhir; BUKAN status saat ini):', style: TextStyle(fontSize: 10.5, color: Colors.white54)),
+            for (final h in r.history.reversed.take(3))
+              Text(
+                  'Entry ${hmtfFmt(h.entry!.price)}${h.confirmedT == null ? '' : ' (konfirmasi ${hmtfTime(h.confirmedT!)})'}${h.sl == null ? '' : ' • SL ${hmtfFmt(h.sl!.price)}'}${h.tp1 == null ? '' : ' • TP1 ${hmtfFmt(h.tp1!.price)}'}${h.tp2 == null ? '' : ' • TP2 ${hmtfFmt(h.tp2!.price)}'}${h.invalidatedAfterEntry ? ' • SETUP INVALIDATED' : ''} • id ${h.id}',
+                  style: const TextStyle(fontSize: 10.5, color: Colors.white54)),
+          ],
           const SizedBox(height: 3),
           Text(params.text, style: const TextStyle(fontSize: 10, color: Colors.white38)),
           const Text('Bukan sinyal BUY/SELL dan tidak memengaruhi analisis, Entry/SL/TP, AutoScan, skor, atau notifikasi existing. Tidak ada order dikirim.',

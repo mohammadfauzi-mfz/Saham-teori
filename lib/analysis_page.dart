@@ -198,6 +198,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   HmtfParams hmtfParams = const HmtfParams();
   late final HmtfFeed _hm = HmtfFeed((c, tf) => fetchCandles(c, range: rangeFor(tf), interval: tf));
   ({HmtfResult r, String key})? _hmMemo;
+  ({HmtfResult r, String id})? _hmLast; // hasil valid (tanpa stale) terakhir: sumber catatan historis saat data tertahan
 
   void _hmtfTick() {
     if (!hmtfOn || loadedCode.isEmpty || data.isEmpty) return;
@@ -229,7 +230,13 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     if (!hmtfOn || _hm.code != loadedCode || _hm.presetId != hmtfPreset.id) return null;
     final key = '${_hm.code}|${_hm.presetId}|${_hm.version}|${hmtfParams.sig}';
     if (_hmMemo != null && _hmMemo!.key == key) return _hmMemo!.r;
-    final r = hmtfAnalyze(_hm.input(loadedCode, hmtfPreset, hmtfParams));
+    final id = '${_hm.code}|${_hm.presetId}';
+    var r = hmtfAnalyze(_hm.input(loadedCode, hmtfPreset, hmtfParams));
+    if (r.dataStale) {
+      r = r.withHistory(_hmLast?.id == id ? _hmLast!.r : null);
+    } else if (r.state != HmtfState.waitingData) {
+      _hmLast = (r: r, id: id);
+    }
     _hmMemo = (r: r, key: key);
     return r;
   }

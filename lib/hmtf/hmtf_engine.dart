@@ -15,7 +15,9 @@ class HmtfInput {
   final HmtfParams params;
   final List<Candle> biasD, setupD, entryD; // candle SELESAI; indeks Smc merujuk ke daftar yang sama
   final Smc? biasS, setupS, entryS;
-  const HmtfInput(this.code, this.preset, this.params, this.biasD, this.setupD, this.entryD, this.biasS, this.setupS, this.entryS);
+  /// TF milik preset yang pembaruan terakhirnya GAGAL (data lama tertahan). Bukan "belum ada candle baru": itu kondisi normal.
+  final List<String> staleTfs;
+  const HmtfInput(this.code, this.preset, this.params, this.biasD, this.setupD, this.entryD, this.biasS, this.setupS, this.entryS, {this.staleTfs = const []});
 }
 
 final _far = DateTime.utc(9999);
@@ -43,7 +45,8 @@ HmtfEvent _brkEvent(String tf, List<Candle> d, SmcBreak b, String? parent, HmtfE
       price: b.p, t0: b.from >= 0 && b.from < d.length ? d[b.from].t : null);
 }
 
-HmtfResult _wait(HmtfInput i, HmtfState s, String why, {int bias = 0, HmtfEvent? be}) => HmtfResult(i.preset, i.params, s, why, bias, be, null, const []);
+HmtfResult _wait(HmtfInput i, HmtfState s, String why, {int bias = 0, HmtfEvent? be, List<String> stale = const []}) =>
+    HmtfResult(i.preset, i.params, s, why, bias, be, null, const [], staleTfs: stale);
 
 HmtfResult hmtfAnalyze(HmtfInput i) {
   final p = i.preset;
@@ -52,7 +55,14 @@ HmtfResult hmtfAnalyze(HmtfInput i) {
     if (i.setupS == null || i.setupD.isEmpty) 'setup ${tfLabelH(p.setupTf)}',
     if (i.entryS == null || i.entryD.isEmpty) 'entry ${tfLabelH(p.entryTf)}',
   ];
-  if (miss.isNotEmpty) return _wait(i, HmtfState.waitingData, 'Data belum lengkap: ${miss.join(', ')}. Tidak ada entry tanpa data.');
+  if (miss.isNotEmpty) return _wait(i, HmtfState.waitingData, 'Data belum lengkap: ${miss.join(', ')}. Tidak ada entry tanpa data.', stale: i.staleTfs);
+  // Stale = kondisi yang dikenali engine: satu TF tertahan membuat SELURUH rantai menunggu. Data lama tidak boleh dikombinasikan dengan
+  // data baru TF lain (tidak ada setup baru, retest, CHoCH, maupun ENTRY CONFIRMED) sampai semua TF valid dan sinkron kembali.
+  if (i.staleTfs.isNotEmpty) {
+    return _wait(i, HmtfState.waitingData,
+        'Data ${i.staleTfs.map(tfLabelH).join(', ')} tertahan (pembaruan gagal). Analisis ditunda sampai semua TF valid dan sinkron; tidak ada setup, retest, atau entry baru.',
+        stale: i.staleTfs);
+  }
 
   final bs = i.biasS!, ss = i.setupS!;
   // ---- 1. Bias HTF (struktur terkonfirmasi, candle selesai)
