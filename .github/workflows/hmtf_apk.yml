@@ -1,0 +1,39 @@
+name: Validasi APK Hybrid MTF (sementara, tidak dirilis)
+on:
+  push:
+    branches: [validate/hmtf-apk]
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    env:
+      KS_ALIAS: sahamteori
+      KS_PASS: ${{ secrets.KS_PASS || 'sahamteori2026' }}
+      KS_KEYPASS: ${{ secrets.KS_KEYPASS || 'sahamteori2026' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable}
+      - run: |
+          flutter create --platforms=android --project-name saham_teori --org com.fauzi tmp_app
+          cp -r tmp_app/android ./android
+          rm -rf tmp_app
+          python3 tools/patch_android.py
+      - run: flutter pub get
+      - run: dart run flutter_launcher_icons
+      - name: Build debug
+        run: flutter build apk --debug
+      - name: Build release bertanda tangan (tidak dirilis)
+        run: |
+          export KS_FILE="$GITHUB_WORKSPACE/keystore/saham-teori.jks"
+          flutter build apk --release --build-number=9999 --build-name=1.0.9999-hmtf
+      - name: Periksa paket dan sertifikat
+        run: |
+          AAPT=$(ls $ANDROID_HOME/build-tools/*/aapt2 | tail -1); AS=$(ls $ANDROID_HOME/build-tools/*/apksigner | tail -1)
+          for f in build/app/outputs/flutter-apk/app-debug.apk build/app/outputs/flutter-apk/app-release.apk; do
+            echo "APK_FILE $f size=$(stat -c%s $f) sha256=$(sha256sum $f | cut -d' ' -f1)"
+            $AAPT dump badging $f | grep -aE "^package:" | sed 's/^/APK_PKG /'
+            $AS verify --print-certs $f | grep -aE "SHA-256 digest|Verified" | sed 's/^/APK_CERT /'
+          done
+          unzip -l build/app/outputs/flutter-apk/app-release.apk | grep -a "classes\|libapp" | sed 's/^/APK_ZIP /' | head
