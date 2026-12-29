@@ -184,7 +184,8 @@ void main() {
               body: SingleChildScrollView(
                   child: HmtfStrip(preset: hmtfPreset2, params: const HmtfParams(), result: r, failed: const {}, stale: false, onDetail: () {}, onParams: () {})))));
       expect(find.textContaining('Preset H1 › M15 › M5'), findsOneWidget);
-      expect(find.textContaining('Bias H1'), findsOneWidget);
+      expect(find.textContaining('Bias aktif H1 (struktur SMC)'), findsOneWidget);
+      expect(find.textContaining('peristiwa terpisah'), findsOneWidget);
       expect(find.textContaining('ENTRY CONFIRMED'), findsOneWidget);
       expect(find.textContaining('Entry '), findsWidgets);
       expect(find.textContaining('sweepWin 20'), findsOneWidget);

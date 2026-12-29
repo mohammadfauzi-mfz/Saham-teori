@@ -78,9 +78,19 @@ class HmtfSetup {
   final HmtfLevel? entry, sl, tp1, tp2;
   final double? rr;
   final String levelNote; // penjelasan bila level tidak tersedia
+  /// Kondisi LANJUTAN sesudah ENTRY CONFIRMED: OB ditembus (atau bias berbalik) setelah konfirmasi. Konfirmasi, harga entry, waktu konfirmasi,
+  /// SL dan TP historis TETAP tercatat (state tetap [HmtfState.entryConfirmed]); ini hanya menambah status SETUP INVALIDATED.
+  final DateTime? invalidT; // waktu (penutupan candle) kondisi lanjutan diketahui
+  final String? invalidReason;
   const HmtfSetup(this.id, this.bull, this.bias, this.sweep, this.bos, this.fvg, this.ob, this.readyT, this.state, this.reason,
-      {this.retest, this.choch, this.strongMss = false, this.entry, this.sl, this.tp1, this.tp2, this.rr, this.levelNote = ''});
-  bool get terminal => state == HmtfState.invalidated || state == HmtfState.expired;
+      {this.retest, this.choch, this.strongMss = false, this.entry, this.sl, this.tp1, this.tp2, this.rr, this.levelNote = '', this.invalidT, this.invalidReason});
+  /// Entry sudah terkonfirmasi lalu setup gugur.
+  bool get invalidatedAfterEntry => state == HmtfState.entryConfirmed && invalidReason != null;
+  /// Waktu konfirmasi entry (penutupan candle CHoCH). Null bila belum terkonfirmasi.
+  DateTime? get confirmedT => state == HmtfState.entryConfirmed ? choch?.knownT : null;
+  bool get terminal => state == HmtfState.invalidated || state == HmtfState.expired || invalidatedAfterEntry;
+  /// Teks status lengkap, mis. "ENTRY CONFIRMED → SETUP INVALIDATED".
+  String get statusText => invalidatedAfterEntry ? '${hmtfStateName(state)} → SETUP INVALIDATED' : hmtfStateName(state);
   List<HmtfEvent> get chain => [sweep, bos, fvg, ob, if (retest != null) retest!, if (choch != null) choch!];
 }
 
@@ -93,7 +103,9 @@ class HmtfResult {
   final HmtfEvent? biasEvent;
   final HmtfSetup? active; // setup yang ditampilkan (aktif, atau terakhir yang invalid/kedaluwarsa)
   final List<HmtfSetup> setups;
-  const HmtfResult(this.preset, this.params, this.state, this.reason, this.bias, this.biasEvent, this.active, this.setups);
+  /// Peristiwa struktur TF bias terbaru (lama → baru, maks. 3): riwayat, BUKAN bias aktif. Bias aktif = [bias] (arah struktur terakhir).
+  final List<HmtfEvent> biasHist;
+  const HmtfResult(this.preset, this.params, this.state, this.reason, this.bias, this.biasEvent, this.active, this.setups, {this.biasHist = const []});
   String get biasName => bias == 1 ? 'Bullish' : (bias == -1 ? 'Bearish' : 'Netral');
 }
 

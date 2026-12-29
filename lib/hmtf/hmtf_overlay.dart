@@ -96,7 +96,7 @@ PriceOverlay hmtfOverlay({required List<Candle> chart, required HmtfSetup setup,
     final dirMark = s.bull ? '▲' : '▼';
     // zona dulu (bawah), lalu garis/penanda
     box(s.fvg, hmtfPurple, 'FVG $tfS');
-    box(s.ob, hmtfOrange, 'OB $tfS $dirMark${s.terminal ? ' • ${s.state == HmtfState.expired ? 'KEDALUWARSA' : 'INVALID'}' : ''}');
+    box(s.ob, hmtfOrange, 'OB $tfS $dirMark${s.invalidatedAfterEntry ? ' • SETUP INVALIDATED' : (s.terminal ? ' • ${s.state == HmtfState.expired ? 'KEDALUWARSA' : 'INVALID'}' : '')}');
     // Sweep: garis putus-putus di level likuiditas dari candle sweep sampai BOS
     if (s.sweep.price != null && visibleFrom(s.sweep.t)) {
       final x0 = cx(s.sweep.t), x1 = math.max(x0 + cw * 3, cx(s.bos.t));

@@ -121,6 +121,10 @@ HmtfResult hmtfAnalyze(HmtfInput i) {
   for (final c in built.take(12)) {
     setups.add(_life(i, c, bias));
   }
+  final hist = <HmtfEvent>[
+    for (final b in bs.allBreaks.where((b) => b.to < i.biasD.length).toList().reversed.take(3).toList().reversed)
+      _brkEvent(p.biasTf, i.biasD, b, null, HmtfEventKind.bias, '${b.typeName} ${tfLabelH(p.biasTf)}')
+  ];
   HmtfSetup? active;
   for (final s in setups) {
     if (!s.terminal) {
@@ -140,9 +144,9 @@ HmtfResult hmtfAnalyze(HmtfInput i) {
     } else {
       why.write(' Belum ada OB searah bias di ${tfLabelH(p.setupTf)}.');
     }
-    return HmtfResult(p, i.params, HmtfState.waitingSetup, why.toString().replaceAll(RegExp(r',$'), '.'), bias, biasEv, null, const []);
+    return HmtfResult(p, i.params, HmtfState.waitingSetup, why.toString().replaceAll(RegExp(r',$'), '.'), bias, biasEv, null, const [], biasHist: hist);
   }
-  return HmtfResult(p, i.params, active.state, active.reason, bias, biasEv, active, setups);
+  return HmtfResult(p, i.params, active.state, active.reason, bias, biasEv, active, setups, biasHist: hist);
 }
 
 class _Cand {
@@ -179,7 +183,7 @@ HmtfSetup _life(HmtfInput i, _Cand c, int curBias) {
           '${bt.typeName} ${tfLabelH(p.biasTf)}', price: bt.p);
   final id = 'HMTF:${i.code}:${p.id}:${_ms(sd[z.from].t)}:$dirS';
 
-  HmtfSetup mk(HmtfState s, String why, {HmtfEvent? retest, HmtfEvent? choch, bool strong = false, int? chochIdx}) {
+  HmtfSetup mk(HmtfState s, String why, {HmtfEvent? retest, HmtfEvent? choch, bool strong = false, int? chochIdx, DateTime? invT, String? invWhy}) {
     HmtfLevel? en, sl, t1, t2;
     double? rr;
     var note = '';
@@ -194,12 +198,26 @@ HmtfSetup _life(HmtfInput i, _Cand c, int curBias) {
       note = lv.note;
     }
     return HmtfSetup(id, bull, biasEv, sweepEv, bosEv, fvgEv, obEv, c.readyT, s, why,
-        retest: retest, choch: choch, strongMss: strong, entry: en, sl: sl, tp1: t1, tp2: t2, rr: rr, levelNote: note);
+        retest: retest, choch: choch, strongMss: strong, entry: en, sl: sl, tp1: t1, tp2: t2, rr: rr, levelNote: note, invalidT: invT, invalidReason: invWhy);
   }
 
-  // bias HTF berbalik sesudah setup = invalid
-  if (curBias != dir) return mk(HmtfState.invalidated, 'Bias ${tfLabelH(p.biasTf)} berbalik ke arah lawan setelah setup terbentuk.');
-  if (z.status == ZStatus.expired) return mk(HmtfState.expired, 'OB melewati umur maksimum (${SmcParams.obMaxAge} candle ${tfLabelH(p.setupTf)}).');
+  // Bias HTF berbalik / OB melewati umur SEBELUM entry terkonfirmasi = invalid/kedaluwarsa. Sesudah ENTRY CONFIRMED riwayat konfirmasi
+  // dipertahankan; kondisi tsb hanya menambah status lanjutan SETUP INVALIDATED (lihat bagian akhir).
+  HmtfSetup? pre() {
+    if (curBias != dir) return mk(HmtfState.invalidated, 'Bias ${tfLabelH(p.biasTf)} berbalik ke arah lawan setelah setup terbentuk.');
+    if (z.status == ZStatus.expired) return mk(HmtfState.expired, 'OB melewati umur maksimum (${SmcParams.obMaxAge} candle ${tfLabelH(p.setupTf)}).');
+    return null;
+  }
+
+  // waktu pertama bias TF berbalik melawan arah setup SESUDAH setup siap (null bila tidak berbalik)
+  DateTime? biasFlipT() {
+    for (final b in i.biasS!.allBreaks) {
+      if (b.to >= i.biasD.length || b.bull == bull) continue;
+      final kt = i.biasD[b.to].t.add(biasDur);
+      if (kt.isAfter(c.readyT)) return kt;
+    }
+    return null;
+  }
 
   // candle TF entry pertama yang DIBUKA pada/sesudah setup siap
   var first = -1;
@@ -211,7 +229,7 @@ HmtfSetup _life(HmtfInput i, _Cand c, int curBias) {
   }
   final n = ed.length;
   final range = '${_f(z.lo)}–${_f(z.hi)}';
-  if (first < 0) return mk(HmtfState.waitingRetest, 'Setup siap; belum ada candle ${tfLabelH(p.entryTf)} selesai setelahnya. Menunggu retest OB $range.');
+  if (first < 0) return pre() ?? mk(HmtfState.waitingRetest, 'Setup siap; belum ada candle ${tfLabelH(p.entryTf)} selesai setelahnya. Menunggu retest OB $range.');
 
   var dead = n, touch = -1;
   for (var k = first; k < n; k++) {
@@ -229,7 +247,7 @@ HmtfSetup _life(HmtfInput i, _Cand c, int curBias) {
   if (dead < n && (touch < 0 || dead <= touch)) {
     return mk(HmtfState.invalidated, 'Harga close menembus sisi jauh OB ($range) sebelum retest: struktur setup batal.');
   }
-  if (touch < 0) return mk(HmtfState.waitingRetest, 'Setup lengkap (Sweep → BOS → FVG → OB). Menunggu harga kembali ke OB $range (retest).');
+  if (touch < 0) return pre() ?? mk(HmtfState.waitingRetest, 'Setup lengkap (Sweep → BOS → FVG → OB). Menunggu harga kembali ke OB $range (retest).');
 
   final retestEv = HmtfEvent('RTS:${p.entryTf}:${_ms(ed[touch].t)}:$dirS', obEv.id, HmtfEventKind.retest, p.entryTf, ed[touch].t, ed[touch].t.add(edur), bull, 'Retest ${tfLabelH(p.entryTf)}',
       lo: z.lo, hi: z.hi);
@@ -246,16 +264,31 @@ HmtfSetup _life(HmtfInput i, _Cand c, int curBias) {
     if (n - 1 - touch > i.params.expire) {
       return mk(HmtfState.expired, 'Retest terjadi, tetapi CHoCH ${tfLabelH(p.entryTf)} tidak muncul dalam ${i.params.expire} candle.', retest: retestEv);
     }
-    return mk(HmtfState.waitingChoch, 'Retest OB terjadi. Menunggu CHoCH ${bull ? 'bullish' : 'bearish'} ${tfLabelH(p.entryTf)} (close) setelah retest.', retest: retestEv);
+    return pre() ?? mk(HmtfState.waitingChoch, 'Retest OB terjadi. Menunggu CHoCH ${bull ? 'bullish' : 'bearish'} ${tfLabelH(p.entryTf)} (close) setelah retest.', retest: retestEv);
   }
   final chEv = _brkEvent(p.entryTf, ed, ch, retestEv.id, HmtfEventKind.choch, 'CHoCH ${tfLabelH(p.entryTf)}');
   if (ch.to - touch > i.params.expire) {
     return mk(HmtfState.expired, 'CHoCH ${tfLabelH(p.entryTf)} muncul terlalu lama setelah retest (>${i.params.expire} candle).', retest: retestEv);
   }
-  if (dead < n) return mk(HmtfState.invalidated, 'OB ($range) gugur setelah konfirmasi CHoCH.', retest: retestEv, choch: chEv, strong: ch.isMss);
-  return mk(HmtfState.entryConfirmed,
-      'Seluruh syarat terpenuhi: Sweep → BOS → FVG → OB → Retest → CHoCH ${tfLabelH(p.entryTf)}${ch.isMss ? ' (MSS: displacement, konfirmasi lebih kuat)' : ''}.',
-      retest: retestEv, choch: chEv, strong: ch.isMss, chochIdx: ch.to);
+  // ---- CHoCH terkonfirmasi. Bias berbalik SEBELUM/saat konfirmasi = bukan konfirmasi valid (aturan semula).
+  final flipT = curBias != dir ? biasFlipT() : null;
+  if (curBias != dir && (flipT == null || !flipT.isAfter(chEv.knownT))) {
+    return mk(HmtfState.invalidated, 'Bias ${tfLabelH(p.biasTf)} berbalik ke arah lawan setelah setup terbentuk.', retest: retestEv);
+  }
+  // Konfirmasi sah. Kondisi lanjutan: OB ditembus (close) atau bias berbalik SESUDAH konfirmasi; yang lebih dulu dicatat.
+  DateTime? invT;
+  String? invWhy;
+  if (dead < n) {
+    invT = ed[dead].t.add(edur);
+    invWhy = 'OB ($range) ditembus close ${tfLabelH(p.entryTf)} setelah konfirmasi.';
+  }
+  if (flipT != null && (invT == null || flipT.isBefore(invT))) {
+    invT = flipT;
+    invWhy = 'Bias ${tfLabelH(p.biasTf)} berbalik ke arah lawan setelah konfirmasi.';
+  }
+  final why = 'Seluruh syarat terpenuhi: Sweep → BOS → FVG → OB → Retest → CHoCH ${tfLabelH(p.entryTf)}${ch.isMss ? ' (MSS: displacement, konfirmasi lebih kuat)' : ''}.';
+  return mk(HmtfState.entryConfirmed, invWhy == null ? why : '$why Kondisi lanjutan: SETUP INVALIDATED — $invWhy',
+      retest: retestEv, choch: chEv, strong: ch.isMss, chochIdx: ch.to, invT: invT, invWhy: invWhy);
 }
 
 String _f(double v) => v >= 1000 ? v.toStringAsFixed(2) : v.toStringAsFixed(v >= 10 ? 2 : 4);

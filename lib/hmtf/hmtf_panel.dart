@@ -34,9 +34,13 @@ class HmtfStrip extends StatelessWidget {
   final HmtfParams params;
   final HmtfResult? result; // null = data belum dimuat untuk simbol/preset ini
   final Set<String> failed;
+  final Map<String, String> errors; // pesan galat per TF (ditampilkan agar penyebab data gagal terlihat)
   final bool stale;
+  final String? retryInfo; // status percobaan ulang otomatis (mis. batas laju penyedia data)
+  final bool exhausted; // percobaan otomatis habis: tampilkan "Coba lagi"
   final VoidCallback onDetail, onParams;
-  const HmtfStrip({super.key, required this.preset, required this.params, required this.result, required this.failed, required this.stale, required this.onDetail, required this.onParams});
+  final VoidCallback? onRetry;
+  const HmtfStrip({super.key, required this.preset, required this.params, required this.result, required this.failed, this.errors = const {}, this.retryInfo, this.exhausted = false, this.onRetry, required this.stale, required this.onDetail, required this.onParams});
 
   Widget _tok(String t, bool? ok) => Text.rich(TextSpan(children: [
         TextSpan(text: ok == true ? '✓ ' : (ok == false ? '✗ ' : '… '), style: TextStyle(color: ok == true ? hmtfGreen : (ok == false ? hmtfRed : Colors.white38), fontWeight: FontWeight.w700)),
@@ -49,7 +53,7 @@ class HmtfStrip extends StatelessWidget {
     final s = r?.active;
     final st = r?.state ?? HmtfState.waitingData;
     final reason = r?.reason ??
-        (failed.isEmpty ? 'Memuat data ${preset.tfs.map(tfLabelH).join(' / ')}…' : 'Data ${failed.map(tfLabelH).join(', ')} gagal dimuat, dicoba lagi pada pembaruan berikutnya.');
+        (failed.isEmpty ? 'Memuat data ${preset.tfs.map(tfLabelH).join(' / ')}…' : 'Data ${failed.map(tfLabelH).join(', ')} gagal dimuat.');
     final lv = s;
     return Padding(
       padding: const EdgeInsets.only(top: 4),
@@ -60,17 +64,28 @@ class HmtfStrip extends StatelessWidget {
           Text.rich(
               TextSpan(children: [
                 const TextSpan(text: 'Hybrid MTF (observasi) • '),
-                TextSpan(text: 'Preset ${preset.name} • ', style: const TextStyle(fontWeight: FontWeight.w700)),
-                TextSpan(text: 'Bias ${tfLabelH(preset.biasTf)}: '),
+                TextSpan(text: 'Preset ${preset.name}', style: const TextStyle(fontWeight: FontWeight.w700)),
+              ]),
+              style: const TextStyle(fontSize: 11.5, color: Colors.white70)),
+          const SizedBox(height: 2),
+          Text.rich(
+              TextSpan(children: [
+                TextSpan(text: 'Bias aktif ${tfLabelH(preset.biasTf)} (struktur SMC): '),
                 TextSpan(
                     text: r == null ? '…' : (r.bias == 1 ? '▲ Bullish' : (r.bias == -1 ? '▼ Bearish' : 'Netral')),
                     style: TextStyle(fontWeight: FontWeight.w700, color: r == null || r.bias == 0 ? Colors.white70 : (r.bias == 1 ? hmtfGreen : hmtfRed))),
-                if (r?.biasEvent != null) TextSpan(text: ' (${r!.biasEvent!.label} ${hmtfTime(r.biasEvent!.t)})'),
+                if (r?.biasEvent != null) TextSpan(text: ' — sejak ${r!.biasEvent!.label} ${hmtfTime(r.biasEvent!.t)}'),
               ]),
               style: const TextStyle(fontSize: 11.5, color: Colors.white70)),
+          if (r != null && r.biasHist.length > 1)
+            Text('Riwayat struktur ${tfLabelH(preset.biasTf)}: ${r.biasHist.map((e) => '${e.bull ? '▲' : '▼'} ${e.label.split(' ').first} ${hmtfTime(e.t)}').join(' → ')} (peristiwa lama, bukan bias aktif)',
+                style: const TextStyle(fontSize: 10.5, color: Colors.white54)),
+          if (r != null)
+            const Text('Breakout garis tren pada strip "Bias HTF" adalah peristiwa terpisah; tidak mengubah bias aktif Hybrid.', style: TextStyle(fontSize: 10, color: Colors.white38)),
           const SizedBox(height: 3),
           Text.rich(TextSpan(children: [
-            TextSpan(text: '${hmtfStateName(st)}', style: TextStyle(fontWeight: FontWeight.w800, color: hmtfStateColor(st))),
+            TextSpan(text: hmtfStateName(st), style: TextStyle(fontWeight: FontWeight.w800, color: hmtfStateColor(st))),
+            if (s?.invalidatedAfterEntry == true) const TextSpan(text: ' → SETUP INVALIDATED', style: TextStyle(fontWeight: FontWeight.w800, color: hmtfRed)),
             TextSpan(text: ' — $reason'),
           ]), style: const TextStyle(fontSize: 11.5, color: Colors.white70)),
           const SizedBox(height: 3),
@@ -86,10 +101,15 @@ class HmtfStrip extends StatelessWidget {
           if (lv != null && lv.state == HmtfState.entryConfirmed) ...[
             const SizedBox(height: 3),
             Text(
-                'Entry ${hmtfFmt(lv.entry!.price)}${lv.sl == null ? '' : ' • SL ${hmtfFmt(lv.sl!.price)}'}${lv.tp1 == null ? '' : ' • TP1 ${hmtfFmt(lv.tp1!.price)}'}${lv.tp2 == null ? '' : ' • TP2 ${hmtfFmt(lv.tp2!.price)}'}${lv.rr == null ? '' : ' • RR 1:${lv.rr!.toStringAsFixed(1)}'}'
+                '${lv.invalidatedAfterEntry ? 'Riwayat entry' : 'Entry'} ${hmtfFmt(lv.entry!.price)}${lv.confirmedT == null ? '' : ' (konfirmasi ${hmtfTime(lv.confirmedT!)})'}${lv.sl == null ? '' : ' • SL ${hmtfFmt(lv.sl!.price)}'}${lv.tp1 == null ? '' : ' • TP1 ${hmtfFmt(lv.tp1!.price)}'}${lv.tp2 == null ? '' : ' • TP2 ${hmtfFmt(lv.tp2!.price)}'}${lv.rr == null ? '' : ' • RR 1:${lv.rr!.toStringAsFixed(1)}'}'
                 '${lv.levelNote.isEmpty ? '' : '\n${lv.levelNote}'}',
-                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Colors.white)),
+                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: lv.invalidatedAfterEntry ? Colors.white60 : Colors.white)),
+            if (lv.invalidatedAfterEntry)
+              Text('SETUP INVALIDATED ${hmtfTime(lv.invalidT!)}: ${lv.invalidReason}. Konfirmasi dan level di atas adalah catatan historis.', style: const TextStyle(fontSize: 11, color: hmtfRed)),
           ],
+          if (retryInfo != null) Text(retryInfo!, style: const TextStyle(fontSize: 10.5, color: hmtfOrange)),
+          if (errors.isNotEmpty)
+            Text(errors.entries.map((e) => '${tfLabelH(e.key)}: ${e.value}').join(' • '), style: const TextStyle(fontSize: 10, color: hmtfOrange)),
           if (stale) const Text('Data tertahan (pembaruan terakhir gagal): status mungkin belum terbaru.', style: TextStyle(fontSize: 10.5, color: hmtfOrange)),
           const SizedBox(height: 3),
           Text(params.text, style: const TextStyle(fontSize: 10, color: Colors.white38)),
@@ -98,6 +118,7 @@ class HmtfStrip extends StatelessWidget {
           const SizedBox(height: 2),
           Row(children: [
             TextButton(onPressed: onDetail, style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)), child: const Text('Rincian', style: TextStyle(fontSize: 12))),
+            if (exhausted && onRetry != null) TextButton(onPressed: onRetry, style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)), child: const Text('Coba lagi', style: TextStyle(fontSize: 12))),
             TextButton(onPressed: onParams, style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)), child: const Text('Parameter', style: TextStyle(fontSize: 12))),
           ]),
         ]),
@@ -111,7 +132,8 @@ void showHmtfDetail(BuildContext context, HmtfPreset preset, HmtfParams params, 
   String ev(HmtfEvent e) => '${e.label} • ${hmtfTime(e.t)}${e.lo != null ? ' • ${hmtfFmt(e.lo!)}–${hmtfFmt(e.hi!)}' : (e.price != null ? ' • ${hmtfFmt(e.price!)}' : '')}\n   id ${e.id}${e.parentId == null ? '' : '  ← ${e.parentId}'}';
   final b = StringBuffer();
   b.writeln('Preset ${preset.name}: bias ${tfLabelH(preset.biasTf)}, setup ${tfLabelH(preset.setupTf)}, entry ${tfLabelH(preset.entryTf)}.');
-  b.writeln('Status: ${r == null ? 'menunggu data' : hmtfStateName(r.state)}\n${r?.reason ?? ''}\n');
+  b.writeln('Status: ${r == null ? 'menunggu data' : (s?.statusText ?? hmtfStateName(r.state))}\n${r?.reason ?? ''}');
+  if (r != null) b.writeln('Bias aktif ${tfLabelH(preset.biasTf)} (struktur SMC): ${r.biasName}. Riwayat struktur: ${r.biasHist.map((e) => '${e.label} ${e.bull ? 'bullish' : 'bearish'} ${hmtfTime(e.t)}').join(' → ')}.\n');
   if (s != null) {
     b.writeln('Rantai setup (${s.bull ? 'BUY' : 'SELL'}-side, observasi):');
     b.writeln('• ${ev(s.bias)}');
@@ -119,12 +141,13 @@ void showHmtfDetail(BuildContext context, HmtfPreset preset, HmtfParams params, 
       b.writeln('• ${ev(e)}');
     }
     if (s.entry != null) {
-      b.writeln('\nLevel (referensi, bukan order):');
+      b.writeln('\nLevel ${s.invalidatedAfterEntry ? 'historis saat konfirmasi' : '(referensi, bukan order)'}${s.confirmedT == null ? '' : ' — dikonfirmasi ${hmtfTime(s.confirmedT!)}'}:');
       for (final l in [s.entry, s.sl, s.tp1, s.tp2]) {
         if (l != null) b.writeln('• ${l.name} ${hmtfFmt(l.price)} — ${l.basis}');
       }
       if (s.rr != null) b.writeln('• RR ke TP1: 1:${s.rr!.toStringAsFixed(2)}');
       if (s.levelNote.isNotEmpty) b.writeln(s.levelNote);
+      if (s.invalidatedAfterEntry) b.writeln('• SETUP INVALIDATED ${hmtfTime(s.invalidT!)}: ${s.invalidReason}');
     }
     final others = r!.setups.where((x) => x.id != s.id).length;
     if (others > 0) b.writeln('\nSetup lain terdeteksi: $others (ID berbeda, tidak digabung).');

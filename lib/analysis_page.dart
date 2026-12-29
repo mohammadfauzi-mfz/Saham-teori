@@ -206,8 +206,21 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     final c = loadedCode;
     final pr = hmtfPreset;
     _hm.sync(c, pr).then((ch) {
-      if (ch && mounted && c == loadedCode && pr.id == hmtfPreset.id) setState(() {});
+      if (!mounted || c != loadedCode || pr.id != hmtfPreset.id) return;
+      if (ch) setState(() {});
+      _hmtfSchedule(); // gagal (mis. batas laju penyedia data): coba lagi otomatis dengan jeda naik dan jumlah terbatas
     });
+  }
+
+  Timer? _hmRetry;
+  void _hmtfSchedule() {
+    _hmRetry?.cancel();
+    _hmRetry = null;
+    if (!hmtfOn || !mounted) return;
+    final d = _hm.nextRetryIn(hmtfPreset);
+    if (d == null) return;
+    _hmRetry = Timer(d + const Duration(seconds: 1), _hmtfTick);
+    if (mounted) setState(() {}); // perbarui teks "percobaan ke-n"
   }
 
   /// Hasil engine untuk simbol/preset aktif; null bila data feed belum untuk simbol/preset ini.
@@ -457,6 +470,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
+    _hmRetry?.cancel();
     _cmc.dispose();
     super.dispose();
   }
@@ -3216,6 +3230,17 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                       params: hmtfParams,
                       result: _hmtfResult(),
                       failed: {for (final tf in hmtfPreset.tfs) if (_hm.code == loadedCode && _hm.presetId == hmtfPreset.id && _hm.error(tf) != null) tf},
+                      retryInfo: _hm.code == loadedCode && _hm.presetId == hmtfPreset.id ? _hm.retryText(hmtfPreset) : null,
+                      exhausted: _hm.code == loadedCode && _hm.presetId == hmtfPreset.id && _hm.anyExhausted(hmtfPreset),
+                      onRetry: () {
+                        _hm.retryNow(hmtfPreset);
+                        _hmtfTick();
+                        setState(() {});
+                      },
+                      errors: {
+                        for (final tf in hmtfPreset.tfs)
+                          if (_hm.code == loadedCode && _hm.presetId == hmtfPreset.id && _hm.error(tf) != null) tf: _hm.error(tf)!
+                      },
                       stale: _hm.code == loadedCode && _hm.anyStale,
                       onDetail: () => showHmtfDetail(context, hmtfPreset, hmtfParams, _hmtfResult()),
                       onParams: () => showHmtfParams(context, hmtfParams, (p) {
