@@ -105,7 +105,7 @@ class HmtfStrip extends StatelessWidget {
                 '${lv.levelNote.isEmpty ? '' : '\n${lv.levelNote}'}',
                 style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: lv.invalidatedAfterEntry ? Colors.white60 : Colors.white)),
             if (lv.invalidatedAfterEntry)
-              Text('SETUP INVALIDATED ${hmtfTime(lv.invalidT!)}: ${lv.invalidReason}. Konfirmasi dan level di atas adalah catatan historis.', style: const TextStyle(fontSize: 11, color: hmtfRed)),
+              Text('SETUP INVALIDATED ${hmtfTime(lv.invalidT!)}: ${lv.invalidReason!.replaceAll(RegExp(r'\.$'), '')}. Konfirmasi dan level di atas adalah catatan historis.', style: const TextStyle(fontSize: 11, color: hmtfRed)),
           ],
           if (retryInfo != null) Text(retryInfo!, style: const TextStyle(fontSize: 10.5, color: hmtfOrange)),
           if (errors.isNotEmpty)
