@@ -87,16 +87,16 @@ void main() {
   });
 
   test('ganti simbol: data lama dibuang; fetch simbol lama yang terlambat dibuang', () async {
-    final late = Completer<List<Candle>>();
+    final lateC = Completer<List<Candle>>();
     final f = HmtfFeed((c, tf) {
-      if (c == 'XAUUSD' && tf == '5m') return late.future;
+      if (c == 'XAUUSD' && tf == '5m') return lateC.future;
       return Future.value(series(tf, 200, base: c == 'XAUUSD' ? 3600 : 50000));
     });
     final first = f.sync('XAUUSD', hmtfPreset2); // 5m menggantung
     await Future<void>.delayed(const Duration(milliseconds: 20));
     await f.sync('BTCUSD', hmtfPreset2);
     expect(f.code, 'BTCUSD');
-    late.complete(series('5m', 200, base: 3600));
+    lateC.complete(series('5m', 200, base: 3600));
     await first;
     expect(f.code, 'BTCUSD');
     for (final tf in hmtfPreset2.tfs) {
