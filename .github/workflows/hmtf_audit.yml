@@ -1,0 +1,25 @@
+name: Audit riwayat Hybrid MTF (sementara, tidak dirilis)
+on:
+  push:
+    branches: [validate/hmtf-audit]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable}
+      - name: Audit
+        run: |
+          git show origin/validate/hmtf-audit:verify_tests/hmtf_audit_test.dart > /tmp/audit_test.dart
+          git checkout -q origin/feature/hybrid-mtf
+          echo "AU_HEAD $(git rev-parse HEAD)"
+          cp /tmp/audit_test.dart test/hmtf_audit_test.dart
+          flutter create --platforms=android --project-name saham_teori --org com.fauzi tmp_app >/dev/null
+          cp -r tmp_app/android android; rm -rf tmp_app
+          flutter pub get >/dev/null
+          flutter test --reporter expanded test/hmtf_audit_test.dart > audit.log 2>&1 || true
+          grep -aE "AUDIT|Some tests failed|All tests passed|Expected|Actual|Which|hmtf_audit_test.dart:[0-9]+|\[E\]|Error:" audit.log | sed 's/^/AU /' | cut -c1-420
