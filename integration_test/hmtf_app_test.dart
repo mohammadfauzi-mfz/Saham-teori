@@ -242,20 +242,48 @@ void main() {
       await shot('${shotName}_chart');
     }
 
-    await step('ganti_BTCUSD_P2', () => ganti('BTCUSD', 'p2', '04_P2_BTCUSD'));
-    await step('P1_BTCUSD', () async {
+    // Penyedia data (Deriv) membatasi ticks_history_expensive untuk BTCUSD; beri jeda antar-permintaan BTCUSD agar yang diuji adalah aplikasi, bukan batas penyedia.
+    Future<void> cooldown(int secs) async {
+      log('jeda $secs detik (batas laju penyedia data)');
+      final end = DateTime.now().add(Duration(seconds: secs));
+      while (DateTime.now().isBefore(end)) {
+        await t.pump(const Duration(milliseconds: 500));
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+      }
+    }
+
+    Future<void> setPreset(HmtfPreset from, HmtfPreset to) async {
       await viewTop(find.widgetWithText(FilterChip, 'Hybrid MTF'), alignment: 0.1);
-      await tapText(hmtfPreset2.name);
-      await tapText(hmtfPreset1.name);
+      await tapText(from.name);
+      await tapText(to.name);
       await t.pump(const Duration(milliseconds: 500));
-      await waitHm('BTCUSD', 'p1');
-      rep('P1 BTCUSD');
-      await viewTop(find.byType(HmtfStrip), alignment: 0.05);
-      await shot('05a_P1_BTCUSD_panel');
-      await viewTop(chart0, alignment: 0.0);
-      await shot('05b_P1_BTCUSD_chart');
+      expect(st().hmtfPreset.id, to.id);
+    }
+
+    await step('preset_P1_lalu_ganti_BTCUSD', () async {
+      await setPreset(hmtfPreset2, hmtfPreset1);
+      await cooldown(60);
+      await ganti('BTCUSD', 'p1', '04_P1_BTCUSD');
     });
-    await step('ganti_XAUUSD_P1', () => ganti('XAUUSD', 'p1', '06_P1_XAUUSD_kembali'));
+    await step('P2_BTCUSD', () async {
+      await cooldown(120);
+      await setPreset(hmtfPreset1, hmtfPreset2);
+      await waitHm('BTCUSD', 'p2');
+      rep('P2 BTCUSD');
+      await viewTop(find.byType(HmtfStrip), alignment: 0.05);
+      await shot('05a_P2_BTCUSD_panel');
+      await viewTop(chart0, alignment: 0.0);
+      await shot('05b_P2_BTCUSD_chart');
+    });
+    await step('ganti_XAUUSD_P2', () async {
+      await cooldown(30);
+      await ganti('XAUUSD', 'p2', '06_P2_XAUUSD_kembali');
+    });
+    await step('P1_XAUUSD_kembali', () async {
+      await setPreset(hmtfPreset2, hmtfPreset1);
+      await waitHm('XAUUSD', 'p1');
+      rep('P1 XAUUSD kembali');
+    });
 
     // === Bersamaan: Hybrid + Multi OB + AMD, independensi ===
     late String hmBase;
