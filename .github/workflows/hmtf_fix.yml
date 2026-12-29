@@ -1,7 +1,7 @@
 name: Verifikasi akhir Hybrid MTF (sementara, tidak dirilis)
 on:
   push:
-    branches: [validate/hmtf-verify]
+    branches: [validate/hmtf-fix]
 permissions:
   contents: read
 env:
@@ -18,7 +18,7 @@ jobs:
         run: |
           git fetch origin main
           echo "CMP_HEAD $(git rev-parse origin/$FEAT)"
-          test "$(git rev-parse origin/$FEAT)" = "aa4ebd2cb89e44fe195f63291a340d9d8abc8fb4" && echo "CMP_SHA_COCOK aa4ebd2" || echo "CMP_SHA_BERBEDA"
+          echo "CMP_SHA_HEAD $(git rev-parse origin/$FEAT)"
           echo "ISO_TREE $(git rev-parse origin/$FEAT^{tree})"
           for p in lib/smc.dart lib/charts.dart lib/mtf.dart lib/signals.dart lib/autoscan.dart lib/notifier.dart lib/multi_ob_view.dart lib/htf_bias.dart lib/ob_strength.dart lib/ob_config.dart; do
             [ -f "$p" ] && echo "ISO_FILE $p main=$(git rev-parse origin/main:$p | cut -c1-12) head=$(git rev-parse origin/$FEAT:$p | cut -c1-12)"
@@ -54,8 +54,8 @@ jobs:
           flutter test --reporter expanded test/hmtf_replay_test.dart 2>&1 | grep -aE "HMTFREPLAY|Some tests failed|All tests passed" | sed 's/^/HT /'
       - name: Tes verifikasi akhir (sementara, dihapus setelah dijalankan)
         run: |
-          git fetch origin validate/hmtf-verify
-          git show origin/validate/hmtf-verify:verify_tests/hmtf_verify_test.dart > test/hmtf_verify_test.dart
+          git fetch origin validate/hmtf-fix
+          git show origin/validate/hmtf-fix:verify_tests/hmtf_verify_test.dart > test/hmtf_verify_test.dart
           flutter test --reporter expanded test/hmtf_verify_test.dart 2>&1 | tee verify.log | grep -aE "VERIFY|Some tests failed|All tests passed|Expected|Actual|Which|hmtf_verify_test.dart:[0-9]+" | sed 's/^/HT /' | cut -c1-400
           rm -f test/hmtf_verify_test.dart
       - name: Tes penuh cabang (JSON)
@@ -104,8 +104,8 @@ jobs:
         with: {ref: feature/hybrid-mtf, path: .}
       - name: Ambil tes integrasi dari cabang validasi
         run: |
-          git fetch origin validate/hmtf-verify
-          git checkout origin/validate/hmtf-verify -- integration_test test_driver
+          git fetch origin validate/hmtf-fix
+          git checkout origin/validate/hmtf-fix -- integration_test test_driver
           echo "APP_HEAD $(git rev-parse origin/feature/hybrid-mtf)"
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '17'}
@@ -223,9 +223,9 @@ jobs:
           ref: main
       - name: Tes start dari cabang validasi
         run: |
-          git fetch origin validate/hmtf-verify
+          git fetch origin validate/hmtf-fix
           mkdir -p integration_test
-          git checkout origin/validate/hmtf-verify -- integration_test/start_only_test.dart test_driver
+          git checkout origin/validate/hmtf-fix -- integration_test/start_only_test.dart test_driver
           echo "MAIN_HEAD $(git rev-parse HEAD)"
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '17'}
