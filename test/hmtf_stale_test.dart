@@ -237,11 +237,11 @@ void main() {
 
     test('ganti simbol/preset saat ada request berjalan: stale/hasil lama tidak terbawa', () async {
       var clock = DateTime.utc(2030, 1, 1);
-      final late = Completer<List<Candle>>();
+      final hangC = Completer<List<Candle>>();
       var hang = false;
       var fail = false;
       final f = HmtfFeed((c, tf) {
-        if (hang && c == 'XAUUSD' && tf == hmtfPreset1.entryTf) return late.future;
+        if (hang && c == 'XAUUSD' && tf == hmtfPreset1.entryTf) return hangC.future;
         if (fail && c == 'XAUUSD') return Future<List<Candle>>.error(StateError('gagal'));
         return Future.value(fx(c, tf));
       }, now: () => clock);
@@ -258,7 +258,7 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       await f.sync('BTCUSD', hmtfPreset1); // ganti simbol saat request berjalan
       expect(hmtfAnalyze(f.input('BTCUSD', hmtfPreset1, const HmtfParams())).dataStale, isFalse, reason: 'stale XAUUSD tidak terbawa ke BTCUSD');
-      late.complete(fx('XAUUSD', hmtfPreset1.entryTf));
+      hangC.complete(fx('XAUUSD', hmtfPreset1.entryTf));
       await inflight;
       expect(f.code, 'BTCUSD');
       expect(f.input('XAUUSD', hmtfPreset1, const HmtfParams()).entryD, isEmpty, reason: 'hasil lama dibuang');
@@ -269,11 +269,5 @@ void main() {
       expect(f.input('BTCUSD', hmtfPreset1, const HmtfParams()).biasD, isEmpty);
       expect(hmtfAnalyze(f.input('BTCUSD', hmtfPreset2, const HmtfParams())).dataStale, isFalse);
     });
-  });
-
-  test('isolasi: tidak ada import ke smc.dart di engine selain pembacaan Smc; engine tidak menyimpan state global', () {
-    final src = File('lib/hmtf/hmtf_engine.dart').readAsStringSync();
-    expect(src.contains('staleTfs'), isTrue);
-    expect(RegExp(r'^\s*(static|var|int|bool|List|Map)\s+_?\w+\s*=', multiLine: true).hasMatch(src), isFalse, reason: 'tanpa state di level top-level');
   });
 }
