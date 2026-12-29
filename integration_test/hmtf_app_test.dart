@@ -105,6 +105,14 @@ void main() {
       await t.pump(const Duration(milliseconds: 300));
     }
 
+    // ListView malas: panel yang digulir keluar layar tidak terbangun. Gulir ke panel agar bisa dibaca.
+    Future<void> top() async {
+      for (final f in [if (st().hmtfOn) find.byType(HmtfStrip), if (st().mobOn) find.byType(MobStrip)]) {
+        if (f.evaluate().isEmpty) await t.dragUntilVisible(f, pageScroll.first, const Offset(0, 350));
+      }
+      await t.pump(const Duration(milliseconds: 200));
+    }
+
     String sig() {
       final r = hs()?.result;
       if (r == null) return 'null';
@@ -126,6 +134,7 @@ void main() {
     }
 
     Future<void> waitHm(String code, String preset, {int secs = 300}) async {
+      await top();
       final t0 = DateTime.now();
       var lastLog = t0;
       final ok = await waitUntil(() {
@@ -218,6 +227,7 @@ void main() {
         }
       }
 
+      await top();
       final f = st().loadCode(code);
       await waitUntil(() => st().loadedCode == code && !st().loading && st().data.isNotEmpty, secs: 120, each: cek);
       await f;
@@ -250,10 +260,12 @@ void main() {
     // === Bersamaan: Hybrid + Multi OB + AMD, independensi ===
     late String hmBase;
     await step('bersamaan_ON', () async {
+      await top();
       hmBase = sig();
       log('baseline Hybrid: $hmBase');
       await viewTop(find.widgetWithText(FilterChip, 'Multi OB'), alignment: 0.1);
       await tapText('Multi OB', of: FilterChip);
+      await top();
       expect(await waitUntil(() => ms()?.s1 != null && ms()?.s2 != null, secs: 120), isTrue, reason: 'Multi OB tidak termuat');
       await t.pump(const Duration(seconds: 1));
       log('Multi OB ON: ${mobSig()} | Hybrid tetap sama: ${sig() == hmBase}');
@@ -261,6 +273,7 @@ void main() {
       final mobBase = mobSig();
       await tapText('AMD (obs.)', of: FilterChip);
       await t.pump(const Duration(seconds: 2));
+      await top();
       expect(st().oAmd, isTrue);
       log('AMD ON: Hybrid sama=${sig() == hmBase} MultiOB sama=${mobSig() == mobBase}');
       expect(sig(), hmBase);
@@ -277,11 +290,13 @@ void main() {
       await shot('07d_bersamaan_chart');
     });
     await step('independen_OFF_satu_per_satu', () async {
+      await top();
       final hmBase2 = sig(), mobBase = mobSig();
       // AMD OFF
       await viewTop(find.widgetWithText(FilterChip, 'AMD (obs.)'), alignment: 0.1);
       await tapText('AMD (obs.)', of: FilterChip);
       await t.pump(const Duration(seconds: 1));
+      await top();
       expect(st().oAmd, isFalse);
       expect(sig(), hmBase2);
       expect(mobSig(), mobBase);
@@ -289,6 +304,7 @@ void main() {
       // Hybrid OFF
       await tapText('Hybrid MTF', of: FilterChip);
       await t.pump(const Duration(seconds: 1));
+      await top();
       expect(st().hmtfOn, isFalse);
       expect(find.byType(HmtfStrip), findsNothing);
       expect(mobSig(), mobBase);
@@ -299,10 +315,12 @@ void main() {
       await viewTop(find.widgetWithText(FilterChip, 'Hybrid MTF'), alignment: 0.1);
       await tapText('Hybrid MTF', of: FilterChip);
       await waitHm('XAUUSD', 'p1');
+      await top();
       final again = sig();
       log('Hybrid ON lagi: sama dengan sebelumnya=${again == hmBase2}');
       await tapText('Multi OB', of: FilterChip);
       await t.pump(const Duration(seconds: 1));
+      await top();
       expect(sig(), again);
       expect(find.byType(MobStrip), findsNothing);
       log('Multi OB OFF: Hybrid tidak berubah');
