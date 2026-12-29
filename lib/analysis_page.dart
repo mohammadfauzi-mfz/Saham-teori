@@ -47,6 +47,12 @@ import 'bollinger.dart';
 import 'harmonic.dart';
 import 'mtf.dart';
 import 'multi_ob_view.dart';
+import 'hmtf/hmtf_engine.dart';
+import 'hmtf/hmtf_feed.dart';
+import 'hmtf/hmtf_overlay.dart';
+import 'hmtf/hmtf_panel.dart';
+import 'hmtf/hmtf_prefs.dart';
+import 'hmtf/hmtf_types.dart';
 import 'notifier.dart';
 import 'position.dart';
 import 'smcbt.dart';
@@ -147,7 +153,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   }
 
   /// Lapisan grafik tambahan di slot overlay yang sama: Multi OB (bawah) + Trend Line HTF. Multi OB OFF => hanya Trend Line, APA ADANYA.
-  PriceOverlay? _tlOverlay() => mobStack(_mobOverlay(), _tlOverlayBase());
+  PriceOverlay? _tlOverlay() => mobStack(mobStack(_mobOverlay(), _hmtfOverlay()), _tlOverlayBase());
 
   // Multi OB (visual saja; default OFF = overlay null, grafik identik). OB dari mesin existing pada candle TF sumber masing-masing.
   bool mobOn = false;
@@ -184,6 +190,55 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         tf1: mobTf1,
         tf2: mobTf2);
   }
+
+  // Hybrid MTF (observasi; default OFF = overlay null, grafik identik). Hanya MEMBACA analyzeSmc pada tiga TF preset; tidak memengaruhi analisis lain.
+  // Urutan gambar: Multi OB (bawah) → Hybrid MTF → Trend Line HTF → AMD (atas).
+  bool hmtfOn = false;
+  HmtfPreset hmtfPreset = hmtfPreset1;
+  HmtfParams hmtfParams = const HmtfParams();
+  late final HmtfFeed _hm = HmtfFeed((c, tf) => fetchCandles(c, range: rangeFor(tf), interval: tf));
+  ({HmtfResult r, String key})? _hmMemo;
+
+  void _hmtfTick() {
+    if (!hmtfOn || loadedCode.isEmpty || data.isEmpty) return;
+    final ls = WidgetsBinding.instance.lifecycleState;
+    if (ls != null && ls != AppLifecycleState.resumed) return;
+    final c = loadedCode;
+    final pr = hmtfPreset;
+    _hm.sync(c, pr).then((ch) {
+      if (ch && mounted && c == loadedCode && pr.id == hmtfPreset.id) setState(() {});
+    });
+  }
+
+  /// Hasil engine untuk simbol/preset aktif; null bila data feed belum untuk simbol/preset ini.
+  HmtfResult? _hmtfResult() {
+    if (!hmtfOn || _hm.code != loadedCode || _hm.presetId != hmtfPreset.id) return null;
+    final key = '${_hm.code}|${_hm.presetId}|${_hm.version}|${hmtfParams.sig}';
+    if (_hmMemo != null && _hmMemo!.key == key) return _hmMemo!.r;
+    final r = hmtfAnalyze(_hm.input(loadedCode, hmtfPreset, hmtfParams));
+    _hmMemo = (r: r, key: key);
+    return r;
+  }
+
+  PriceOverlay? _hmtfOverlay() {
+    final r = _hmtfResult();
+    if (r == null || r.active == null || data.isEmpty) return null;
+    return hmtfOverlay(chart: data, setup: r.active!, preset: hmtfPreset);
+  }
+
+  Widget _hmtfPresetPick() => PopupMenuButton<String>(
+      tooltip: 'Preset Hybrid MTF',
+      initialValue: hmtfPreset.id,
+      onSelected: (v) {
+        setState(() {
+          hmtfPreset = hmtfPresetById(v);
+          _hmMemo = null;
+        });
+        HmtfPrefs.savePreset(hmtfPreset);
+        _hmtfTick();
+      },
+      itemBuilder: (_) => [for (final p in hmtfPresets) PopupMenuItem(value: p.id, child: Text(p.name))],
+      child: Chip(visualDensity: VisualDensity.compact, label: Text(hmtfPreset.name, style: const TextStyle(fontSize: 12, color: hmtfOrange))));
 
   Widget _mobPick(int n) {
     final cur = n == 1 ? mobTf1 : mobTf2;
@@ -354,6 +409,12 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     WidgetSync.pinned().then((v) {
       if (mounted) setState(() => wgPin = v);
     });
+    HmtfPrefs.load().then((v) {
+      if (mounted) setState(() {
+        hmtfPreset = v.$1;
+        hmtfParams = v.$2;
+      });
+    });
     SharedPreferences.getInstance().then((p) {
       final s = p.getString('ui_ma');
       if (s != null && mounted) {
@@ -409,6 +470,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       if (autoOn && fx) refreshQuiet();
       _htfTick(); // kembali aktif: perbarui hanya bila candle HTF baru sudah close
       _mobTick();
+      _hmtfTick();
     } else {
       _applyTimer(); // tetap hidup bila Chart Mirror terbuka; selain itu berhenti seperti semula
     }
@@ -495,6 +557,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       _ctx();
       _htfTick();
       _mobTick();
+      _hmtfTick();
       runEval(); // murah: data timeframe lain di-cache 60 detik
       syncPos();
     } catch (_) {
@@ -765,6 +828,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       _ctx();
       _htfTick();
       _mobTick();
+      _hmtfTick();
       _loadBfly(code, interval, dc, d);
     } catch (e) {
       setState(() => err = 'Gagal memuat: $e');
@@ -3130,6 +3194,13 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                     }),
                     if (mobOn) ...[_mobPick(1), _mobPick(2), ActionChip(label: const Text('Info', style: TextStyle(fontSize: 12)), visualDensity: VisualDensity.compact, onPressed: _mobHelp)],
                   ]),
+                  ToolbarGroup('Hybrid MTF', [
+                    fc('Hybrid MTF', hmtfOn, (v) {
+                      hmtfOn = v;
+                      if (v) _hmtfTick();
+                    }),
+                    if (hmtfOn) _hmtfPresetPick(),
+                  ]),
                   ToolbarGroup('Tambahan', [
                     fc('S/R', oSR, (v) => oSR = v),
                     fc('Fib', oFib, (v) => oFib = v),
@@ -3139,6 +3210,21 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                   ]),
                 ]),
                 if (mobOn) MobStrip(tf1: mobTf1, tf2: mobTf2, s1: _mob.code == loadedCode ? _mob.source(mobTf1) : null, s2: _mob.code == loadedCode ? _mob.source(mobTf2) : null, overlaps: _mob.code == loadedCode ? _mobOverlaps().length : 0, failed: {for (final tf in [mobTf1, mobTf2]) if (_mob.code == loadedCode && _mob.error(tf) != null) tf}),
+                if (hmtfOn)
+                  HmtfStrip(
+                      preset: hmtfPreset,
+                      params: hmtfParams,
+                      result: _hmtfResult(),
+                      failed: {for (final tf in hmtfPreset.tfs) if (_hm.code == loadedCode && _hm.presetId == hmtfPreset.id && _hm.error(tf) != null) tf},
+                      stale: _hm.code == loadedCode && _hm.anyStale,
+                      onDetail: () => showHmtfDetail(context, hmtfPreset, hmtfParams, _hmtfResult()),
+                      onParams: () => showHmtfParams(context, hmtfParams, (p) {
+                            setState(() {
+                              hmtfParams = p;
+                              _hmMemo = null;
+                            });
+                            HmtfPrefs.saveParams(p);
+                          })),
                 if (_htfView() != null) HtfInfoStrip(insight: _htfView()!.insight, atrNote: atrNoteOf(i == null ? null : i.atr, interval)),
                 if (oMA)
                   Wrap(spacing: 6, runSpacing: 2, crossAxisAlignment: WrapCrossAlignment.center, children: [

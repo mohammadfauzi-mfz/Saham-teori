@@ -186,8 +186,11 @@ void main() {
       expect(r.state, HmtfState.waitingChoch);
     });
 
-    test('CHoCH di candle yang sama dengan retest tidak dihitung (harus sesudah)', () {
-      final r = hmtfAnalyze(build(Sc(touch: 90, choch: 90, entryLen: shortLen)));
+    test('CHoCH di candle yang SAMA dengan retest tidak dihitung (harus sesudah)', () {
+      final i = build(Sc(touch: 90, choch: null, entryLen: shortLen));
+      const fe = 75;
+      final es = fakeSmc(breaks: [SmcBreak(fe + 85, fe + 90, 101.8, true, true, prevTrend: -1)]);
+      final r = hmtfAnalyze(HmtfInput(i.code, i.preset, i.params, i.biasD, i.setupD, i.entryD, i.biasS, i.setupS, es));
       expect(r.state, HmtfState.waitingChoch);
     });
 
@@ -384,12 +387,16 @@ void main() {
 
   group('Isolasi', () {
     test('modul hmtf tidak mengimpor sinyal/AutoScan/notifikasi/keputusan/Observer/AMD/UI', () {
-      final bad = RegExp(r"import\s+'[^']*(signals|autoscan|notifier|notiflog|decision|monitor|service|observer/|amd/|ob_alert|zonealert|confluence|learner|risk|position|mtf\.dart|analysis_page|charts\.dart)[^']*'");
-      for (final f in Directory('lib/hmtf').listSync().whereType<File>().where((f) => f.path.endsWith('.dart') && !f.path.endsWith('hmtf_overlay.dart') && !f.path.endsWith('hmtf_panel.dart'))) {
+      final bad = RegExp(r"import\s+'[^']*(signals|autoscan|notifier|notiflog|decision|monitor|service|observer/|amd/|ob_alert|zonealert|confluence|learner|risk|position|mtf\.dart|analysis_page|multi_ob_view)[^']*'");
+      final files = Directory('lib/hmtf').listSync().whereType<File>().where((f) => f.path.endsWith('.dart')).toList();
+      expect(files.length, greaterThanOrEqualTo(7));
+      for (final f in files) {
         final src = f.readAsStringSync();
+        final name = f.path.split('/').last;
         expect(bad.hasMatch(src), isFalse, reason: f.path);
-        expect(src.contains('Settings.'), isFalse, reason: '${f.path} tidak boleh membaca Settings.style/dll');
-        expect(src.contains('SharedPreferences'), isFalse, reason: f.path);
+        expect(src.contains('Settings.'), isFalse, reason: '$name tidak boleh membaca Settings.style/dll');
+        if (name != 'hmtf_prefs.dart') expect(src.contains('SharedPreferences'), isFalse, reason: name);
+        if (name != 'hmtf_overlay.dart') expect(src.contains("charts.dart"), isFalse, reason: name);
       }
     });
 
