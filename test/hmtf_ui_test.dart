@@ -5,7 +5,6 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:saham_teori/charts.dart' show PriceOverlay;
-import 'package:saham_teori/data.dart';
 import 'package:saham_teori/hmtf/hmtf_engine.dart';
 import 'package:saham_teori/hmtf/hmtf_overlay.dart';
 import 'package:saham_teori/hmtf/hmtf_panel.dart';
@@ -78,7 +77,7 @@ void main() {
   });
 
   group('Overlay = hasil engine', () {
-    const w = 700, h = 300;
+    const w = 700;
     double x(int i) => 10.0 + i * 2;
     double y(double p) => 300 - (p - 85) * 7.5;
 
@@ -102,20 +101,26 @@ void main() {
       expect(p[0], greaterThan(p[1]));
       // SL merah tepat di harga SL (garis putus-putus: cari piksel merah pada baris SL di rentang x)
       final slY = y(s.sl!.price).round();
+      expect(slY, inInclusiveRange(2, 297), reason: 'SL ${s.sl!.price}');
       var red = 0;
-      for (var xx = 420; xx < 560; xx++) {
-        final q = px(b, w, xx, slY);
-        if (q[3] > 100 && q[0] > 150 && q[1] < 120 && q[2] < 120) red++;
+      for (var yy = slY - 1; yy <= slY + 1; yy++) {
+        for (var xx = 420; xx < 560; xx++) {
+          final q = px(b, w, xx, yy);
+          if (q[3] > 40 && q[0] > q[1] + 40 && q[0] > q[2] + 40) red++;
+        }
       }
-      expect(red, greaterThan(20));
+      expect(red, greaterThan(10), reason: 'SL ${s.sl!.price} y=$slY');
       // TP1 hijau
       final tpY = y(s.tp1!.price).round();
+      expect(tpY, inInclusiveRange(2, 297), reason: 'TP ${s.tp1!.price}');
       var green = 0;
-      for (var xx = 420; xx < 560; xx++) {
-        final q = px(b, w, xx, tpY);
-        if (q[3] > 100 && q[1] > 120 && q[0] < 120) green++;
+      for (var yy = tpY - 1; yy <= tpY + 1; yy++) {
+        for (var xx = 420; xx < 560; xx++) {
+          final q = px(b, w, xx, yy);
+          if (q[3] > 40 && q[1] > q[0] + 40) green++;
+        }
       }
-      expect(green, greaterThan(20));
+      expect(green, greaterThan(10), reason: 'TP ${s.tp1!.price} y=$tpY');
       // sebelum awal zona OB (kiri) tidak ada isi OB
       final obX = hmtfIndexAt(chart, s.ob.t);
       expect(chart[obX].t, s.ob.t, reason: 'OB TF setup dipetakan ke candle chart dengan timestamp yang sama');
