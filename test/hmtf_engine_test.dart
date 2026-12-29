@@ -30,6 +30,7 @@ class Sc {
   final int biasTo, entryLen;
   final int? touch, choch, deadAt;
   final bool bull, withSweep, withFvg, fvgInLeg, chochBullFlag, biasFlipAfter;
+  final int biasFlipTo;
   final double obLo, obHi;
   Sc(
       {this.preset = hmtfPreset2,
@@ -44,6 +45,7 @@ class Sc {
       this.fvgInLeg = true,
       this.chochBullFlag = true,
       this.biasFlipAfter = false,
+      this.biasFlipTo = 40,
       this.obLo = 100,
       this.obHi = 101});
 }
@@ -70,7 +72,7 @@ HmtfInput build(Sc s, {HmtfParams params = const HmtfParams(), double rangeHi = 
   entry = entry.sublist(0, s.entryLen);
 
   final up = s.bull;
-  final biasBreaks = [SmcBreak(5, s.biasTo, 100.5, up, false, prevTrend: up ? 1 : -1), if (s.biasFlipAfter) SmcBreak(30, 40, 100.5, !up, true, prevTrend: up ? 1 : -1)];
+  final biasBreaks = [SmcBreak(5, s.biasTo, 100.5, up, false, prevTrend: up ? 1 : -1), if (s.biasFlipAfter) SmcBreak(s.biasFlipTo - 10, s.biasFlipTo, 100.5, !up, true, prevTrend: up ? 1 : -1)];
   final bs = fakeSmc(breaks: biasBreaks, rangeHi: biasRangeHi);
   final brk = SmcBreak(15, 24, 101.2, up, false, prevTrend: up ? 1 : -1);
   final ob = SmcZone(20, 24, s.obLo, s.obHi, up, 'OB')..swingP = 101.2;
@@ -93,6 +95,7 @@ HmtfInput build(Sc s, {HmtfParams params = const HmtfParams(), double rangeHi = 
 String stateOf(HmtfInput i) => hmtfStateName(hmtfAnalyze(i).state);
 
 void main() {
+  biasHistTests();
   group('Rantai setup', () {
     test('rantai lengkap + retest + CHoCH => ENTRY CONFIRMED, event ber-ID dan berparent', () {
       final r = hmtfAnalyze(build(Sc()));
@@ -223,16 +226,63 @@ void main() {
       expect(r.state, HmtfState.invalidated);
     });
 
-    test('OB gugur sesudah konfirmasi => INVALID', () {
+    test('OB gugur sesudah konfirmasi => riwayat ENTRY CONFIRMED dipertahankan + SETUP INVALIDATED', () {
+      final base = hmtfAnalyze(build(Sc())).active!;
       final r = hmtfAnalyze(build(Sc(deadAt: 110)));
-      expect(r.state, HmtfState.invalidated);
-      expect(r.reason, contains('gugur setelah konfirmasi'));
+      final s = r.active!;
+      expect(r.state, HmtfState.entryConfirmed, reason: r.reason);
+      expect(s.invalidatedAfterEntry, isTrue);
+      expect(s.terminal, isTrue);
+      expect(s.statusText, 'ENTRY CONFIRMED → SETUP INVALIDATED');
+      expect(s.invalidReason, contains('ditembus'));
+      // konfirmasi + level historis identik dengan skenario tanpa penembusan
+      expect(s.confirmedT, base.confirmedT);
+      expect(s.confirmedT, s.choch!.knownT);
+      expect(s.entry!.price, base.entry!.price);
+      expect(s.sl!.price, base.sl!.price);
+      expect(s.tp1?.price, base.tp1?.price);
+      expect(s.tp2?.price, base.tp2?.price);
+      expect(s.invalidT!.isAfter(s.confirmedT!), isTrue);
+      expect(s.id, base.id, reason: 'ID setup sama: riwayat tidak diganti setup lain');
+      expect(base.invalidatedAfterEntry, isFalse);
+      expect(base.statusText, 'ENTRY CONFIRMED');
     });
 
-    test('bias HTF berbalik => INVALID', () {
+    test('OB ditembus SEBELUM CHoCH tetap INVALID (tanpa konfirmasi)', () {
+      final r = hmtfAnalyze(build(Sc(choch: 100, deadAt: 96)));
+      expect(r.state, HmtfState.invalidated);
+      expect(r.active!.entry, isNull);
+    });
+
+    test('bias HTF berbalik SESUDAH konfirmasi => riwayat dipertahankan + SETUP INVALIDATED', () {
+      final base = hmtfAnalyze(build(Sc())).active!;
       final r = hmtfAnalyze(build(Sc(biasFlipAfter: true)));
+      final s = r.active!;
+      expect(r.state, HmtfState.entryConfirmed);
+      expect(s.invalidatedAfterEntry, isTrue);
+      expect(s.invalidReason, contains('berbalik'));
+      expect(s.entry!.price, base.entry!.price);
+      expect(s.invalidT!.isAfter(s.confirmedT!), isTrue);
+    });
+
+    test('bias HTF berbalik SEBELUM konfirmasi => INVALID, tanpa entry (aturan semula)', () {
+      final r = hmtfAnalyze(build(Sc(biasFlipAfter: true, biasFlipTo: 20)));
+      expect(r.state, HmtfState.invalidated);
+      expect(r.active!.entry, isNull);
+      expect(r.reason, contains('berbalik'));
+    });
+
+    test('bias HTF berbalik saat menunggu retest/CHoCH => INVALID', () {
+      final r = hmtfAnalyze(build(Sc(touch: null, choch: null, biasFlipAfter: true)));
       expect(r.state, HmtfState.invalidated);
       expect(r.reason, contains('berbalik'));
+    });
+
+    test('aturan entry utama tidak berubah: tanpa penembusan/pembalikan => ENTRY CONFIRMED tanpa kondisi lanjutan', () {
+      final s = hmtfAnalyze(build(Sc())).active!;
+      expect(s.invalidT, isNull);
+      expect(s.invalidReason, isNull);
+      expect(s.terminal, isFalse);
     });
 
     test('retest tanpa CHoCH melewati batas => KEDALUWARSA (batas dari ObConfig, dapat disesuaikan)', () {
@@ -407,6 +457,20 @@ void main() {
       }
       users.sort();
       expect(users.where((u) => u != 'analysis_page.dart'), isEmpty);
+    });
+  });
+}
+
+// ---- riwayat struktur bias
+void biasHistTests() {
+  group('Bias aktif vs riwayat struktur', () {
+    test('biasHist memuat peristiwa struktur TF bias (lama→baru) dan bias aktif = arah terakhir', () {
+      final r = hmtfAnalyze(build(Sc(biasFlipAfter: true)));
+      expect(r.biasHist.length, 2);
+      expect(r.biasHist.first.bull, isTrue);
+      expect(r.biasHist.last.bull, isFalse);
+      expect(r.bias, -1);
+      expect(r.biasHist.last.t.isAfter(r.biasHist.first.t), isTrue);
     });
   });
 }

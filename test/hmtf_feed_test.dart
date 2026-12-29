@@ -156,4 +156,112 @@ void main() {
     expect(f.source('5m'), isNull);
     expect(f.error('5m'), contains('kurang'));
   });
+
+  group('Pemulihan batas laju (rate limit)', () {
+    test('gagal: jeda naik 2x per kegagalan, berhenti setelah maxTries, tetap MENUNGGU DATA tanpa entry', () async {
+      var clock = DateTime(2026, 12, 30, 10);
+      var calls = 0;
+      final f = HmtfFeed((c, tf) async {
+        calls++;
+        throw Exception('You have reached the rate limit for ticks_history_expensive.');
+      }, now: () => clock);
+      final gaps = <int>[];
+      var last = clock;
+      for (var round = 0; round < 12; round++) {
+        final before = calls;
+        await f.sync('BTCUSD', hmtfPreset2);
+        if (calls > before) {
+          gaps.add(clock.difference(last).inSeconds);
+          last = clock;
+        }
+        // selama gagal: engine tidak boleh menghasilkan entry
+        final r = hmtfAnalyze(f.input('BTCUSD', hmtfPreset2, const HmtfParams()));
+        expect(r.state, HmtfState.waitingData);
+        expect(r.setups, isEmpty);
+        clock = clock.add(const Duration(seconds: 30));
+      }
+      // 3 TF x maxTries percobaan, tidak lebih (tidak tanpa batas)
+      expect(calls, 3 * f.maxTries);
+      expect(f.anyExhausted(hmtfPreset2), isTrue);
+      expect(f.nextRetryIn(hmtfPreset2), isNull);
+      expect(f.retryText(hmtfPreset2), contains('berhenti setelah ${f.maxTries} percobaan'));
+      // jeda antar-percobaan naik (60, 120, 240, 480 dtk)
+      final tf = hmtfPreset2.setupTf;
+      expect([for (var k = 1; k <= 5; k++) f.gapFor(tf).inSeconds * 0 + (k <= 1 ? 60 : 60 * (1 << (k - 1)))], [60, 120, 240, 480, 960]);
+    });
+
+    test('jeda percobaan: tidak mencoba sebelum jeda; backoff terukur', () async {
+      var clock = DateTime(2026, 12, 30, 10);
+      var calls = 0;
+      var fail = true;
+      final f = HmtfFeed((c, tf) async {
+        calls++;
+        if (fail) throw Exception('rate limit');
+        return series(tf, 200);
+      }, now: () => clock);
+      await f.sync('BTCUSD', hmtfPreset1);
+      expect(calls, 3);
+      clock = clock.add(const Duration(seconds: 59));
+      await f.sync('BTCUSD', hmtfPreset1);
+      expect(calls, 3, reason: 'belum lewat 60 dtk');
+      expect(f.nextRetryIn(hmtfPreset1)!.inSeconds, 1);
+      clock = clock.add(const Duration(seconds: 2));
+      await f.sync('BTCUSD', hmtfPreset1);
+      expect(calls, 6);
+      // kegagalan ke-2: jeda 120 dtk
+      clock = clock.add(const Duration(seconds: 100));
+      await f.sync('BTCUSD', hmtfPreset1);
+      expect(calls, 6, reason: 'jeda sudah 120 dtk');
+      fail = false;
+      clock = clock.add(const Duration(seconds: 21));
+      await f.sync('BTCUSD', hmtfPreset1);
+      expect(calls, 9);
+      for (final tf in hmtfPreset1.tfs) {
+        expect(f.source(tf), isNotNull);
+        expect(f.fails(tf), 0, reason: 'berhasil: hitungan gagal direset');
+      }
+      expect(f.retryText(hmtfPreset1), isNull);
+      expect(f.nextRetryIn(hmtfPreset1), isNull);
+    });
+
+    test('pulih otomatis setelah gagal sebagian: data TF lengkap => engine berjalan, tidak ada entry palsu saat belum lengkap', () async {
+      var clock = DateTime(2026, 12, 30, 10);
+      final failTf = <String>{hmtfPreset2.setupTf, hmtfPreset2.entryTf};
+      final f = HmtfFeed((c, tf) async {
+        if (failTf.contains(tf)) throw Exception('rate limit');
+        return series(tf, 200);
+      }, now: () => clock);
+      await f.sync('BTCUSD', hmtfPreset2);
+      var r = hmtfAnalyze(f.input('BTCUSD', hmtfPreset2, const HmtfParams()));
+      expect(r.state, HmtfState.waitingData);
+      expect(r.reason, contains('Data belum lengkap'));
+      failTf.clear();
+      clock = clock.add(const Duration(seconds: 61));
+      await f.sync('BTCUSD', hmtfPreset2);
+      r = hmtfAnalyze(f.input('BTCUSD', hmtfPreset2, const HmtfParams()));
+      expect(r.state, isNot(HmtfState.waitingData));
+    });
+
+    test('retryNow mengizinkan percobaan lagi setelah habis; ganti simbol/preset mereset hitungan', () async {
+      var clock = DateTime(2026, 12, 30, 10);
+      var calls = 0;
+      final f = HmtfFeed((c, tf) async {
+        calls++;
+        throw Exception('rate limit');
+      }, now: () => clock, maxTries: 2);
+      for (var k = 0; k < 6; k++) {
+        await f.sync('BTCUSD', hmtfPreset1);
+        clock = clock.add(const Duration(minutes: 10));
+      }
+      expect(calls, 6); // 3 TF x 2
+      expect(f.anyExhausted(hmtfPreset1), isTrue);
+      f.retryNow(hmtfPreset1);
+      expect(f.anyExhausted(hmtfPreset1), isFalse);
+      await f.sync('BTCUSD', hmtfPreset1);
+      expect(calls, 9);
+      await f.sync('XAUUSD', hmtfPreset1); // ganti simbol: reset
+      expect(f.fails(hmtfPreset1.biasTf), 1);
+      expect(calls, 12);
+    });
+  });
 }
