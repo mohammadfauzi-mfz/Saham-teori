@@ -1,0 +1,24 @@
+name: Verifikasi tes (sementara)
+on:
+  push:
+    branches: [validate/hmtf-verify2]
+jobs:
+  t:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 0}
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable}
+      - run: |
+          cp -r verify_tests /tmp/vt
+          git checkout -q origin/feature/hybrid-mtf
+          echo "V2_HEAD $(git rev-parse HEAD)"
+          cp /tmp/vt/hmtf_verify_test.dart test/
+          flutter create --platforms=android --project-name saham_teori --org com.fauzi tmp_app
+          cp -r tmp_app/android android
+          rm -rf tmp_app
+          flutter pub get
+          flutter test --reporter expanded test/hmtf_verify_test.dart > verify.log 2>&1 || true
+          grep -aE "VERIFY|\+[0-9]+.*(-[0-9]+)?: " verify.log | sed 's/^/V2 /' | cut -c1-300 | tail -40
+          awk '/\[E\]/{f=1} f{print "V2E " $0} /^$/{if(f&&++n>3)exit}' verify.log | head -60 | cut -c1-300
