@@ -1,6 +1,5 @@
 // Uji Hybrid MTF Engine + level SL/TP: rantai Sweep → BOS → FVG → OB → Retest → CHoCH, invalidasi, kedaluwarsa, anti look-ahead,
 // preset, isolasi (impor), dan bukti mesin SMC existing tidak berubah. Engine membaca Smc; di sini Smc dirakit agar skenario terkontrol.
-import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:saham_teori/data.dart';
@@ -49,7 +48,7 @@ class Sc {
       this.obHi = 101});
 }
 
-HmtfInput build(Sc s, {HmtfParams params = const HmtfParams(), double rangeHi = 110, List<SmcLvl>? lvls}) {
+HmtfInput build(Sc s, {HmtfParams params = const HmtfParams(), double rangeHi = 110, double? biasRangeHi = 115, List<SmcLvl>? lvls}) {
   final p = s.preset;
   final bdur = ivDur(p.biasTf), sdur = ivDur(p.setupTf), edur = ivDur(p.entryTf);
   final bias = flat(t0, bdur, 100, 102);
@@ -72,7 +71,7 @@ HmtfInput build(Sc s, {HmtfParams params = const HmtfParams(), double rangeHi = 
 
   final up = s.bull;
   final biasBreaks = [SmcBreak(5, s.biasTo, 100.5, up, false, prevTrend: up ? 1 : -1), if (s.biasFlipAfter) SmcBreak(30, 40, 100.5, !up, true, prevTrend: up ? 1 : -1)];
-  final bs = fakeSmc(breaks: biasBreaks, rangeHi: 115);
+  final bs = fakeSmc(breaks: biasBreaks, rangeHi: biasRangeHi);
   final brk = SmcBreak(15, 24, 101.2, up, false, prevTrend: up ? 1 : -1);
   final ob = SmcZone(20, 24, s.obLo, s.obHi, up, 'OB')..swingP = 101.2;
   final fv = SmcZone(s.fvgInLeg ? 22 : 40, s.fvgInLeg ? 23 : 41, 101.2, 101.8, up, 'FVG')
@@ -348,7 +347,7 @@ void main() {
     });
 
     test('target yang sudah tersapu atau di belakang entry tidak dipakai; tanpa target => TP tidak ditampilkan (bukan angka bebas)', () {
-      final i = build(Sc(), rangeHi: 100, lvls: [SmcLvl('PDH', 107, true, 0, true), SmcLvl('PDL', 90, false, 0, false)]);
+      final i = build(Sc(), rangeHi: 100, biasRangeHi: null, lvls: [SmcLvl('PDH', 107, true, 0, true), SmcLvl('PDL', 90, false, 0, false)]);
       final s = hmtfAnalyze(i).active!;
       expect(s.state, HmtfState.entryConfirmed);
       expect(s.sl, isNotNull);
