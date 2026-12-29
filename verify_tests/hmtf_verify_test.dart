@@ -313,8 +313,13 @@ void main() {
         for (final tf in hmtfPreset1.tfs) {
           expect(f.source(tf), isNull, reason: '$mode: hasil lama tidak boleh masuk ($tf)');
         }
-        for (final x in comp.skip(1)) {
-          if (!x.isCompleted) x.complete(series('15m', 200));
+        var done = false;
+        second.then((_) => done = true);
+        for (var k = 0; k < 40 && !done; k++) {
+          for (final x in comp.toList()) {
+            if (!x.isCompleted) x.complete(series('15m', 200));
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 5));
         }
         await second;
         v('hasil lama dibuang saat ganti $mode: OK (permintaan: ${asked.length})');
