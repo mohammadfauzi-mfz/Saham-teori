@@ -170,4 +170,7 @@ jobs:
             $AS verify --print-certs $f | grep -aE "SHA-256 digest|Verified" | sed 's/^/APK_CERT /'
           done
       - uses: actions/upload-artifact@v4
-        with: {name: hmtf-apk-${{ steps.sha.outputs.short }}, path: out, retention-days: 14}
+        with:
+          name: hmtf-apk-${{ steps.sha.outputs.short }}
+          path: out
+          retention-days: 14
