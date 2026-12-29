@@ -1,7 +1,7 @@
-name: Validasi akhir Hybrid MTF (sementara, tidak dirilis)
+name: Verifikasi akhir Hybrid MTF (sementara, tidak dirilis)
 on:
   push:
-    branches: [validate/hmtf-final]
+    branches: [validate/hmtf-verify]
 permissions:
   contents: read
 env:
@@ -18,6 +18,16 @@ jobs:
         run: |
           git fetch origin main
           echo "CMP_HEAD $(git rev-parse origin/$FEAT)"
+          test "$(git rev-parse origin/$FEAT)" = "aa4ebd2cb89e44fe195f63291a340d9d8abc8fb4" && echo "CMP_SHA_COCOK aa4ebd2" || echo "CMP_SHA_BERBEDA"
+          echo "ISO_TREE $(git rev-parse origin/$FEAT^{tree})"
+          for p in lib/smc.dart lib/charts.dart lib/mtf.dart lib/signals.dart lib/autoscan.dart lib/notifier.dart lib/multi_ob_view.dart lib/htf_bias.dart lib/ob_strength.dart lib/ob_config.dart; do
+            [ -f "$p" ] && echo "ISO_FILE $p main=$(git rev-parse origin/main:$p | cut -c1-12) head=$(git rev-parse origin/$FEAT:$p | cut -c1-12)"
+          done
+          for d in lib/observer lib/amd; do
+            if git diff --quiet origin/main origin/$FEAT -- $d; then echo "ISO_DIR $d identik ($(git ls-tree -r origin/$FEAT $d | wc -l) file)"; else echo "ISO_DIR $d BERBEDA"; fi
+          done
+          echo "ISO_ALLNAMES $(git ls-tree -r --name-only origin/main lib | wc -l) file lib di main; diff nama file di luar hmtf/analysis_page: $(git diff --name-only origin/main origin/$FEAT -- lib | grep -vcE '^lib/(hmtf/|analysis_page.dart$)')"
+          git ls-tree -r --name-only origin/main lib | grep -iE "scan|notif|signal|score|skor|observer|amd|decision|risk" | while read f; do git diff --quiet origin/main origin/$FEAT -- "$f" && echo "ISO_TRADING $f identik" || echo "ISO_TRADING $f BERBEDA"; done
           git diff --name-only origin/main origin/$FEAT | sed 's/^/CMP_FILE /'
           echo "CMP_FORBIDDEN $(git diff --name-only origin/main origin/$FEAT | grep -cE '^(lib/smc.dart|lib/charts.dart|lib/mtf.dart|lib/observer/|lib/amd/|lib/multi_ob_view.dart|\.github/|pubspec|android/|keystore/|tools/)')"
       - run: |
@@ -42,6 +52,12 @@ jobs:
         run: |
           flutter pub get
           flutter test --reporter expanded test/hmtf_replay_test.dart 2>&1 | grep -aE "HMTFREPLAY|Some tests failed|All tests passed" | sed 's/^/HT /'
+      - name: Tes verifikasi akhir (sementara, dihapus setelah dijalankan)
+        run: |
+          git fetch origin validate/hmtf-verify
+          git show origin/validate/hmtf-verify:verify_tests/hmtf_verify_test.dart > test/hmtf_verify_test.dart
+          flutter test --reporter expanded test/hmtf_verify_test.dart 2>&1 | tee verify.log | grep -aE "VERIFY|Some tests failed|All tests passed|Expected|Actual|Which|hmtf_verify_test.dart:[0-9]+" | sed 's/^/HT /' | cut -c1-400
+          rm -f test/hmtf_verify_test.dart
       - name: Tes penuh cabang (JSON)
         run: |
           flutter test --reporter json > t.json || true
@@ -88,8 +104,8 @@ jobs:
         with: {ref: feature/hybrid-mtf, path: .}
       - name: Ambil tes integrasi dari cabang validasi
         run: |
-          git fetch origin validate/hmtf-final
-          git checkout origin/validate/hmtf-final -- integration_test test_driver
+          git fetch origin validate/hmtf-verify
+          git checkout origin/validate/hmtf-verify -- integration_test test_driver
           echo "APP_HEAD $(git rev-parse origin/feature/hybrid-mtf)"
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '17'}
@@ -173,8 +189,70 @@ jobs:
             $AAPT dump badging $f | grep -aE "^package:" | sed 's/^/APK_PKG /'
             $AS verify --print-certs $f | grep -aE "SHA-256 digest|Verified" | sed 's/^/APK_CERT /'
           done
+      - name: CRC isi APK build 1
+        run: |
+          unzip -v out/saham-teori-hmtf-release.apk | grep -aE "classes[0-9]*\.dex|libapp\.so|libflutter\.so|AndroidManifest|resources\.arsc|kernel_blob" | awk '{print $7, $8}' | sort > crc1.txt
+          sed 's/^/APK_CRC1 /' crc1.txt
+          echo "APK_TREE $(git rev-parse HEAD^{tree}) HEAD $(git rev-parse HEAD)"
+      - name: Build ulang dari commit yang sama dan bandingkan
+        run: |
+          flutter clean
+          flutter pub get
+          flutter build apk --release --build-number=${{ github.run_number }} --build-name=1.0.0-hmtf-${{ steps.sha.outputs.short }}
+          unzip -v build/app/outputs/flutter-apk/app-release.apk | grep -aE "classes[0-9]*\.dex|libapp\.so|libflutter\.so|AndroidManifest|resources\.arsc|kernel_blob" | awk '{print $7, $8}' | sort > crc2.txt
+          sed 's/^/APK_CRC2 /' crc2.txt
+          if diff crc1.txt crc2.txt; then echo "APK_REPRODUCIBLE isi kode identik pada dua build dari commit yang sama"; else echo "APK_CRC_BEDA"; fi
+          echo "APK_BUILD2 sha256=$(sha256sum build/app/outputs/flutter-apk/app-release.apk | cut -d' ' -f1)"
       - uses: actions/upload-artifact@v4
         with:
           name: hmtf-apk-${{ steps.sha.outputs.short }}
           path: out
           retention-days: 14
+
+  app_main:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      KS_ALIAS: sahamteori
+      KS_PASS: ${{ secrets.KS_PASS || 'sahamteori2026' }}
+      KS_KEYPASS: ${{ secrets.KS_KEYPASS || 'sahamteori2026' }}
+      KS_FILE: ${{ github.workspace }}/keystore/saham-teori.jks
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Tes start dari cabang validasi
+        run: |
+          git fetch origin validate/hmtf-verify
+          mkdir -p integration_test
+          git checkout origin/validate/hmtf-verify -- integration_test/start_only_test.dart test_driver
+          echo "MAIN_HEAD $(git rev-parse HEAD)"
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: subosito/flutter-action@v2
+        with: {channel: stable}
+      - run: |
+          flutter create --platforms=android --project-name saham_teori --org com.fauzi tmp_app
+          cp -r tmp_app/android ./android
+          rm -rf tmp_app
+          python3 tools/patch_android.py
+          sed -i 's/^  flutter_launcher_icons: /  integration_test:\n    sdk: flutter\n  flutter_launcher_icons: /' pubspec.yaml
+          flutter pub get
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Aplikasi main di emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: google_apis
+          profile: pixel_5
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: flutter drive --driver=test_driver/integration_test.dart --target=integration_test/start_only_test.dart -d emulator-5554 2>&1 | tee drive.log
+      - name: Log
+        if: ${{ !cancelled() }}
+        run: grep -aE "STARTLOG|\[E\]|PlatformException|tearDownAll|Some tests failed|All tests passed|RebootBroadcastReceiver" drive.log | sed 's/^/MN /' | cut -c1-300
