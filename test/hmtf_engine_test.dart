@@ -4,12 +4,12 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:saham_teori/data.dart';
 import 'package:saham_teori/hmtf/hmtf_engine.dart';
-import 'package:saham_teori/hmtf/hmtf_levels.dart';
 import 'package:saham_teori/hmtf/hmtf_types.dart';
 import 'package:saham_teori/ob_config.dart';
 import 'package:saham_teori/smc.dart';
 
 final t0 = DateTime.utc(2026, 1, 5);
+const shortLen = 175; // entry berhenti ±10 candle setelah retest (candle 165) agar belum kedaluwarsa
 
 Candle cd(DateTime t, double o, double h, double l, double c) => Candle(t, o, h, l, c, 0);
 
@@ -170,24 +170,24 @@ void main() {
     });
 
     test('retest ada, CHoCH belum => MENUNGGU CHoCH, tanpa entry/SL/TP', () {
-      final r = hmtfAnalyze(build(Sc(choch: null)));
+      final r = hmtfAnalyze(build(Sc(choch: null, entryLen: shortLen)));
       expect(r.state, HmtfState.waitingChoch);
       expect(r.active!.entry, isNull);
       expect(r.active!.sl, isNull);
     });
 
     test('CHoCH SEBELUM retest tidak dihitung', () {
-      final r = hmtfAnalyze(build(Sc(touch: 90, choch: 80)));
+      final r = hmtfAnalyze(build(Sc(touch: 90, choch: 80, entryLen: shortLen)));
       expect(r.state, HmtfState.waitingChoch);
     });
 
     test('CHoCH berlawanan arah tidak mengonfirmasi', () {
-      final r = hmtfAnalyze(build(Sc(chochBullFlag: false)));
+      final r = hmtfAnalyze(build(Sc(chochBullFlag: false, entryLen: shortLen)));
       expect(r.state, HmtfState.waitingChoch);
     });
 
     test('CHoCH di candle yang sama dengan retest tidak dihitung (harus sesudah)', () {
-      final r = hmtfAnalyze(build(Sc(touch: 90, choch: 90)));
+      final r = hmtfAnalyze(build(Sc(touch: 90, choch: 90, entryLen: shortLen)));
       expect(r.state, HmtfState.waitingChoch);
     });
 
@@ -362,7 +362,7 @@ void main() {
     });
 
     test('level tidak dihitung sebelum ENTRY CONFIRMED', () {
-      for (final sc in [Sc(touch: null, choch: null), Sc(choch: null)]) {
+      for (final sc in [Sc(touch: null, choch: null), Sc(choch: null, entryLen: shortLen)]) {
         final s = hmtfAnalyze(build(sc)).active!;
         expect(s.entry, isNull);
         expect(s.tp1, isNull);
