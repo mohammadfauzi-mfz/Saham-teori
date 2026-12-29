@@ -32,10 +32,21 @@ void main() {
     HmtfStrip? hs() => find.byType(HmtfStrip).evaluate().isEmpty ? null : t.widget<HmtfStrip>(find.byType(HmtfStrip));
     MobStrip? ms() => find.byType(MobStrip).evaluate().isEmpty ? null : t.widget<MobStrip>(find.byType(MobStrip));
 
+    // dialog "Pembaruan tersedia" (cek rilis terbaru) menutupi layar; itu bukan bagian fitur, ditutup dengan "Nanti".
+    Future<void> dismiss() async {
+      final f = find.text('Nanti');
+      if (f.evaluate().isNotEmpty) {
+        log('dialog Pembaruan ditutup (Nanti)');
+        await t.tap(f.first);
+        await t.pump(const Duration(milliseconds: 400));
+      }
+    }
+
     Future<bool> waitUntil(bool Function() cond, {int secs = 60, void Function()? each}) async {
       final end = DateTime.now().add(Duration(seconds: secs));
       while (DateTime.now().isBefore(end)) {
         await t.pump(const Duration(milliseconds: 250));
+        await dismiss();
         each?.call();
         try {
           if (cond()) return true;
@@ -56,6 +67,7 @@ void main() {
           await binding.convertFlutterSurfaceToImage();
           converted = true;
         }
+        await dismiss();
         await t.pump(const Duration(milliseconds: 400));
         await binding.takeScreenshot(name);
         log('shot $name');
@@ -83,6 +95,7 @@ void main() {
     }
 
     Future<void> tapText(String text, {Type? of}) async {
+      await dismiss();
       final f = of == null ? find.text(text) : find.widgetWithText(of, text);
       if (f.evaluate().isEmpty) await t.dragUntilVisible(f, pageScroll.first, const Offset(0, 350));
       expect(f, findsWidgets, reason: 'tidak ada "$text"');
