@@ -32,7 +32,8 @@ void main() {
         final tally = <HmtfState, int>{};
         final firstAt = <HmtfState, String>{};
         final conf = <String, double>{}; // id -> entry price saat pertama terkonfirmasi
-        var stable = 0, unstable = 0, steps = 0;
+        var stable = 0, unstable = 0, steps = 0, fup = 0;
+        final fupIds = <String>{};
         final from = ed.length > 700 ? ed.length - 700 : 0;
         for (var n = from; n < ed.length; n += 12) {
           final now = ed[n].t.add(_dur[pr.entryTf]!);
@@ -44,6 +45,13 @@ void main() {
           firstAt.putIfAbsent(r.state, () => '${ed[n].t.toIso8601String()} ${r.reason}');
           for (final x in r.setups) {
             tally[x.state] = tally[x.state] ?? 0;
+            if (x.invalidatedAfterEntry) {
+              fup++;
+              fupIds.add(x.id);
+              expect(x.entry, isNotNull, reason: 'riwayat entry tetap ada');
+              expect(x.sl, isNotNull);
+              expect(x.confirmedT, isNotNull);
+            }
             if (x.state == HmtfState.entryConfirmed) {
               final prev = conf[x.id];
               if (prev == null) {
@@ -58,7 +66,7 @@ void main() {
         }
         expect(steps, greaterThan(10));
         // ignore: avoid_print
-        print('HMTFREPLAY $sym ${pr.id} langkah=$steps ${tally.entries.map((e) => '${hmtfStateName(e.key)}=${e.value}').join(' ')} terkonfirmasi=${conf.length} stabil=$stable berubah=$unstable');
+        print('HMTFREPLAY $sym ${pr.id} langkah=$steps ${tally.entries.map((e) => '${hmtfStateName(e.key)}=${e.value}').join(' ')} terkonfirmasi=${conf.length} stabil=$stable berubah=$unstable lanjutan_INVALIDATED=$fup (setup unik ${fupIds.length})');
         for (final k in firstAt.entries) {
           // ignore: avoid_print
           print('HMTFREPLAY   ${hmtfStateName(k.key)} pertama: ${firstAt[k.key]!.split('\n').first}');

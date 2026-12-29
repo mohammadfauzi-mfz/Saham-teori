@@ -212,14 +212,15 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     });
   }
 
-  Timer? _hmRetry;
+  int _hmGen = 0; // token percobaan-ulang: menaikkan nilai membatalkan jadwal sebelumnya
   void _hmtfSchedule() {
-    _hmRetry?.cancel();
-    _hmRetry = null;
+    final gen = ++_hmGen;
     if (!hmtfOn || !mounted) return;
     final d = _hm.nextRetryIn(hmtfPreset);
     if (d == null) return;
-    _hmRetry = Timer(d + const Duration(seconds: 1), _hmtfTick);
+    Future<void>.delayed(d + const Duration(seconds: 1), () {
+      if (mounted && gen == _hmGen) _hmtfTick();
+    });
     if (mounted) setState(() {}); // perbarui teks "percobaan ke-n"
   }
 
@@ -470,7 +471,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
-    _hmRetry?.cancel();
+    _hmGen++;
     _cmc.dispose();
     super.dispose();
   }
