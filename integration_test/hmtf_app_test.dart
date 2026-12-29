@@ -141,11 +141,11 @@ void main() {
         final r = hs()?.result;
         if (DateTime.now().difference(lastLog).inSeconds >= 20) {
           lastLog = DateTime.now();
-          log('  ...menunggu $code/$preset: loaded=${st().loadedCode} loading=${st().loading} result=${r == null ? 'null' : '${r.preset.id}/${r.state.name}'} gagal=${hs()?.failed}');
+          log('  ...menunggu $code/$preset: loaded=${st().loadedCode} loading=${st().loading} result=${r == null ? 'null' : '${r.preset.id}/${r.state.name}'} gagal=${hs()?.failed} galat=${hs()?.errors}');
         }
         return st().loadedCode == code && r != null && r.preset.id == preset && r.state != HmtfState.waitingData;
       }, secs: secs);
-      log('  siap $code/$preset=$ok dalam ${DateTime.now().difference(t0).inSeconds}s gagal=${hs()?.failed} status=${hs()?.result?.state.name}');
+      log('  siap $code/$preset=$ok dalam ${DateTime.now().difference(t0).inSeconds}s gagal=${hs()?.failed} galat=${hs()?.errors} status=${hs()?.result?.state.name}');
       expect(ok, isTrue, reason: 'Hybrid $code/$preset tidak menghasilkan status selain MENUNGGU DATA; failed=${hs()?.failed}');
     }
 
