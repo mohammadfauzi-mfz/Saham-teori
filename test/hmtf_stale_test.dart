@@ -28,6 +28,9 @@ List<Candle> fx(String code, String tf) {
   ];
 }
 
+/// Panjang data entry yang berhenti ±10 candle sesudah retest (indeks awal bergantung rasio TF setup/entry preset).
+int shortFor(HmtfPreset p) => 25 * ivDur(p.setupTf).inMinutes ~/ ivDur(p.entryTf).inMinutes + 100;
+
 void expectNoEntry(HmtfResult r, String why) {
   expect(r.state, HmtfState.waitingData, reason: why);
   expect(r.dataStale, isTrue, reason: why);
@@ -76,7 +79,7 @@ void main() {
       });
 
       test('setup sebagian terpenuhi (retest ada, CHoCH belum) lalu stale => tidak ada konfirmasi', () {
-        final w = build(Sc(preset: p, choch: null, entryLen: shortLen));
+        final w = build(Sc(preset: p, choch: null, entryLen: shortFor(p)));
         expect(hmtfAnalyze(w).state, HmtfState.waitingChoch);
         for (final tf in p.tfs.toSet()) {
           expectNoEntry(hmtfAnalyze(withStale(w, [tf])), 'menunggu CHoCH + stale ${tfLabelH(tf)}');
@@ -92,7 +95,7 @@ void main() {
 
       test('BUKTI LINTAS TF: entry TF baru (memuat CHoCH) + TF lain tertahan tidak boleh mengonfirmasi', () {
         // data LAMA entry TF: CHoCH belum ada; data BARU entry TF: CHoCH sudah ada. TF lain tertahan (data lama).
-        final old = build(Sc(preset: p, choch: null, entryLen: shortLen));
+        final old = build(Sc(preset: p, choch: null, entryLen: shortFor(p)));
         final nw = build(Sc(preset: p));
         expect(hmtfAnalyze(old).state, HmtfState.waitingChoch);
         // kombinasi tidak sinkron: bias+setup lama (tertahan) + entry baru
