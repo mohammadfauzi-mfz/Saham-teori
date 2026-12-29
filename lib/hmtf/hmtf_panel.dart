@@ -1,0 +1,172 @@
+// Hybrid MTF: strip informasi + dialog rincian/parameter. Hanya tampilan; membaca HmtfResult dari engine.
+import 'package:flutter/material.dart';
+import 'hmtf_types.dart';
+
+const hmtfOrange = Color(0xFFFF9800); // OB
+const hmtfPurple = Color(0xFFA855F7); // FVG
+const hmtfCyan = Color(0xFF22D3EE); // sweep
+const hmtfGreen = Color(0xFF22C55E);
+const hmtfRed = Color(0xFFEF4444);
+
+Color hmtfStateColor(HmtfState s) {
+  switch (s) {
+    case HmtfState.entryConfirmed:
+      return hmtfGreen;
+    case HmtfState.invalidated:
+      return hmtfRed;
+    case HmtfState.waitingRetest:
+    case HmtfState.waitingChoch:
+      return hmtfOrange;
+    case HmtfState.waitingSetup:
+    case HmtfState.waitingData:
+    case HmtfState.expired:
+      return Colors.white54;
+  }
+}
+
+String hmtfFmt(double v) => v >= 1000 ? v.toStringAsFixed(2) : v.toStringAsFixed(v >= 10 ? 2 : 4);
+
+String hmtfTime(DateTime t) =>
+    '${t.day.toString().padLeft(2, '0')}/${t.month.toString().padLeft(2, '0')} ${t.hour.toString().padLeft(2, '0')}:${t.minute.toString().padLeft(2, '0')}';
+
+class HmtfStrip extends StatelessWidget {
+  final HmtfPreset preset;
+  final HmtfParams params;
+  final HmtfResult? result; // null = data belum dimuat untuk simbol/preset ini
+  final Set<String> failed;
+  final bool stale;
+  final VoidCallback onDetail, onParams;
+  const HmtfStrip({super.key, required this.preset, required this.params, required this.result, required this.failed, required this.stale, required this.onDetail, required this.onParams});
+
+  Widget _tok(String t, bool? ok) => Text.rich(TextSpan(children: [
+        TextSpan(text: ok == true ? '✓ ' : (ok == false ? '✗ ' : '… '), style: TextStyle(color: ok == true ? hmtfGreen : (ok == false ? hmtfRed : Colors.white38), fontWeight: FontWeight.w700)),
+        TextSpan(text: t),
+      ]), style: const TextStyle(fontSize: 11, color: Colors.white70));
+
+  @override
+  Widget build(BuildContext context) {
+    final r = result;
+    final s = r?.active;
+    final st = r?.state ?? HmtfState.waitingData;
+    final reason = r?.reason ??
+        (failed.isEmpty ? 'Memuat data ${preset.tfs.map(tfLabelH).join(' / ')}…' : 'Data ${failed.map(tfLabelH).join(', ')} gagal dimuat, dicoba lagi pada pembaruan berikutnya.');
+    final lv = s;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(color: const Color(0x14FFFFFF), borderRadius: BorderRadius.circular(8), border: Border.all(color: hmtfStateColor(st).withOpacity(0.6))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text.rich(
+              TextSpan(children: [
+                const TextSpan(text: 'Hybrid MTF (observasi) • '),
+                TextSpan(text: 'Preset ${preset.name} • ', style: const TextStyle(fontWeight: FontWeight.w700)),
+                TextSpan(text: 'Bias ${tfLabelH(preset.biasTf)}: '),
+                TextSpan(
+                    text: r == null ? '…' : (r.bias == 1 ? '▲ Bullish' : (r.bias == -1 ? '▼ Bearish' : 'Netral')),
+                    style: TextStyle(fontWeight: FontWeight.w700, color: r == null || r.bias == 0 ? Colors.white70 : (r.bias == 1 ? hmtfGreen : hmtfRed))),
+                if (r?.biasEvent != null) TextSpan(text: ' (${r!.biasEvent!.label} ${hmtfTime(r.biasEvent!.t)})'),
+              ]),
+              style: const TextStyle(fontSize: 11.5, color: Colors.white70)),
+          const SizedBox(height: 3),
+          Text.rich(TextSpan(children: [
+            TextSpan(text: '${hmtfStateName(st)}', style: TextStyle(fontWeight: FontWeight.w800, color: hmtfStateColor(st))),
+            TextSpan(text: ' — $reason'),
+          ]), style: const TextStyle(fontSize: 11.5, color: Colors.white70)),
+          const SizedBox(height: 3),
+          Wrap(spacing: 10, runSpacing: 1, children: [
+            _tok('Sweep ${tfLabelH(preset.setupTf)}', s == null ? null : true),
+            _tok('BOS', s == null ? null : true),
+            _tok('FVG', s == null ? null : true),
+            _tok('OB', s == null ? null : true),
+            _tok('Retest', s == null ? null : (s.retest != null ? true : (s.state == HmtfState.invalidated ? false : null))),
+            _tok('CHoCH ${tfLabelH(preset.entryTf)}', s == null ? null : (s.choch != null ? true : (s.terminal ? false : null))),
+            if (s?.strongMss == true) const Text('MSS ✓ (penanda kuat)', style: TextStyle(fontSize: 11, color: hmtfGreen)),
+          ]),
+          if (lv != null && lv.state == HmtfState.entryConfirmed) ...[
+            const SizedBox(height: 3),
+            Text(
+                'Entry ${hmtfFmt(lv.entry!.price)}${lv.sl == null ? '' : ' • SL ${hmtfFmt(lv.sl!.price)}'}${lv.tp1 == null ? '' : ' • TP1 ${hmtfFmt(lv.tp1!.price)}'}${lv.tp2 == null ? '' : ' • TP2 ${hmtfFmt(lv.tp2!.price)}'}${lv.rr == null ? '' : ' • RR 1:${lv.rr!.toStringAsFixed(1)}'}'
+                '${lv.levelNote.isEmpty ? '' : '\n${lv.levelNote}'}',
+                style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Colors.white)),
+          ],
+          if (stale) const Text('Data tertahan (pembaruan terakhir gagal): status mungkin belum terbaru.', style: TextStyle(fontSize: 10.5, color: hmtfOrange)),
+          const SizedBox(height: 3),
+          Text(params.text, style: const TextStyle(fontSize: 10, color: Colors.white38)),
+          const Text('Bukan sinyal BUY/SELL dan tidak memengaruhi analisis, Entry/SL/TP, AutoScan, skor, atau notifikasi existing. Tidak ada order dikirim.',
+              style: TextStyle(fontSize: 10, color: Colors.white38)),
+          const SizedBox(height: 2),
+          Row(children: [
+            TextButton(onPressed: onDetail, style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)), child: const Text('Rincian', style: TextStyle(fontSize: 12))),
+            TextButton(onPressed: onParams, style: TextButton.styleFrom(visualDensity: VisualDensity.compact, padding: const EdgeInsets.symmetric(horizontal: 6)), child: const Text('Parameter', style: TextStyle(fontSize: 12))),
+          ]),
+        ]),
+      ),
+    );
+  }
+}
+
+void showHmtfDetail(BuildContext context, HmtfPreset preset, HmtfParams params, HmtfResult? r) {
+  final s = r?.active;
+  String ev(HmtfEvent e) => '${e.label} • ${hmtfTime(e.t)}${e.lo != null ? ' • ${hmtfFmt(e.lo!)}–${hmtfFmt(e.hi!)}' : (e.price != null ? ' • ${hmtfFmt(e.price!)}' : '')}\n   id ${e.id}${e.parentId == null ? '' : '  ← ${e.parentId}'}';
+  final b = StringBuffer();
+  b.writeln('Preset ${preset.name}: bias ${tfLabelH(preset.biasTf)}, setup ${tfLabelH(preset.setupTf)}, entry ${tfLabelH(preset.entryTf)}.');
+  b.writeln('Status: ${r == null ? 'menunggu data' : hmtfStateName(r.state)}\n${r?.reason ?? ''}\n');
+  if (s != null) {
+    b.writeln('Rantai setup (${s.bull ? 'BUY' : 'SELL'}-side, observasi):');
+    b.writeln('• ${ev(s.bias)}');
+    for (final e in s.chain) {
+      b.writeln('• ${ev(e)}');
+    }
+    if (s.entry != null) {
+      b.writeln('\nLevel (referensi, bukan order):');
+      for (final l in [s.entry, s.sl, s.tp1, s.tp2]) {
+        if (l != null) b.writeln('• ${l.name} ${hmtfFmt(l.price)} — ${l.basis}');
+      }
+      if (s.rr != null) b.writeln('• RR ke TP1: 1:${s.rr!.toStringAsFixed(2)}');
+      if (s.levelNote.isNotEmpty) b.writeln(s.levelNote);
+    }
+    final others = r!.setups.where((x) => x.id != s.id).length;
+    if (others > 0) b.writeln('\nSetup lain terdeteksi: $others (ID berbeda, tidak digabung).');
+  }
+  b.writeln('\nParameter awal (konfigurasi teknis, bukan aturan mutlak dari video):\n${params.text}');
+  showDialog<void>(
+      context: context,
+      builder: (c) => AlertDialog(
+            title: const Text('Hybrid MTF — rincian', style: TextStyle(fontSize: 16)),
+            content: SingleChildScrollView(child: Text(b.toString(), style: const TextStyle(fontSize: 12))),
+            actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Tutup'))],
+          ));
+}
+
+void showHmtfParams(BuildContext context, HmtfParams cur, void Function(HmtfParams) onSave) {
+  var p = cur;
+  showDialog<void>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+          builder: (c, set) => AlertDialog(
+                title: const Text('Hybrid MTF — parameter', style: TextStyle(fontSize: 16)),
+                content: SingleChildScrollView(
+                    child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Nilai awal = konfigurasi teknis, bukan aturan mutlak. Mengubahnya tidak memengaruhi mesin SMC maupun fitur lain.', style: TextStyle(fontSize: 11, color: Colors.white60)),
+                  Text('Jendela sweep: ${p.sweepWin} candle TF setup', style: const TextStyle(fontSize: 12)),
+                  Slider(value: p.sweepWin.toDouble(), min: 3, max: 60, divisions: 57, onChanged: (v) => set(() => p = p.copy(sweepWin: v.round()))),
+                  Text('Buffer SL: ${p.slBufAtr.toStringAsFixed(2)} × ATR TF entry', style: const TextStyle(fontSize: 12)),
+                  Slider(value: p.slBufAtr, min: 0.1, max: 2.0, divisions: 19, onChanged: (v) => set(() => p = p.copy(slBufAtr: double.parse(v.toStringAsFixed(2))))),
+                  Text('Kedaluwarsa setelah retest: ${p.expire} candle TF entry', style: const TextStyle(fontSize: 12)),
+                  Slider(value: p.expire.toDouble().clamp(6, 96), min: 6, max: 96, divisions: 90, onChanged: (v) => set(() => p = p.copy(expireCandles: v.round()))),
+                  Text('TP minimal RR: ${p.minRr.toStringAsFixed(1)}', style: const TextStyle(fontSize: 12)),
+                  Slider(value: p.minRr, min: 0.5, max: 3.0, divisions: 25, onChanged: (v) => set(() => p = p.copy(minRr: double.parse(v.toStringAsFixed(1))))),
+                ])),
+                actions: [
+                  TextButton(onPressed: () => set(() => p = const HmtfParams()), child: const Text('Awal')),
+                  TextButton(onPressed: () => Navigator.pop(c), child: const Text('Batal')),
+                  TextButton(
+                      onPressed: () {
+                        onSave(p);
+                        Navigator.pop(c);
+                      },
+                      child: const Text('Simpan')),
+                ],
+              )));
+}
