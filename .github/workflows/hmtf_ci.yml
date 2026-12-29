@@ -1,0 +1,60 @@
+name: Validasi Hybrid MTF (sementara)
+on:
+  push:
+    branches:
+      - validate/hmtf
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - run: |
+          git fetch origin main feature/hybrid-mtf
+          echo "CMP_HEAD $(git rev-parse origin/feature/hybrid-mtf)"
+          git diff --name-only origin/main origin/feature/hybrid-mtf | sed 's/^/CMP_FILE /'
+          git checkout -q origin/feature/hybrid-mtf
+          flutter create --platforms=android --project-name saham_teori --org com.fauzi tmp_app
+          cp -r tmp_app/android android
+          rm -rf tmp_app
+          flutter pub get
+      - name: Analyzer cabang
+        run: |
+          flutter analyze --no-fatal-infos --no-fatal-warnings > an_b.txt || true
+          echo "CMP_ERR $(grep -cE '^\s*error' an_b.txt) WARN $(grep -cE '^\s*warning' an_b.txt) INFO $(grep -cE '^\s*info' an_b.txt)"
+          grep -E "^\s*(error|warning) " an_b.txt | head -30 | sed 's/^/CMP_ISSUE /'
+          grep -E "^\s*warning " an_b.txt | sed -E 's/:[0-9]+:[0-9]+//' | sort > w_b.txt
+      - name: Analyzer main
+        run: |
+          git checkout -q origin/main
+          flutter pub get
+          flutter analyze --no-fatal-infos --no-fatal-warnings > an_m.txt || true
+          echo "CMP_MAIN_ERR $(grep -cE '^\s*error' an_m.txt) WARN $(grep -cE '^\s*warning' an_m.txt) INFO $(grep -cE '^\s*info' an_m.txt)"
+          grep -E "^\s*warning " an_m.txt | sed -E 's/:[0-9]+:[0-9]+//' | sort > w_m.txt
+          diff w_m.txt w_b.txt && echo "CMP_WARN_IDENTIK"
+          git checkout -q origin/feature/hybrid-mtf
+          flutter pub get
+      - name: Tes Hybrid MTF (rinci)
+        run: flutter test --reporter expanded test/hmtf_*_test.dart 2>&1 | tail -150 | sed 's/^/HT /'
+      - name: Seluruh tes cabang
+        run: |
+          flutter test --reporter json > t.json || true
+          python3 - <<'PY'
+          import json
+          names={}; res={}
+          for l in open('t.json'):
+              try: e=json.loads(l)
+              except Exception: continue
+              if e.get('type')=='testStart': names[e['test']['id']]=e['test']['name']
+              elif e.get('type')=='testDone': res[e['testID']]=(e['result'],e.get('skipped',False),e.get('hidden',False))
+          real={i:r for i,r in res.items() if not names.get(i,'').startswith('loading ') and not r[2]}
+          ok=sum(1 for r in real.values() if r[0]=='success'); bad=[i for i,r in real.items() if r[0]!='success']
+          print('CMP_RES total=%d ok=%d gagal=%d'%(len(real),ok,len(bad)))
+          for i in bad: print('CMP_FAIL', names.get(i))
+          PY
