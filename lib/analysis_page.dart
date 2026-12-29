@@ -3216,6 +3216,10 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
                       params: hmtfParams,
                       result: _hmtfResult(),
                       failed: {for (final tf in hmtfPreset.tfs) if (_hm.code == loadedCode && _hm.presetId == hmtfPreset.id && _hm.error(tf) != null) tf},
+                      errors: {
+                        for (final tf in hmtfPreset.tfs)
+                          if (_hm.code == loadedCode && _hm.presetId == hmtfPreset.id && _hm.error(tf) != null) tf: _hm.error(tf)!
+                      },
                       stale: _hm.code == loadedCode && _hm.anyStale,
                       onDetail: () => showHmtfDetail(context, hmtfPreset, hmtfParams, _hmtfResult()),
                       onParams: () => showHmtfParams(context, hmtfParams, (p) {

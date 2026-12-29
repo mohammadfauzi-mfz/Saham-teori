@@ -34,9 +34,10 @@ class HmtfStrip extends StatelessWidget {
   final HmtfParams params;
   final HmtfResult? result; // null = data belum dimuat untuk simbol/preset ini
   final Set<String> failed;
+  final Map<String, String> errors; // pesan galat per TF (ditampilkan agar penyebab data gagal terlihat)
   final bool stale;
   final VoidCallback onDetail, onParams;
-  const HmtfStrip({super.key, required this.preset, required this.params, required this.result, required this.failed, required this.stale, required this.onDetail, required this.onParams});
+  const HmtfStrip({super.key, required this.preset, required this.params, required this.result, required this.failed, this.errors = const {}, required this.stale, required this.onDetail, required this.onParams});
 
   Widget _tok(String t, bool? ok) => Text.rich(TextSpan(children: [
         TextSpan(text: ok == true ? '✓ ' : (ok == false ? '✗ ' : '… '), style: TextStyle(color: ok == true ? hmtfGreen : (ok == false ? hmtfRed : Colors.white38), fontWeight: FontWeight.w700)),
@@ -90,6 +91,8 @@ class HmtfStrip extends StatelessWidget {
                 '${lv.levelNote.isEmpty ? '' : '\n${lv.levelNote}'}',
                 style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Colors.white)),
           ],
+          if (errors.isNotEmpty)
+            Text(errors.entries.map((e) => '${tfLabelH(e.key)}: ${e.value}').join(' • '), style: const TextStyle(fontSize: 10, color: hmtfOrange)),
           if (stale) const Text('Data tertahan (pembaruan terakhir gagal): status mungkin belum terbaru.', style: TextStyle(fontSize: 10.5, color: hmtfOrange)),
           const SizedBox(height: 3),
           Text(params.text, style: const TextStyle(fontSize: 10, color: Colors.white38)),
