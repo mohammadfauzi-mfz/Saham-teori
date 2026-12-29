@@ -7,6 +7,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       KS_ALIAS: sahamteori
+      KS_FILE: ${{ github.workspace }}/keystore/saham-teori.jks
       KS_PASS: ${{ secrets.KS_PASS || 'sahamteori2026' }}
       KS_KEYPASS: ${{ secrets.KS_KEYPASS || 'sahamteori2026' }}
     steps:
