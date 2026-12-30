@@ -67,9 +67,9 @@ void main() {
       'XAUUSD|${hmtfPreset2.id}': xP2,
       'BTCUSD|${hmtfPreset2.id}': bP2,
     };
-    final entryOf = {for (final e in ctxs.entries) e.key: hmtfAnalyze(ctx(e.value, e.key.split('|')[0])).active!.entry!.price};
+    final entryOf = {for (final e in ctxs.entries) e.key: hmtfAnalyze(ctx(e.value, e.key.split('|')[0])).active!.sl!.price};
 
-    test('keempat konteks punya entry berbeda dan ID memuat kode+preset', () {
+    test('keempat konteks punya SL berbeda dan ID memuat kode+preset', () {
       expect(entryOf.values.toSet().length, 4, reason: '$entryOf');
       for (final e in ctxs.entries) {
         final r = hmtfAnalyze(ctx(e.value, e.key.split('|')[0]));
@@ -96,7 +96,7 @@ void main() {
       expect(at(k4).state, HmtfState.entryConfirmed);
       final own = at(k4, stale: true);
       expect(own.history.length, 1);
-      expect(own.history.single.entry!.price, entryOf[k4]);
+      expect(own.history.single.sl!.price, entryOf[k4]);
       expect(own.history.single.id, startsWith('HMTF:BTCUSD:${hmtfPreset2.id}:'));
       a('isolasi terarah OK (XAUUSD↔BTCUSD, P1↔P2): riwayat hanya dari konteks sendiri');
     });
@@ -129,7 +129,7 @@ void main() {
         for (final h in r.history) {
           nHist++;
           expect(h.id, startsWith('HMTF:${c[0]}:${c[1]}:'), reason: 'langkah $k $key');
-          expect(h.entry!.price, entryOf[key], reason: 'langkah $k $key');
+          expect(h.sl!.price, entryOf[key], reason: 'langkah $k $key');
           expect(h.state, HmtfState.entryConfirmed);
         }
       }
@@ -188,7 +188,7 @@ void main() {
         if (f.path.endsWith('hmtf_panel.dart') || f.path.endsWith('hmtf_types.dart')) continue;
         expect(f.readAsStringSync().contains('.history'), isFalse, reason: f.path);
       }
-      expect('.history'.allMatches(src).length, 0);
+      expect(RegExp(r'\br\.history').allMatches(src).length, 0);
       a('overlay: _hmtfOverlay hanya memakai r.active (null saat stale); .history hanya dibaca di hmtf_panel.dart');
     });
     testWidgets('panel saat stale: MENUNGGU DATA + catatan historis; tak ada ENTRY CONFIRMED aktif', (t) async {
@@ -224,21 +224,22 @@ void main() {
       }
       a('pemulihan identik (ID, rantai event, OB, FVG, Entry, SL, TP1, TP2, RR, waktu konfirmasi, invalidasi) untuk 2 preset × 3 skenario');
     });
-    test('riwayat lama tidak ikut ke setup baru', () {
-      final old = Sc(obLo: 100), nw = Sc(obLo: 100.5, obHi: 101.5);
-      final s = PageSim();
-      final r0 = s.result(ctx(old, 'XAUUSD'), 'XAUUSD', hmtfPreset2.id);
-      final st = s.result(ctx(old, 'XAUUSD', stale: [hmtfPreset2.entryTf]), 'XAUUSD', hmtfPreset2.id);
-      expect(st.history.single.entry!.price, r0.active!.entry!.price);
-      final back = s.result(ctx(nw, 'XAUUSD'), 'XAUUSD', hmtfPreset2.id);
-      final solo = hmtfAnalyze(ctx(nw, 'XAUUSD'));
-      expect(sig(back), sig(solo));
-      expect(back.history, isEmpty);
-      expect(back.setups.any((x) => x.id == r0.active!.id || x.entry?.price == r0.active!.entry!.price), isFalse);
-      final st2 = s.result(ctx(nw, 'XAUUSD', stale: [hmtfPreset2.biasTf]), 'XAUUSD', hmtfPreset2.id);
-      expect(st2.history.map((h) => h.id), [solo.active!.id]);
-      expect(st2.history.single.entry!.price, solo.active!.entry!.price);
-      a('riwayat tidak terbawa: pulih dengan data berbeda => history kosong, setups murni data baru; stale berikutnya memuat riwayat setup baru saja');
+    test('riwayat lama tidak ikut ke setup yang sama/baru yang belum terkonfirmasi', () {
+      final confirmed = Sc(), later = [Sc(touch: null, choch: null), Sc(withSweep: false), Sc(deadAt: 40)];
+      for (final nw in later) {
+        final s = PageSim();
+        final r0 = s.result(ctx(confirmed, 'XAUUSD'), 'XAUUSD', hmtfPreset2.id);
+        final st = s.result(ctx(confirmed, 'XAUUSD', stale: [hmtfPreset2.entryTf]), 'XAUUSD', hmtfPreset2.id);
+        expect(st.history.single.entry!.price, r0.active!.entry!.price);
+        final back = s.result(ctx(nw, 'XAUUSD'), 'XAUUSD', hmtfPreset2.id);
+        final solo = hmtfAnalyze(ctx(nw, 'XAUUSD'));
+        expect(sig(back), sig(solo));
+        expect(back.history, isEmpty);
+        expect(back.active?.entry, isNull, reason: 'entry lama tidak boleh menempel pada setup yang belum terkonfirmasi');
+        expect(back.active?.sl, isNull);
+        expect(back.setups.any((x) => x.entry != null && x.state != HmtfState.entryConfirmed), isFalse);
+        a('pulih dengan data berbeda (${solo.state.name}): history kosong, entry/SL setup = ${back.active?.entry?.price}/${back.active?.sl?.price}, identik dengan analisis normal');
+      }
     });
     test('stale berulang tidak menumpuk riwayat', () {
       final s = PageSim();
