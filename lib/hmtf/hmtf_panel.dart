@@ -72,9 +72,9 @@ class HmtfStrip extends StatelessWidget {
               TextSpan(children: [
                 TextSpan(text: 'Bias aktif ${tfLabelH(preset.biasTf)} (struktur SMC): '),
                 TextSpan(
-                    text: r == null ? '…' : (r.bias == 1 ? '▲ Bullish' : (r.bias == -1 ? '▼ Bearish' : 'Netral')),
-                    style: TextStyle(fontWeight: FontWeight.w700, color: r == null || r.bias == 0 ? Colors.white70 : (r.bias == 1 ? hmtfGreen : hmtfRed))),
-                if (r?.biasEvent != null) TextSpan(text: ' — sejak ${r!.biasEvent!.label} ${hmtfTime(r.biasEvent!.t)}'),
+                    text: r == null ? '…' : (!r.biasKnown ? r.biasName : (r.bias == 1 ? '▲ Bullish' : (r.bias == -1 ? '▼ Bearish' : 'Netral (dihitung dari data lengkap)'))),
+                    style: TextStyle(fontWeight: FontWeight.w700, color: r == null || !r.biasKnown ? hmtfOrange : (r.bias == 0 ? Colors.white70 : (r.bias == 1 ? hmtfGreen : hmtfRed)))),
+                if (r != null && r.biasKnown && r.biasEvent != null) TextSpan(text: ' — sejak ${r.biasEvent!.label} ${hmtfTime(r.biasEvent!.t)}'),
               ]),
               style: const TextStyle(fontSize: 11.5, color: Colors.white70)),
           if (r != null && r.biasHist.length > 1)
@@ -140,7 +140,7 @@ void showHmtfDetail(BuildContext context, HmtfPreset preset, HmtfParams params, 
   final b = StringBuffer();
   b.writeln('Preset ${preset.name}: bias ${tfLabelH(preset.biasTf)}, setup ${tfLabelH(preset.setupTf)}, entry ${tfLabelH(preset.entryTf)}.');
   b.writeln('Status: ${r == null ? 'menunggu data' : (s?.statusText ?? hmtfStateName(r.state))}\n${r?.reason ?? ''}');
-  if (r != null) b.writeln('Bias aktif ${tfLabelH(preset.biasTf)} (struktur SMC): ${r.biasName}. Riwayat struktur: ${r.biasHist.map((e) => '${e.label} ${e.bull ? 'bullish' : 'bearish'} ${hmtfTime(e.t)}').join(' → ')}.\n');
+  if (r != null) b.writeln('Bias aktif ${tfLabelH(preset.biasTf)} (struktur SMC): ${r.biasKnown && r.bias == 0 ? 'Netral (dihitung dari data lengkap)' : r.biasName}. Riwayat struktur: ${r.biasHist.map((e) => '${e.label} ${e.bull ? 'bullish' : 'bearish'} ${hmtfTime(e.t)}').join(' → ')}.\n');
   if (s != null) {
     b.writeln('Rantai setup (${s.bull ? 'BUY' : 'SELL'}-side, observasi):');
     b.writeln('• ${ev(s.bias)}');

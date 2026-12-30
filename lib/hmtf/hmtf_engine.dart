@@ -46,7 +46,7 @@ HmtfEvent _brkEvent(String tf, List<Candle> d, SmcBreak b, String? parent, HmtfE
 }
 
 HmtfResult _wait(HmtfInput i, HmtfState s, String why, {int bias = 0, HmtfEvent? be, List<String> stale = const []}) =>
-    HmtfResult(i.preset, i.params, s, why, bias, be, null, const [], staleTfs: stale);
+    HmtfResult(i.preset, i.params, s, why, bias, be, null, const [], staleTfs: stale, code: i.code);
 
 HmtfResult hmtfAnalyze(HmtfInput i) {
   final p = i.preset;
@@ -154,9 +154,9 @@ HmtfResult hmtfAnalyze(HmtfInput i) {
     } else {
       why.write(' Belum ada OB searah bias di ${tfLabelH(p.setupTf)}.');
     }
-    return HmtfResult(p, i.params, HmtfState.waitingSetup, why.toString().replaceAll(RegExp(r',$'), '.'), bias, biasEv, null, const [], biasHist: hist);
+    return HmtfResult(p, i.params, HmtfState.waitingSetup, why.toString().replaceAll(RegExp(r',$'), '.'), bias, biasEv, null, const [], biasHist: hist, code: i.code);
   }
-  return HmtfResult(p, i.params, active.state, active.reason, bias, biasEv, active, setups, biasHist: hist);
+  return HmtfResult(p, i.params, active.state, active.reason, bias, biasEv, active, setups, biasHist: hist, code: i.code);
 }
 
 class _Cand {

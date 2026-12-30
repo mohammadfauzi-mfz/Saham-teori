@@ -109,15 +109,26 @@ class HmtfResult {
   final List<String> staleTfs;
   /// Catatan historis entry yang SUDAH terkonfirmasi pada data valid terakhir; hanya diisi saat [staleTfs] tidak kosong. Bukan status saat ini.
   final List<HmtfSetup> history;
+  /// Simbol hasil ini (bagian dari konteks bersama [preset]); dipakai [withHistory] untuk menolak riwayat dari konteks lain.
+  final String code;
   const HmtfResult(this.preset, this.params, this.state, this.reason, this.bias, this.biasEvent, this.active, this.setups,
-      {this.biasHist = const [], this.staleTfs = const [], this.history = const []});
+      {this.biasHist = const [], this.staleTfs = const [], this.history = const [], this.code = ''});
+  /// true bila bias DIHITUNG dari data lengkap (termasuk hasil Netral). false pada MENUNGGU DATA: bias tidak dapat diketahui, bukan Netral.
+  bool get biasKnown => state != HmtfState.waitingData;
   bool get dataStale => staleTfs.isNotEmpty;
   /// Salinan dengan catatan historis entry terkonfirmasi dari hasil valid sebelumnya (tanpa mengubah isinya).
+  /// Riwayat DITOLAK (kosong) bila simbol atau preset hasil asal tidak sama dengan hasil ini, atau hasil asal sendiri tertahan/tanpa data.
   HmtfResult withHistory(HmtfResult? lastValid) {
-    final h = lastValid == null ? const <HmtfSetup>[] : lastValid.setups.where((s) => s.state == HmtfState.entryConfirmed).toList();
-    return HmtfResult(preset, params, state, reason, bias, biasEvent, active, setups, biasHist: biasHist, staleTfs: staleTfs, history: h);
+    final ok = lastValid != null &&
+        code.isNotEmpty &&
+        lastValid.code == code &&
+        lastValid.preset.id == preset.id &&
+        lastValid.biasKnown &&
+        !lastValid.dataStale;
+    final h = ok ? lastValid.setups.where((s) => s.state == HmtfState.entryConfirmed && s.id.startsWith('HMTF:$code:${preset.id}:')).toList() : const <HmtfSetup>[];
+    return HmtfResult(preset, params, state, reason, bias, biasEvent, active, setups, biasHist: biasHist, staleTfs: staleTfs, history: h, code: code);
   }
-  String get biasName => bias == 1 ? 'Bullish' : (bias == -1 ? 'Bearish' : 'Netral');
+  String get biasName => !biasKnown ? 'Tidak diketahui (data tertahan)' : (bias == 1 ? 'Bullish' : (bias == -1 ? 'Bearish' : 'Netral'));
 }
 
 /// Label singkat TF: 60m → H1, 4h → H4, 15m → M15, 5m → M5.
