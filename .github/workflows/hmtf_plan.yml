@@ -5,10 +5,9 @@ on:
 permissions:
   contents: read
 env:
-  FEAT: feature/hmtf-plan-live-prefs
+  FEAT: feature/hmtf-plan-invalid
 jobs:
   unit:
-    if: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -96,17 +95,12 @@ jobs:
       KS_FILE: ${{ github.workspace }}/keystore/saham-teori.jks
     steps:
       - uses: actions/checkout@v4
-        with: {ref: feature/hmtf-plan-live-prefs, path: .}
+        with: {ref: feature/hmtf-plan-invalid, path: .}
       - name: Ambil tes integrasi dari cabang validasi
         run: |
           git fetch origin validate/hmtf-plan
           git checkout origin/validate/hmtf-plan -- integration_test test_driver
-          echo "APP_HEAD $(git rev-parse origin/feature/hmtf-plan-live-prefs)"
-      - name: Diagnosa job emulator - LIVE default dimatikan untuk menguji dugaan batas laju
-        run: |
-          grep -n "bool autoOn = true" lib/analysis_page.dart
-          sed -i 's/bool autoOn = true, refreshing = false;/bool autoOn = false, refreshing = false;/' lib/analysis_page.dart
-          grep -n "bool autoOn" lib/analysis_page.dart
+          echo "APP_HEAD $(git rev-parse origin/feature/hmtf-plan-invalid)"
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '17'}
       - uses: subosito/flutter-action@v2
@@ -153,7 +147,6 @@ jobs:
         if: ${{ !cancelled() }}
         with: {name: hmtf-screenshots, path: shots, retention-days: 14}
   apk:
-    if: false
     runs-on: ubuntu-latest
     env:
       KS_ALIAS: sahamteori
@@ -162,7 +155,7 @@ jobs:
       KS_FILE: ${{ github.workspace }}/keystore/saham-teori.jks
     steps:
       - uses: actions/checkout@v4
-        with: {ref: feature/hmtf-plan-live-prefs}
+        with: {ref: feature/hmtf-plan-invalid}
       - name: Commit sumber build
         id: sha
         run: |
@@ -211,7 +204,6 @@ jobs:
           retention-days: 14
 
   app_main:
-    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
