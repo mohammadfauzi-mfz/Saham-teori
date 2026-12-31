@@ -1414,21 +1414,39 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       label: Text(t, style: const TextStyle(fontSize: 12)),
       selected: v,
       visualDensity: VisualDensity.compact,
-      onSelected: (x) {
-        setState(() => f(x));
-        _saveChartToggles();
-      });
+      onSelected: (x) => setState(() => f(x)));
 
   /// Pilihan indikator/overlay grafik yang diingat saat aplikasi dibuka kembali (lihat ChartPrefs).
   Map<String, bool> _chartToggles() => {
         'oMA': oMA, 'oBB': oBB, 'oSR': oSR, 'oSMC': oSMC, 'oFib': oFib, 'oMoon': oMoon,
         'pVol': pVol, 'pRSI': pRSI, 'pMACD': pMACD, 'pStoch': pStoch, 'pADX': pADX, 'pAO': pAO,
-        'klasik': klasik, 'oConf': oConf, 'oAmd': oAmd, 'mobOn': mobOn, 'hmtfOn': hmtfOn, 'navFree': navFree, 'crossSnap': crossSnap,
+        'klasik': klasik, 'oConf': oConf, 'mobOn': mobOn, 'hmtfOn': hmtfOn, 'navFree': navFree, 'crossSnap': crossSnap,
       };
-  void _saveChartToggles() => ChartPrefs.save(_chartToggles());
+  bool _chartPrefsReady = false; // simpan baru boleh setelah pilihan lama dibaca (agar default tidak menimpa pilihan tersimpan)
+  String _chartPrefsSig = '';
+  /// Dipanggil dari setState: menyimpan hanya bila pilihan benar-benar berubah (murah: perbandingan teks).
+  void _saveChartToggles() {
+    if (!_chartPrefsReady) return;
+    final s = ChartPrefs.encode(_chartToggles());
+    if (s == _chartPrefsSig) return;
+    _chartPrefsSig = s;
+    ChartPrefs.save(_chartToggles());
+  }
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    _saveChartToggles();
+  }
+
   void _loadChartToggles() {
     ChartPrefs.load(_chartToggles().keys).then((m) {
-      if (!mounted || m.isEmpty) return;
+      if (!mounted) return;
+      if (m.isEmpty) {
+        _chartPrefsReady = true;
+        _chartPrefsSig = ChartPrefs.encode(_chartToggles());
+        return;
+      }
       setState(() {
         oMA = m['oMA'] ?? oMA;
         oBB = m['oBB'] ?? oBB;
@@ -1444,12 +1462,13 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
         pAO = m['pAO'] ?? pAO;
         klasik = m['klasik'] ?? klasik;
         oConf = m['oConf'] ?? oConf;
-        oAmd = m['oAmd'] ?? oAmd;
         mobOn = m['mobOn'] ?? mobOn;
         hmtfOn = m['hmtfOn'] ?? hmtfOn;
         navFree = m['navFree'] ?? navFree;
         crossSnap = m['crossSnap'] ?? crossSnap;
       });
+      _chartPrefsReady = true;
+      _chartPrefsSig = ChartPrefs.encode(_chartToggles());
       if (mobOn) _mobTick(); // data mungkin sudah termuat sebelum preferensi terbaca
       if (hmtfOn) _hmtfTick();
     });

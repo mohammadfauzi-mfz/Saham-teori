@@ -28,9 +28,11 @@ void main() {
   test('pin sumber: default LIVE ON 5 dtk; setiap chip menyimpan; dimuat saat initState; semua toggle tercakup', () {
     expect(page.contains('bool autoOn = true, refreshing = false;'), isTrue);
     expect(page.contains('int autoSec = 5;'), isTrue);
-    expect(RegExp(r'onSelected: \(x\) \{\s*setState\(\(\) => f\(x\)\);\s*_saveChartToggles\(\);').hasMatch(page), isTrue);
-    expect(page.contains('    _loadChartToggles();\n    HmtfPrefs.load()'), isTrue);
-    for (final k in ['oMA', 'oBB', 'oSR', 'oSMC', 'oFib', 'oMoon', 'pVol', 'pRSI', 'pMACD', 'pStoch', 'pADX', 'pAO', 'klasik', 'oConf', 'oAmd', 'mobOn', 'hmtfOn', 'navFree', 'crossSnap']) {
+    expect(page.contains('onSelected: (x) => setState(() => f(x)));'), isTrue, reason: 'chip tidak diubah');
+    expect(RegExp(r'void setState\(VoidCallback fn\) \{\s*super\.setState\(fn\);\s*_saveChartToggles\(\);').hasMatch(page), isTrue);
+    expect(page.contains('if (!_chartPrefsReady) return;'), isTrue, reason: 'default tidak boleh menimpa pilihan tersimpan sebelum dibaca');
+    expect(page.contains("'oAmd': oAmd"), isFalse, reason: 'AMD tetap default OFF tiap sesi (kontrak AMD, pin amd_view_test)');    expect(page.contains('    _loadChartToggles();\n    HmtfPrefs.load()'), isTrue);
+    for (final k in ['oMA', 'oBB', 'oSR', 'oSMC', 'oFib', 'oMoon', 'pVol', 'pRSI', 'pMACD', 'pStoch', 'pADX', 'pAO', 'klasik', 'oConf', 'mobOn', 'hmtfOn', 'navFree', 'crossSnap']) {
       expect(page.contains("'$k': $k"), isTrue, reason: k);
       expect(page.contains("$k = m['$k'] ?? $k;"), isTrue, reason: k);
     }

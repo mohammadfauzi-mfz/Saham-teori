@@ -2,6 +2,7 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:saham_teori/data.dart';
 import 'package:saham_teori/hmtf/hmtf_engine.dart';
 import 'package:saham_teori/hmtf/hmtf_panel.dart';
 import 'package:saham_teori/hmtf/hmtf_types.dart';
@@ -29,7 +30,7 @@ void main() {
         expect(v.sl!.price, lessThan(v.entry!.price));
         if (v.tp1 != null) {
           expect(v.tp1!.price, greaterThan(v.entry!.price));
-          expect(v.rr, greaterThanOrEqualTo(1.0));
+          expect(v.rr!, greaterThanOrEqualTo(1.0));
         }
         expect(v.entry!.basis, contains('PRATINJAU'));
       });
