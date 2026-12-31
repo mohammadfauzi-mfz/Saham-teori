@@ -215,7 +215,7 @@ void main() {
     });
 
     testWidgets('status MENUNGGU RETEST dan INVALID tampil dengan alasan', (t) async {
-      for (final c in [(Sc(touch: null, choch: null), 'MENUNGGU RETEST'), (Sc(touch: null, choch: null, deadAt: 50), 'INVALID')]) {
+      for (final c in [(Sc(touch: null, choch: null), 'MENUNGGU RETEST'), (Sc(touch: null, choch: null, deadAt: 50), 'INVALID —')]) {
         final r = hmtfAnalyze(build(c.$1));
         await t.pumpWidget(MaterialApp(
             home: Scaffold(
