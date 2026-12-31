@@ -1,11 +1,11 @@
 name: Verifikasi akhir Hybrid MTF (sementara, tidak dirilis)
 on:
   push:
-    branches: [validate/hmtf-fix]
+    branches: [validate/hmtf-plan]
 permissions:
   contents: read
 env:
-  FEAT: feature/hybrid-mtf
+  FEAT: feature/hmtf-plan-live-prefs
 jobs:
   unit:
     runs-on: ubuntu-latest
@@ -52,12 +52,6 @@ jobs:
         run: |
           flutter pub get
           flutter test --reporter expanded test/hmtf_replay_test.dart 2>&1 | grep -aE "HMTFREPLAY|Some tests failed|All tests passed" | sed 's/^/HT /'
-      - name: Tes verifikasi akhir (sementara, dihapus setelah dijalankan)
-        run: |
-          git fetch origin validate/hmtf-fix
-          git show origin/validate/hmtf-fix:verify_tests/hmtf_verify_test.dart > test/hmtf_verify_test.dart
-          flutter test --reporter expanded test/hmtf_verify_test.dart 2>&1 | tee verify.log | grep -aE "VERIFY|Some tests failed|All tests passed|Expected|Actual|Which|hmtf_verify_test.dart:[0-9]+" | sed 's/^/HT /' | cut -c1-400
-          rm -f test/hmtf_verify_test.dart
       - name: Tes penuh cabang (JSON)
         run: |
           flutter test --reporter json > t.json || true
@@ -101,12 +95,12 @@ jobs:
       KS_FILE: ${{ github.workspace }}/keystore/saham-teori.jks
     steps:
       - uses: actions/checkout@v4
-        with: {ref: feature/hybrid-mtf, path: .}
+        with: {ref: feature/hmtf-plan-live-prefs, path: .}
       - name: Ambil tes integrasi dari cabang validasi
         run: |
-          git fetch origin validate/hmtf-fix
-          git checkout origin/validate/hmtf-fix -- integration_test test_driver
-          echo "APP_HEAD $(git rev-parse origin/feature/hybrid-mtf)"
+          git fetch origin validate/hmtf-plan
+          git checkout origin/validate/hmtf-plan -- integration_test test_driver
+          echo "APP_HEAD $(git rev-parse origin/feature/hmtf-plan-live-prefs)"
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '17'}
       - uses: subosito/flutter-action@v2
@@ -161,7 +155,7 @@ jobs:
       KS_FILE: ${{ github.workspace }}/keystore/saham-teori.jks
     steps:
       - uses: actions/checkout@v4
-        with: {ref: feature/hybrid-mtf}
+        with: {ref: feature/hmtf-plan-live-prefs}
       - name: Commit sumber build
         id: sha
         run: |
@@ -223,9 +217,9 @@ jobs:
           ref: main
       - name: Tes start dari cabang validasi
         run: |
-          git fetch origin validate/hmtf-fix
+          git fetch origin validate/hmtf-plan
           mkdir -p integration_test
-          git checkout origin/validate/hmtf-fix -- integration_test/start_only_test.dart test_driver
+          git checkout origin/validate/hmtf-plan -- integration_test/start_only_test.dart test_driver
           echo "MAIN_HEAD $(git rev-parse HEAD)"
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '17'}
