@@ -26,7 +26,7 @@ void main() {
         expect(v.zoneLo, s.ob.lo);
         expect(v.zoneHi, s.ob.hi);
         expect(v.entry!.price, s.ob.hi, reason: 'bullish: referensi di sisi dekat (atas) OB');
-        expect(v.sl!.price, lessThan(s.ob.lo), reason: 'SL di luar sisi jauh OB');
+        expect(v.sl!.price, lessThan(s.ob.lo!), reason: 'SL di luar sisi jauh OB');
         expect(v.sl!.price, lessThan(v.entry!.price));
         if (v.tp1 != null) {
           expect(v.tp1!.price, greaterThan(v.entry!.price));
