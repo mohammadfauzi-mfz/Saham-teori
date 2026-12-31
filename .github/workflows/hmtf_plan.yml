@@ -8,6 +8,7 @@ env:
   FEAT: feature/hmtf-plan-live-prefs
 jobs:
   unit:
+    if: false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -101,6 +102,11 @@ jobs:
           git fetch origin validate/hmtf-plan
           git checkout origin/validate/hmtf-plan -- integration_test test_driver
           echo "APP_HEAD $(git rev-parse origin/feature/hmtf-plan-live-prefs)"
+      - name: Diagnosa (hanya job emulator): LIVE default dimatikan untuk menguji dugaan batas laju
+        run: |
+          grep -n "bool autoOn = true" lib/analysis_page.dart
+          sed -i 's/bool autoOn = true, refreshing = false;/bool autoOn = false, refreshing = false;/' lib/analysis_page.dart
+          grep -n "bool autoOn" lib/analysis_page.dart
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '17'}
       - uses: subosito/flutter-action@v2
@@ -147,6 +153,7 @@ jobs:
         if: ${{ !cancelled() }}
         with: {name: hmtf-screenshots, path: shots, retention-days: 14}
   apk:
+    if: false
     runs-on: ubuntu-latest
     env:
       KS_ALIAS: sahamteori
@@ -204,6 +211,7 @@ jobs:
           retention-days: 14
 
   app_main:
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:
