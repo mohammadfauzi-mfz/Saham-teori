@@ -208,7 +208,8 @@ HmtfSetup _life(HmtfInput i, _Cand c, int curBias) {
       note = lv.note;
     }
     HmtfPlan? plan;
-    if ((s == HmtfState.waitingRetest || s == HmtfState.waitingChoch) && ed.isNotEmpty) {
+    if ((s == HmtfState.waitingRetest || s == HmtfState.waitingChoch || s == HmtfState.invalidated || s == HmtfState.expired) && chochIdx == null && ed.isNotEmpty) {
+      // INVALID/EXPIRED: rencana tetap ditampilkan sebagai referensi, ditandai DIBATALKAN (lihat overlay/panel)
       // pratinjau: referensi entry = sisi dekat OB; SL/TP dengan aturan level yang sama (tidak mengubah aturan entry terkonfirmasi)
       final lv = hmtfLevels(HmtfLevelInput(bull: bull, preset: p, params: i.params, obLo: z.lo, obHi: z.hi, sweepExtreme: c.sw.extreme, sweepT: sweepEv.t,
           entryD: ed, chochIdx: ed.length - 1, biasS: i.biasS!, setupS: i.setupS!, entryS: es, entryOverride: bull ? z.hi : z.lo));

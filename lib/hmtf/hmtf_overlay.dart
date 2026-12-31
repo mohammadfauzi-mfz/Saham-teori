@@ -134,19 +134,20 @@ PriceOverlay hmtfOverlay({required List<Candle> chart, required HmtfSetup setup,
     }
     // PRATINJAU rencana (MENUNGGU RETEST/CHoCH): garis putus-putus redup berlabel "*" = belum terkonfirmasi, bukan entry
     final pv = s.preview;
-    if (pv != null && !s.terminal && s.state != HmtfState.entryConfirmed && visibleFrom(s.ob.t)) {
+    if (pv != null && s.state != HmtfState.entryConfirmed && visibleFrom(s.ob.t)) {
+      final dead = s.terminal; // INVALID/EXPIRED: abu-abu redup + "batal"
       final x0 = cx(s.ob.t);
       void pl(HmtfLevel? l, Color c, {bool solid = false}) {
         if (l == null) return;
         final yy = y(l.price);
         if (yy < 0 || yy > size.height) return;
         final pnt = Paint()
-          ..color = c.withOpacity(0.75)
+          ..color = (dead ? Colors.grey : c).withOpacity(dead ? 0.55 : 0.75)
           ..strokeWidth = 1.2;
         for (var xx = x0; xx < size.width; xx += solid ? 5 : 9) {
           canvas.drawLine(Offset(xx, yy), Offset(math.min(xx + (solid ? 4 : 3), size.width), yy), pnt);
         }
-        label('${l.name}* ${hmtfFmt(l.price)}', size.width - 96, yy - 12, c);
+        label('${l.name}* ${hmtfFmt(l.price)}${dead ? ' batal' : ''}', size.width - (dead ? 128 : 96), yy - 12, dead ? Colors.grey : c);
       }
 
       pl(pv.entry, Colors.white, solid: true);

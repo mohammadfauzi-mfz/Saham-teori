@@ -88,7 +88,7 @@ class HmtfSetup {
   final HmtfLevel? entry, sl, tp1, tp2;
   final double? rr;
   final String levelNote; // penjelasan bila level tidak tersedia
-  /// Pratinjau rencana sebelum konfirmasi (null bila sudah terkonfirmasi/terminal). entry/sl/tp1/tp2 di atas tetap null sampai ENTRY CONFIRMED.
+  /// Pratinjau rencana sebelum konfirmasi (null bila sudah terkonfirmasi; pada INVALID/EXPIRED tanpa konfirmasi tetap ada sebagai referensi dibatalkan). entry/sl/tp1/tp2 di atas tetap null sampai ENTRY CONFIRMED.
   final HmtfPlan? preview;
   /// Kondisi LANJUTAN sesudah ENTRY CONFIRMED: OB ditembus (atau bias berbalik) setelah konfirmasi. Konfirmasi, harga entry, waktu konfirmasi,
   /// SL dan TP historis TETAP tercatat (state tetap [HmtfState.entryConfirmed]); ini hanya menambah status SETUP INVALIDATED.

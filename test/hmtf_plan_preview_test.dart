@@ -48,10 +48,13 @@ void main() {
         expect(s.entry, isNotNull);
         expect(s.sl, isNotNull);
       });
-      test('INVALID / KEDALUWARSA / MENUNGGU SETUP / MENUNGGU DATA: tanpa pratinjau', () {
+      test('INVALID: rencana tetap ada, ditandai DIBATALKAN; tanpa setup/data: tanpa pratinjau', () {
         final inv = hmtfAnalyze(build(Sc(preset: p, touch: null, choch: null, deadAt: 50))).active!;
         expect(inv.state, HmtfState.invalidated);
-        expect(inv.preview, isNull);
+        expect(inv.preview, isNotNull);
+        expect(inv.entry, isNull);
+        expect(hmtfPreviewText(inv, p), contains('RENCANA DIBATALKAN (INVALID'));
+        expect(hmtfPreviewText(inv, p), isNot(contains('PRATINJAU')));
         final nosetup = hmtfAnalyze(build(Sc(preset: p, withSweep: false)));
         expect(nosetup.active, isNull);
         final i = build(Sc(preset: p, touch: null, choch: null));
