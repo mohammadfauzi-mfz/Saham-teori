@@ -1,4 +1,4 @@
-// Hybrid MTF: preferensi sendiri (kunci 'hmtf_*'). Toggle TIDAK disimpan: selalu OFF saat aplikasi dibuka.
+// Hybrid MTF: preferensi sendiri (kunci 'hmtf_*'). Toggle ON/OFF diingat bersama pilihan indikator grafik lain (lib/chart_prefs.dart, atas permintaan pengguna); default pertama kali tetap OFF.
 import 'package:shared_preferences/shared_preferences.dart';
 import 'hmtf_types.dart';
 

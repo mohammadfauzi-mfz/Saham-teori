@@ -66,6 +66,16 @@ class HmtfLevel {
   const HmtfLevel(this.name, this.price, this.basis);
 }
 
+/// PRATINJAU rencana (hanya saat MENUNGGU RETEST / MENUNGGU CHoCH): area entry = zona OB, referensi entry = sisi dekat OB, SL/TP dari aturan
+/// level yang sama dengan ENTRY CONFIRMED. BUKAN entry: tidak menggantikan Entry/SL/TP terkonfirmasi, dan dihitung ulang tiap analisis.
+class HmtfPlan {
+  final double zoneLo, zoneHi;
+  final HmtfLevel? entry, sl, tp1, tp2;
+  final double? rr;
+  final String note;
+  const HmtfPlan(this.zoneLo, this.zoneHi, this.entry, this.sl, this.tp1, this.tp2, this.rr, this.note);
+}
+
 class HmtfSetup {
   final String id;
   final bool bull;
@@ -78,12 +88,14 @@ class HmtfSetup {
   final HmtfLevel? entry, sl, tp1, tp2;
   final double? rr;
   final String levelNote; // penjelasan bila level tidak tersedia
+  /// Pratinjau rencana sebelum konfirmasi (null bila sudah terkonfirmasi/terminal). entry/sl/tp1/tp2 di atas tetap null sampai ENTRY CONFIRMED.
+  final HmtfPlan? preview;
   /// Kondisi LANJUTAN sesudah ENTRY CONFIRMED: OB ditembus (atau bias berbalik) setelah konfirmasi. Konfirmasi, harga entry, waktu konfirmasi,
   /// SL dan TP historis TETAP tercatat (state tetap [HmtfState.entryConfirmed]); ini hanya menambah status SETUP INVALIDATED.
   final DateTime? invalidT; // waktu (penutupan candle) kondisi lanjutan diketahui
   final String? invalidReason;
   const HmtfSetup(this.id, this.bull, this.bias, this.sweep, this.bos, this.fvg, this.ob, this.readyT, this.state, this.reason,
-      {this.retest, this.choch, this.strongMss = false, this.entry, this.sl, this.tp1, this.tp2, this.rr, this.levelNote = '', this.invalidT, this.invalidReason});
+      {this.retest, this.choch, this.strongMss = false, this.entry, this.sl, this.tp1, this.tp2, this.rr, this.levelNote = '', this.invalidT, this.invalidReason, this.preview});
   /// Entry sudah terkonfirmasi lalu setup gugur.
   bool get invalidatedAfterEntry => state == HmtfState.entryConfirmed && invalidReason != null;
   /// Waktu konfirmasi entry (penutupan candle CHoCH). Null bila belum terkonfirmasi.

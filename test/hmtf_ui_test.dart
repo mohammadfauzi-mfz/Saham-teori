@@ -139,20 +139,33 @@ void main() {
       expect(hmtfIndexAt(inp.setupD, s.ob.t.subtract(const Duration(days: 30))), -1);
     });
 
-    test('MENUNGGU CHoCH: zona tergambar, tetapi TIDAK ada garis Entry/SL/TP', () async {
+    test('MENUNGGU CHoCH: zona tergambar; Entry/SL/TP resmi null (hanya pratinjau berlabel *)', () async {
       final inp = build(Sc(choch: null, entryLen: shortLen));
       final s = hmtfAnalyze(inp).active!;
       expect(s.state, HmtfState.waitingChoch);
       final b = await raster(hmtfOverlay(chart: inp.entryD, setup: s, preset: hmtfPreset2), const Size(700, 300), x, y, 0, inp.entryD.length);
       expect(px(b, w, 450, y(100.5).round())[3], greaterThan(0)); // OB
-      // baris di sekitar level SL/TP hipotetis kosong di kanan
-      var any = 0;
-      for (var yy = y(112).round(); yy < y(105).round(); yy++) {
-        for (var xx = 560; xx < 600; xx++) {
-          if (px(b, w, xx, yy)[3] > 0) any++;
+      expect(s.entry, isNull);
+      expect(s.sl, isNull);
+      expect(s.preview, isNotNull);
+    });
+
+    test('MENUNGGU CHoCH: pratinjau SL/TP digambar putus-putus (berlabel *) tepat di harga rencana', () async {
+      final inp = build(Sc(choch: null, entryLen: shortLen));
+      final s = hmtfAnalyze(inp).active!;
+      final pv = s.preview!;
+      expect(pv.sl, isNotNull);
+      final b = await raster(hmtfOverlay(chart: inp.entryD, setup: s, preset: hmtfPreset2), const Size(700, 300), x, y, 0, inp.entryD.length);
+      final slY = y(pv.sl!.price).round();
+      expect(slY, inInclusiveRange(2, 297));
+      var red = 0;
+      for (var yy = slY - 1; yy <= slY + 1; yy++) {
+        for (var xx = 420; xx < 560; xx++) {
+          final q = px(b, w, xx, yy);
+          if (q[3] > 40 && q[0] > q[1] + 30 && q[0] > q[2] + 30) red++;
         }
       }
-      expect(any, 0);
+      expect(red, greaterThan(8), reason: 'SL* ${pv.sl!.price} y=$slY');
     });
 
     test('INVALID: digambar redup dan berlabel; label dalam batas area', () async {

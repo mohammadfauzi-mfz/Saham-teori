@@ -207,8 +207,15 @@ HmtfSetup _life(HmtfInput i, _Cand c, int curBias) {
       rr = lv.rr;
       note = lv.note;
     }
+    HmtfPlan? plan;
+    if ((s == HmtfState.waitingRetest || s == HmtfState.waitingChoch) && ed.isNotEmpty) {
+      // pratinjau: referensi entry = sisi dekat OB; SL/TP dengan aturan level yang sama (tidak mengubah aturan entry terkonfirmasi)
+      final lv = hmtfLevels(HmtfLevelInput(bull: bull, preset: p, params: i.params, obLo: z.lo, obHi: z.hi, sweepExtreme: c.sw.extreme, sweepT: sweepEv.t,
+          entryD: ed, chochIdx: ed.length - 1, biasS: i.biasS!, setupS: i.setupS!, entryS: es, entryOverride: bull ? z.hi : z.lo));
+      plan = HmtfPlan(z.lo, z.hi, lv.entry, lv.sl, lv.tp1, lv.tp2, lv.rr, lv.note);
+    }
     return HmtfSetup(id, bull, biasEv, sweepEv, bosEv, fvgEv, obEv, c.readyT, s, why,
-        retest: retest, choch: choch, strongMss: strong, entry: en, sl: sl, tp1: t1, tp2: t2, rr: rr, levelNote: note, invalidT: invT, invalidReason: invWhy);
+        retest: retest, choch: choch, strongMss: strong, entry: en, sl: sl, tp1: t1, tp2: t2, rr: rr, levelNote: note, invalidT: invT, invalidReason: invWhy, preview: plan);
   }
 
   // Bias HTF berbalik / OB melewati umur SEBELUM entry terkonfirmasi = invalid/kedaluwarsa. Sesudah ENTRY CONFIRMED riwayat konfirmasi

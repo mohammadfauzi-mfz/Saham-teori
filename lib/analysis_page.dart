@@ -47,6 +47,7 @@ import 'bollinger.dart';
 import 'harmonic.dart';
 import 'mtf.dart';
 import 'multi_ob_view.dart';
+import 'chart_prefs.dart';
 import 'hmtf/hmtf_engine.dart';
 import 'hmtf/hmtf_feed.dart';
 import 'hmtf/hmtf_overlay.dart';
@@ -340,7 +341,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   bool pVol = true, pRSI = true, pMACD = true, pStoch = false, pADX = false, pAO = false;
   bool inWatch = false;
   Timer? _timer;
-  bool autoOn = false, refreshing = false;
+  bool autoOn = true, refreshing = false; // default: Auto-refresh LIVE aktif (forex)
   // Chart Mirror: grafik Analisis disalin ke jendela melayang (hanya data hasil Analisis yang dikirim; tanpa analisis ulang)
   String _cmSig = '';
   // Pemilik tunggal status jendela melayang (overlayOn), sesi Chart Mirror, listener, dan heartbeat.
@@ -377,7 +378,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
   bool get overlayOn => _cmc.overlayOn;
   set overlayOn(bool v) => _cmc.overlayOn = v;
   bool get chartMirror => _cmc.mirrorOn;
-  int autoSec = 10;
+  int autoSec = 5; // default 5 detik
   DateTime? lastUp;
   String? autoErr;
 
@@ -430,6 +431,7 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
     WidgetSync.pinned().then((v) {
       if (mounted) setState(() => wgPin = v);
     });
+    _loadChartToggles();
     HmtfPrefs.load().then((v) {
       if (mounted) setState(() {
         hmtfPreset = v.$1;
@@ -1412,7 +1414,46 @@ class AnalysisPageState extends State<AnalysisPage> with WidgetsBindingObserver 
       label: Text(t, style: const TextStyle(fontSize: 12)),
       selected: v,
       visualDensity: VisualDensity.compact,
-      onSelected: (x) => setState(() => f(x)));
+      onSelected: (x) {
+        setState(() => f(x));
+        _saveChartToggles();
+      });
+
+  /// Pilihan indikator/overlay grafik yang diingat saat aplikasi dibuka kembali (lihat ChartPrefs).
+  Map<String, bool> _chartToggles() => {
+        'oMA': oMA, 'oBB': oBB, 'oSR': oSR, 'oSMC': oSMC, 'oFib': oFib, 'oMoon': oMoon,
+        'pVol': pVol, 'pRSI': pRSI, 'pMACD': pMACD, 'pStoch': pStoch, 'pADX': pADX, 'pAO': pAO,
+        'klasik': klasik, 'oConf': oConf, 'oAmd': oAmd, 'mobOn': mobOn, 'hmtfOn': hmtfOn, 'navFree': navFree, 'crossSnap': crossSnap,
+      };
+  void _saveChartToggles() => ChartPrefs.save(_chartToggles());
+  void _loadChartToggles() {
+    ChartPrefs.load(_chartToggles().keys).then((m) {
+      if (!mounted || m.isEmpty) return;
+      setState(() {
+        oMA = m['oMA'] ?? oMA;
+        oBB = m['oBB'] ?? oBB;
+        oSR = m['oSR'] ?? oSR;
+        oSMC = m['oSMC'] ?? oSMC;
+        oFib = m['oFib'] ?? oFib;
+        oMoon = m['oMoon'] ?? oMoon;
+        pVol = m['pVol'] ?? pVol;
+        pRSI = m['pRSI'] ?? pRSI;
+        pMACD = m['pMACD'] ?? pMACD;
+        pStoch = m['pStoch'] ?? pStoch;
+        pADX = m['pADX'] ?? pADX;
+        pAO = m['pAO'] ?? pAO;
+        klasik = m['klasik'] ?? klasik;
+        oConf = m['oConf'] ?? oConf;
+        oAmd = m['oAmd'] ?? oAmd;
+        mobOn = m['mobOn'] ?? mobOn;
+        hmtfOn = m['hmtfOn'] ?? hmtfOn;
+        navFree = m['navFree'] ?? navFree;
+        crossSnap = m['crossSnap'] ?? crossSnap;
+      });
+      if (mobOn) _mobTick(); // data mungkin sudah termuat sebelum preferensi terbaca
+      if (hmtfOn) _hmtfTick();
+    });
+  }
 
   Future<void> syncPos() async {
     if (data.isEmpty) return;

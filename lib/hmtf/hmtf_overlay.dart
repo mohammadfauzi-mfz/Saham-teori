@@ -132,6 +132,28 @@ PriceOverlay hmtfOverlay({required List<Candle> chart, required HmtfSetup setup,
       hline(ch.price!, x0, x1, hmtfGreen, w: 1.4);
       label('CHoCH $tfE${s.strongMss ? ' • MSS' : ''}', x1 - 30, y(ch.price!) + (s.bull ? -13 : 3), hmtfGreen);
     }
+    // PRATINJAU rencana (MENUNGGU RETEST/CHoCH): garis putus-putus redup berlabel "*" = belum terkonfirmasi, bukan entry
+    final pv = s.preview;
+    if (pv != null && !s.terminal && s.state != HmtfState.entryConfirmed && visibleFrom(s.ob.t)) {
+      final x0 = cx(s.ob.t);
+      void pl(HmtfLevel? l, Color c, {bool solid = false}) {
+        if (l == null) return;
+        final yy = y(l.price);
+        if (yy < 0 || yy > size.height) return;
+        final pnt = Paint()
+          ..color = c.withOpacity(0.75)
+          ..strokeWidth = 1.2;
+        for (var xx = x0; xx < size.width; xx += solid ? 5 : 9) {
+          canvas.drawLine(Offset(xx, yy), Offset(math.min(xx + (solid ? 4 : 3), size.width), yy), pnt);
+        }
+        label('${l.name}* ${hmtfFmt(l.price)}', size.width - 96, yy - 12, c);
+      }
+
+      pl(pv.entry, Colors.white, solid: true);
+      pl(pv.sl, hmtfRed);
+      pl(pv.tp1, hmtfGreen);
+      pl(pv.tp2, hmtfGreen);
+    }
     // Entry / SL / TP: hanya bila ENTRY CONFIRMED
     if (s.state == HmtfState.entryConfirmed && ch != null && visibleFrom(ch.t)) {
       final x0 = cx(ch.t);

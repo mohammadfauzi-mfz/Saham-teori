@@ -98,6 +98,10 @@ class HmtfStrip extends StatelessWidget {
             _tok('CHoCH ${tfLabelH(preset.entryTf)}', s == null ? null : (s.choch != null ? true : (s.terminal ? false : null))),
             if (s?.strongMss == true) const Text('MSS ✓ (penanda kuat)', style: TextStyle(fontSize: 11, color: hmtfGreen)),
           ]),
+          if (lv != null && lv.preview != null && !lv.terminal && lv.state != HmtfState.entryConfirmed) ...[
+            const SizedBox(height: 3),
+            Text(hmtfPreviewText(lv, preset), style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: hmtfOrange)),
+          ],
           if (lv != null && lv.state == HmtfState.entryConfirmed) ...[
             const SizedBox(height: 3),
             Text(
@@ -146,6 +150,14 @@ void showHmtfDetail(BuildContext context, HmtfPreset preset, HmtfParams params, 
     b.writeln('• ${ev(s.bias)}');
     for (final e in s.chain) {
       b.writeln('• ${ev(e)}');
+    }
+    if (s.preview != null && s.entry == null && !s.terminal) {
+      b.writeln('\n${hmtfPreviewText(s, preset)}');
+      for (final l in [s.preview!.entry, s.preview!.sl, s.preview!.tp1, s.preview!.tp2]) {
+        if (l != null) b.writeln('• ${l.name}* ${hmtfFmt(l.price)} — ${l.basis}');
+      }
+      if (s.preview!.rr != null) b.writeln('• RR ke TP1*: 1:${s.preview!.rr!.toStringAsFixed(2)}');
+      if (s.preview!.note.isNotEmpty) b.writeln(s.preview!.note);
     }
     if (s.entry != null) {
       b.writeln('\nLevel ${s.invalidatedAfterEntry ? 'historis saat konfirmasi' : '(referensi, bukan order)'}${s.confirmedT == null ? '' : ' — dikonfirmasi ${hmtfTime(s.confirmedT!)}'}:');
@@ -199,4 +211,18 @@ void showHmtfParams(BuildContext context, HmtfParams cur, void Function(HmtfPara
                       child: const Text('Simpan')),
                 ],
               )));
+}
+
+/// Teks PRATINJAU rencana (belum terkonfirmasi). Entry/SL/TP resmi baru ada setelah ENTRY CONFIRMED.
+String hmtfPreviewText(HmtfSetup s, HmtfPreset preset) {
+  final v = s.preview!;
+  final b = StringBuffer('PRATINJAU rencana (belum terkonfirmasi, BUKAN entry): area entry OB ${hmtfFmt(v.zoneLo)}–${hmtfFmt(v.zoneHi)}');
+  if (v.entry != null) b.write(' • ref ${hmtfFmt(v.entry!.price)}');
+  if (v.sl != null) b.write(' • SL* ${hmtfFmt(v.sl!.price)}');
+  if (v.tp1 != null) b.write(' • TP1* ${hmtfFmt(v.tp1!.price)}');
+  if (v.tp2 != null) b.write(' • TP2* ${hmtfFmt(v.tp2!.price)}');
+  if (v.rr != null) b.write(' • RR 1:${v.rr!.toStringAsFixed(2)}');
+  if (v.note.isNotEmpty) b.write('\n${v.note}');
+  b.write('\n* dihitung ulang tiap analisis; berlaku bila retest + CHoCH ${tfLabelH(preset.entryTf)} terkonfirmasi.');
+  return b.toString();
 }

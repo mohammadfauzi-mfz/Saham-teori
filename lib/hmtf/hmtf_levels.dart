@@ -14,6 +14,8 @@ class HmtfLevelInput {
   final List<Candle> entryD;
   final int chochIdx;
   final Smc biasS, setupS, entryS;
+  /// Hanya untuk PRATINJAU sebelum konfirmasi: harga referensi entry pengganti close CHoCH (null = perilaku ENTRY CONFIRMED).
+  final double? entryOverride;
   const HmtfLevelInput(
       {required this.bull,
       required this.preset,
@@ -26,7 +28,8 @@ class HmtfLevelInput {
       required this.chochIdx,
       required this.biasS,
       required this.setupS,
-      required this.entryS});
+      required this.entryS,
+      this.entryOverride});
 }
 
 class HmtfLevels {
@@ -48,7 +51,7 @@ String _hm(DateTime t) => '${t.day.toString().padLeft(2, '0')}/${t.month.toStrin
 HmtfLevels hmtfLevels(HmtfLevelInput x) {
   final p = x.preset, bull = x.bull;
   final ent = x.entryD[x.chochIdx];
-  final entry = ent.c;
+  final entry = x.entryOverride ?? ent.c;
   final atr = atrAtIndex(x.entryD, x.chochIdx);
   if (!(atr > 0)) return const HmtfLevels(null, null, null, null, null, 'ATR TF entry belum tersedia: level tidak dihitung.');
   // SL: di luar batas invalidasi struktur = sisi jauh OB, dan ekstrem sweep bila lebih jauh; ditambah buffer ATR TF entry (selalu > 0)
@@ -58,7 +61,8 @@ HmtfLevels hmtfLevels(HmtfLevelInput x) {
   final slP = bull ? base - buf : base + buf;
   final basisSl = '${bull ? 'di bawah' : 'di atas'} ${ex != null && base == ex ? 'ekstrem sweep ${_f(ex)}' : 'sisi jauh OB ${_f(base)}'} (invalidasi struktur) '
       '${bull ? '−' : '+'} buffer ${x.params.slBufAtr}×ATR ${tfLabelH(p.entryTf)} (${_f(buf)})';
-  final entryL = HmtfLevel('Entry', entry, 'close candle CHoCH ${tfLabelH(p.entryTf)} ${_hm(ent.t)} (referensi, bukan order)');
+  final entryL = HmtfLevel('Entry', entry,
+      x.entryOverride != null ? 'PRATINJAU: sisi dekat OB (${_f(entry)}); belum terkonfirmasi, bukan order' : 'close candle CHoCH ${tfLabelH(p.entryTf)} ${_hm(ent.t)} (referensi, bukan order)');
   final risk = (entry - slP).abs();
   if (bull ? entry <= slP : entry >= slP) {
     return HmtfLevels(entryL, null, null, null, null, 'Close CHoCH sudah melewati batas SL: SL/TP tidak ditampilkan.');
